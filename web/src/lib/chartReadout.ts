@@ -158,3 +158,13 @@ export function readoutLines(row: ReadoutRow, bar: OHLCVRecord, i: number, volum
     ...row.fixed,
   ]
 }
+
+/** One line per row for when the data panel is folded (2026-11-29): the values that move bar
+ *  to bar, never the fixed levels. Price gives the bar's OHLC (its many overlays are the panel's). */
+export function compactReadout(row: ReadoutRow, bar: OHLCVRecord, i: number): { label: string; value: string; color?: string }[] {
+  if (row.axis === "y") {
+    return [["O", bar.o], ["H", bar.h], ["L", bar.l], ["C", bar.c]].map(([label, v]) =>
+      ({ label: label as string, value: formatReadoutNumber(v as number) }))
+  }
+  return row.series.map((s) => ({ label: s.label, value: formatReadoutNumber(s.values[i], s.digits), color: s.color }))
+}

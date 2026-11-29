@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { ChevronDown, ChevronRight, Download, RotateCcw, Search, Upload, X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { portalTarget } from "./portalTarget"
 
 export interface StudyItem {
   key: string
@@ -219,7 +220,7 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
   const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { closeRef.current?.focus() }, [])
   const desc = current ? descriptions[current.key] ?? current.title : undefined
-  // At the page's top level: inside the chart card a blur or transform would trap a fixed window.
+  // At the page's top level (or the full-screen chart's): inside the chart card a blur or transform would trap a fixed window.
   return createPortal(
     <div className="sw-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div role="dialog" aria-modal="true" aria-label={title} className="sw-window"
@@ -314,6 +315,6 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
         </footer>
       </div>
     </div>,
-    document.body,
+    portalTarget(),
   )
 }

@@ -571,8 +571,52 @@ test("hovering any one row shows every row's values and one line through them al
   expect(line.y + line.height).toBeGreaterThanOrEqual(rows[1]!.y + rows[1]!.height - 1)
   if (process.env.VOL_SHOT) await own.screenshot({ path: process.env.VOL_SHOT })
 
+  // Off the chart the data panel stays, on the latest bar (2026-11-29), and the line goes.
   await own.mouse.move(2, 2)
-  await expect(readouts).toHaveCount(0)
+  await expect(own.getByTestId("chart-crosshair-line")).toHaveCount(0)
+  await expect(own.getByTestId("chart-data-window")).toHaveAttribute("data-live", "latest")
+  await expect(readouts).toHaveCount(6)
+  await own.close()
+})
+
+test("the data panel sits beside the chart, stays put while hovering, and folds away", async ({ browser }) => {
+  // User, 2026-11-29: the data window jumped "left right left right" over the candles.
+  const own = await browser.newPage({ viewport: { width: 1700, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const panel = own.getByLabel("Data panel", { exact: true })
+  await expect(panel).toBeVisible()
+  const plot = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const place = async () => (await own.getByTestId("chart-data-window").boundingBox())!
+  // Beside the plot, not over it, at both ends of the chart.
+  for (const f of [0.1, 0.9]) {
+    await own.mouse.move(plot.x + plot.width * f, plot.y + plot.height * 0.5)
+    await expect(own.getByTestId("chart-data-window")).toHaveAttribute("data-live", "cursor")
+    expect((await place()).x).toBeGreaterThanOrEqual(plot.x + plot.width)
+  }
+  const widthBefore = plot.width
+  await own.getByRole("button", { name: "Fold the data panel" }).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(async () => (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!.width).toBeGreaterThan(widthBefore + 150)
+  // Folded: one line of live values per row, in fixed places, following the cursor's bar.
+  const chips = own.locator("[data-testid^='chart-chip-']")
+  await expect(chips).toHaveCount(6)
+  await expect(own.getByTestId("chart-chip-y")).toContainText(/O\s[\d,.]+\s*H/)
+  await expect(own.getByTestId("chart-chip-y2")).toContainText("RSI(2)")
+  await expect(own.getByTestId("chart-chip-y2")).not.toContainText("OverBought")
+  const wide = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const rsiAt = async (f: number) => {
+    await own.mouse.move(wide.x + wide.width * f, wide.y + wide.height * 0.5)
+    return own.getByTestId("chart-chip-y2").innerText()
+  }
+  const chipBox = async () => (await own.getByTestId("chart-chip-y2").boundingBox())!.x
+  const a = await rsiAt(0.15), xa = await chipBox()
+  const b = await rsiAt(0.85), xb = await chipBox()
+  expect(a).not.toBe(b)
+  expect(Math.abs(xa - xb)).toBeLessThan(80)
+  await own.getByRole("button", { name: "Open the data panel" }).click()
+  await expect(panel).toBeVisible()
   await own.close()
 })
 
@@ -717,18 +761,16 @@ test("each swing is titled 10 Leg Dev, and its hover box says who pushed harder"
     const gd = document.querySelector(".js-plotly-plot") as unknown as { layout: { annotations?: { text?: string }[] } }
     return (gd.layout.annotations ?? []).map((a) => a.text ?? "").filter((t) => t.includes("Swing"))
   })
-  const keyHover = await own.evaluate(() => {
-    const gd = document.querySelector(".js-plotly-plot") as unknown as { layout: { annotations?: { text?: string; hovertext?: string }[] } }
-    return (gd.layout.annotations ?? []).find((a) => a.text === "ⓘ Swing key")?.hovertext ?? ""
-  })
   // Titles, and the "Swing B starts" tags marking where each swing begins.
   const starts = headers.filter((h) => / Swing [A-Z]+ starts$/.test(h))
-  // The key box in the corner explains the marks (2026-11-13); it is not a title.
-  const keys = headers.filter((h) => h === "ⓘ Swing key")
-  expect(keys).toHaveLength(1)
-  expect(keyHover).toMatch(/10 Leg[\s\S]*3 Leg[\s\S]*1 Leg[\s\S]*HH higher high/)
+  // The swing key left the chart for the Legend menu (2026-11-29): no corner tag on the chart.
+  expect(headers.filter((h) => h.includes("Swing key"))).toHaveLength(0)
+  await own.getByRole("button", { name: /^Legend/ }).first().click()
+  await expect(own.getByText("10 Leg swings, numbered 1, 2, 3")).toBeVisible()
+  await expect(own.getByText("HH / HL / LH / LL")).toBeVisible()
+  await own.keyboard.press("Escape")
   // The swing-level boxes ("Swing A · Buyers 55% ... Breakeven ...") name their swing too; they are not titles.
-  const titles = headers.filter((h) => !starts.includes(h) && !keys.includes(h) && !h.includes("Breakeven"))
+  const titles = headers.filter((h) => !starts.includes(h) && !h.includes("Breakeven"))
   expect(titles.length).toBeGreaterThan(0)
   // One-line titles (2026-11-13); the Leg Dev ranges are in the hover box.
   for (const h of titles) expect(h).toMatch(/^<b>Swing [A-Z]+<\/b>/)
@@ -937,4 +979,64 @@ test("Studies window: search, ⓘ explanations, line style, and settings saved t
   await win.getByLabel("Settings file to import").setInputFiles({ name: "s.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(saved)) })
   await expect(win.getByRole("radio", { name: "Dotted" })).toHaveAttribute("aria-checked", "true")
   await win.getByRole("button", { name: "Reset all" }).click()
+})
+
+test("Studies opens inside the chart's full screen, where it can be seen", async ({ browser }) => {
+  // User, 2026-11-29: "the studies pull-down is not opening" -- in full screen the browser shows
+  // only the full-screen element, and the window was mounted on the page outside it.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await own.getByRole("button", { name: "Full screen" }).first().click()
+  await expect.poll(() => own.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await openStudies(own)
+  expect(await own.evaluate(() => {
+    const d = document.querySelector('[role=dialog][aria-label="Studies"]')
+    return !!d && !!document.fullscreenElement?.contains(d)
+  })).toBe(true)
+  await own.close()
+})
+
+test("each swing's dotted box stays in the price row, not down through the study panels", async ({ browser }) => {
+  // User, 2026-11-29: the box edges showed as two stray dotted lines in the CVD panel.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1300 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const boxes = await own.evaluate(() => {
+    const gd = document.querySelector(".js-plotly-plot") as unknown as {
+      layout: { shapes?: { type?: string; yref?: string; y0?: number; line?: { dash?: string } }[]; yaxis: { domain: number[] } } }
+    const priceBottom = gd.layout.yaxis.domain[0]
+    return (gd.layout.shapes ?? []).filter((sh) => sh.type === "rect" && sh.yref === "paper" && sh.line?.dash === "dot")
+      .map((sh) => Math.abs((sh.y0 ?? 0) - priceBottom) < 1e-9)
+  })
+  expect(boxes.length).toBeGreaterThan(0)
+  expect(boxes.every(Boolean)).toBe(true)
+  await own.close()
+})
+
+test("clicking a study's label folds its row to a slim bar, and opens it again", async ({ browser }) => {
+  // User, 2026-11-29: too many rows "clustering"; fold the ones not being read.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const rowHeight = (axis: string) => own.evaluate((a) => {
+    const gd = document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: Record<string, { _length: number }> }
+    return gd._fullLayout[a]._length
+  }, axis)
+  const visibleOn = (axis: string) => own.evaluate((a) => {
+    const gd = document.querySelector(".js-plotly-plot") as unknown as { _fullData: { yaxis?: string; visible?: boolean | string }[] }
+    return gd._fullData.filter((d) => d.yaxis === a && d.visible === true).length
+  }, axis)
+  const open = await rowHeight("yaxis3")
+  expect(await visibleOn("y3")).toBeGreaterThan(0)
+  await own.locator(".js-plotly-plot .annotation", { hasText: "StochRSI" }).first().click()
+  await expect.poll(() => rowHeight("yaxis3")).toBeLessThan(open / 2)
+  expect(await visibleOn("y3")).toBe(0)
+  await expect(own.locator(".js-plotly-plot .annotation", { hasText: "▸ StochRSI" })).toHaveCount(1)
+  await own.locator(".js-plotly-plot .annotation", { hasText: "StochRSI" }).first().click()
+  await expect.poll(() => rowHeight("yaxis3")).toBeGreaterThan(open - 5)
+  await own.close()
 })

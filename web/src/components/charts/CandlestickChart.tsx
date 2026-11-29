@@ -29,7 +29,7 @@ import { innerTicks } from "@/lib/chartStyle"
 import { applyTemplate, captureTemplate, loadStudies, useChartTemplateEpoch, type Studies } from "@/lib/accountSettings"
 import { api, type ChartTemplate } from "@/lib/api"
 import { useSelectInterval } from "@/features/backtest/useSelectInterval"
-import { ChevronDown, Maximize, Minimize, Save, X } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Maximize, Minimize, Save, X } from "lucide-react"
 import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
@@ -224,6 +224,7 @@ function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) 
  */
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
+const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows"
 // CVD bars: cyan above zero, pink below; the divergence ("confluence") bars in gold.
 function readFlag(key: string): boolean {
   try { return localStorage.getItem(key) === "1" } catch { return false }
@@ -323,6 +324,19 @@ export function CandlestickChart({
    * not about the app.
    */
   const [legendOnChart, setLegendOnChart] = useState(false)
+  // The data panel beside the plot (2026-11-29): every value, fixed, instead of a window that
+  // jumped from side to side over the candles. Open unless folded; the choice is remembered.
+  const [dataPanelOpen, setDataPanelOpen] = useState(() => {
+    try { return localStorage.getItem(DATA_PANEL_KEY) !== "0" } catch { return true }
+  })
+  useEffect(() => { try { localStorage.setItem(DATA_PANEL_KEY, dataPanelOpen ? "1" : "0") } catch { /* still works */ } }, [dataPanelOpen])
+  const [dataPanelEl, setDataPanelEl] = useState<HTMLDivElement | null>(null)
+  // Study rows folded to a slim bar by clicking their label (2026-11-29), remembered.
+  const [foldedRows, setFoldedRows] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(FOLDED_ROWS_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [] } catch { return [] }
+  })
+  useEffect(() => { try { localStorage.setItem(FOLDED_ROWS_KEY, JSON.stringify(foldedRows)) } catch { /* still works */ } }, [foldedRows])
+  const toggleFold = (name: string) => setFoldedRows((f) => f.includes(name) ? f.filter((x) => x !== name) : [...f, name])
 
   /* ── Drawing rail state ───────────────────────────────────────────────
      `drawTool` is which rail button is lit; `dragMode` is what Plotly does
@@ -606,6 +620,7 @@ export function CandlestickChart({
       window.dispatchEvent(new Event("resize"))
     })
     ro.observe(el)
+    if (plotWrapRef.current) ro.observe(plotWrapRef.current)
     return () => ro.disconnect()
   }, [])
 
@@ -1079,7 +1094,11 @@ export function CandlestickChart({
   const ROW_SPACING = 0.028
   // With every oscillator off, price takes the whole chart instead of dividing
   // the indicator share by zero rows.
-  const domains = rowDomains(oscillatorRowHeights(indicatorRows.length, PRICE_WEIGHT), ROW_SPACING)
+  // A folded row keeps a slim bar for its label; the space it gives up goes to the others.
+  const isFolded = (name: string) => foldedRows.includes(name)
+  const FOLDED_WEIGHT = 0.035
+  const domains = rowDomains(oscillatorRowHeights(indicatorRows.length, PRICE_WEIGHT)
+    .map((h, k) => (k > 0 && isFolded(indicatorRows[k - 1]) ? FOLDED_WEIGHT : h)), ROW_SPACING)
 
   // The x-axis only shows a date label where the visible range crosses a day
   // boundary (Plotly's default date-axis behavior) -- when zoomed into a
@@ -1502,7 +1521,9 @@ export function CandlestickChart({
 
       shapes.push({
         type: "rect", xref: "x", yref: "paper",
-        x0, x1, y0: 0, y1: 1,
+        // Price row only (user, 2026-11-29): down through every row, its edges read as two
+        // stray dotted lines in the CVD panel.
+        x0, x1, y0: domains[0][0], y1: 1,
         fillcolor: "rgba(0,0,0,0)",
         line: { color, width: 1.1, dash: "dot" },
         layer: "below",
@@ -2331,8 +2352,11 @@ export function CandlestickChart({
     // row however the studies are switched on and off.
     const label = rowLabel[name]
     if (label) {
+      // Click the label to fold the row to a slim bar, again to open it (2026-11-29).
       annotations.push({
-        text: `<b>${label.text}</b>`,
+        name: `row:${name}`, captureevents: true,
+        hovertext: isFolded(name) ? `Open ${label.text}` : `Fold ${label.text}`,
+        text: `<b>${isFolded(name) ? "▸" : "▾"} ${label.text}</b>`,
         xref: "x domain" as Annotations["xref"],
         yref: `y${suffix} domain` as Annotations["yref"],
         x: 0.004, xanchor: "left",
@@ -2341,7 +2365,7 @@ export function CandlestickChart({
         // One header style for every row (2026-11-27): a pill outlined in the row's colour.
         font: { size: 11, color: label.color, family: "Arial" },
         bgcolor: "rgba(10,14,22,0.92)", bordercolor: label.color, borderwidth: 1, borderpad: 3,
-      })
+      } as Partial<Annotations>)
     }
   })
 
@@ -2386,35 +2410,7 @@ export function CandlestickChart({
   // The circle sits a fixed number of PIXELS above a high / below a low, so
   // it is converted to price through the price row's current scale; the dot
   // on the wick tip (drawn with the swing traces) marks the touch itself.
-  // The swing key: a small tag in the price row's lower-left corner whose hover
-  // explains every mark -- a full box there covered points (2026-11-13).
-  if (showZigzag && zz10.length) {
-    annotations.push({
-      xref: "paper", x: 0.004, xanchor: "left", yref: "paper", y: domains[0][0] + 0.004, yanchor: "bottom",
-      showarrow: false, bgcolor: BG, bordercolor: "rgba(163,163,194,0.45)", borderwidth: 1, borderpad: 3,
-      font: { size: 10, color: "white", family: "Arial" },
-      text: "ⓘ Swing key",
-      hovertext: [
-        "<b>Swing key</b>",
-        "1, 2, 3 = 10 Leg (blue line)",
-        `i, ii, iii = 3 Leg (yellow line)${roomFor3Leg ? "" : " -- zoom in to see"}`,
-        `a, b, c = 1 Leg (pink line)${showFine ? "" : " -- zoom in to see"}`,
-        "HH higher high · HL higher low",
-        "LH lower high · LL lower low",
-        "Green ring / tag = a high · red = a low",
-        "Hover any circle for its full details",
-        ...(swingLevelsOn ? [
-          "",
-          "<b>Swing levels</b> (checkbox \"Swing levels\")",
-          "Line with a dot = the swing's Volume Breakeven (its average price, weighted by volume)",
-          "Light band = from the swing's 50% Equilibrium (its middle) to its Volume Breakeven",
-          "Green = buyers in control of the swing · red = sellers",
-          "Box in the swing = Buyers / Sellers share of its volume, Volume Breakeven, 50% Equilibrium",
-        ] : []),
-      ].join("<br>"),
-      hoverlabel: { bgcolor: BG, bordercolor: "rgba(163,163,194,0.6)", font: { color: "white", size: 11 } },
-    } as Partial<Annotations>)
-  }
+  // The swing key lives in the Legend menu (user, 2026-11-29: the corner tag cluttered the chart).
 
   if (swingLabels.length && priceYRange) {
     const hostH = plotHostRef.current?.clientHeight || 700
@@ -2449,7 +2445,6 @@ export function CandlestickChart({
     const taken: Box[] = []
     const around = (cx: number, cy: number, halfW: number, halfH: number): Box =>
       ({ x0: cx - halfW, x1: cx + halfW, y0: cy - halfH, y1: cy + halfH })
-    if (showZigzag && zz10.length) taken.push(around(42, priceRowPx - 10, 44, 11))   // the "ⓘ Swing key" corner tag
     for (const lv of LEVELS) {
       if (lv.name === "3 Leg" && !roomFor3Leg) continue
       const pts = swingLabels.filter(lv.pick)
@@ -2551,7 +2546,8 @@ export function CandlestickChart({
   // you have to scroll to is readable, a row crushed to 25px is not.
   const OSC_ROW_MIN = 84
   const PRICE_MIN = 240
-  const chartMinHeight = PRICE_MIN + indicatorRows.length * OSC_ROW_MIN + marginTop + 30
+  const FOLDED_ROW_PX = 26
+  const chartMinHeight = PRICE_MIN + indicatorRows.reduce((n, r) => n + (isFolded(r) ? FOLDED_ROW_PX : OSC_ROW_MIN), 0) + marginTop + 30
 
   // thinkorswim's value tags: each study's latest reading on its own row's
   // scale, in the line's colour. Pinned inside the row's range so a tag can
@@ -2600,6 +2596,19 @@ export function CandlestickChart({
       overlaying: "y", side: vpLeftAxis ? "right" : "left", showgrid: false, automargin: true, fixedrange: true,
       tickfont: { size: 10, color: COMPARE_COLOR }, title: { text: cmp.symbol, font: { size: 10, color: COMPARE_COLOR } },
       ...(lo != null && hi != null ? { range: [lo - (hi - lo) * 0.03 - 0.01, hi + (hi - lo) * 0.03 + 0.01] } : {}),
+    }
+  }
+
+  // A folded row draws nothing but its label: its traces, levels and value tags are hidden.
+  const foldedAxes = new Set(indicatorRows.filter(isFolded).map((r) => `y${suffixOf(r)}`))
+  if (foldedAxes.size) {
+    for (const d of data) if (foldedAxes.has((d as { yaxis?: string }).yaxis ?? "")) (d as { visible?: boolean }).visible = false
+    for (let k = shapes.length - 1; k >= 0; k--) if (foldedAxes.has(String(shapes[k].yref ?? ""))) shapes.splice(k, 1)
+    for (let k = annotations.length - 1; k >= 0; k--) if (foldedAxes.has(String(annotations[k].yref ?? ""))) annotations.splice(k, 1)
+    for (const ax of foldedAxes) {
+      const key = `yaxis${ax.slice(1)}`
+      const cur = dynamicAxes[key] as Record<string, unknown> | undefined
+      if (cur) dynamicAxes[key] = { ...cur, showticklabels: false, showgrid: false, zeroline: false, ticks: "" }
     }
   }
 
@@ -2791,9 +2800,17 @@ export function CandlestickChart({
   }
   if (showZigzag) {
     legendEntries.push(
-      { label: "ZigZag (3L)", color: "#f0c040", kind: "dot", note: "3-leg swing structure" },
-      { label: "ZigZag (1L)", color: "#f472b6", kind: "dot", note: "1-leg swings a, b, c" },
-      { label: "ZigZag (10L)", color: "#2196f3", kind: "dot", note: "10-leg swing structure" },
+      { label: "ZigZag (3L)", color: "#f0c040", kind: "dot", note: "3 Leg swings, numbered i, ii, iii" },
+      { label: "ZigZag (1L)", color: "#f472b6", kind: "dot", note: "1 Leg swings, lettered a, b, c (zoom in to see)" },
+      { label: "ZigZag (10L)", color: "#2196f3", kind: "dot", note: "10 Leg swings, numbered 1, 2, 3" },
+      { label: "HH / HL / LH / LL", color: "#e5e7eb", kind: "marker", symbol: "circle",
+        note: "higher high, higher low, lower high, lower low; green tag = a high, red = a low; hover any circle for its details" },
+      ...(swingLevelsOn ? [
+        { label: "Volume Breakeven", color: "#e5e7eb", kind: "line" as const,
+          note: "line with a dot: the swing's average price, weighted by volume; green = buyers in control, red = sellers" },
+        { label: "50% Equilibrium", color: "#9ca3af", kind: "band" as const,
+          note: "light band from the swing's middle to its Volume Breakeven" },
+      ] : []),
       { label: "Swing High", color: "#ff6b6b", kind: "marker", symbol: "circle",
         note: "numbered circle at the high" },
       { label: "Swing Low", color: "#69f0ae", kind: "marker", symbol: "circle",
@@ -3462,13 +3479,34 @@ export function CandlestickChart({
           style={{ width: "100%", height: "100%" }}
           useResizeHandler
           onRelayout={handleRelayout}
+          onClickAnnotation={(e) => {
+            const n = (e as unknown as { annotation?: { name?: string } }).annotation?.name ?? ""
+            if (n.startsWith("row:")) toggleFold(n.slice(4))
+          }}
         />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
                         swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)}
-                        volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined} />
+                        volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
+                        panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
         </div>
+        {dataPanelOpen ? (
+          <aside className="chart-data-panel" aria-label="Data panel">
+            <header>
+              <span>Data</span>
+              <button type="button" onClick={() => setDataPanelOpen(false)} aria-label="Fold the data panel" title="Fold the data panel">
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </button>
+            </header>
+            <div ref={setDataPanelEl} className="cdp-scroll" />
+          </aside>
+        ) : (
+          <button type="button" className="chart-data-tab" onClick={() => setDataPanelOpen(true)}
+                  aria-label="Open the data panel" title="Open the data panel">
+            <ChevronLeft className="h-4 w-4" aria-hidden /><span>Data</span>
+          </button>
+        )}
       </div>
 
       <ChartRangeBar

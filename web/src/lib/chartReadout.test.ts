@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  formatReadoutDate, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
+  compactReadout, formatReadoutDate, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
   volumeSplitLines, vwapBlock, type ReadoutRow,
 } from "./chartReadout"
 import type { OHLCVRecord } from "./types"
@@ -141,5 +141,21 @@ describe("the VWAP studies -- sir's 11:34 box", () => {
       "VolumeProfile", "POC", "VAHigh", "VALow",
       "VWAP (-2.0, 2.0, DAY)", "VWAP", "UpperBand", "LowerBand",
     ])
+  })
+})
+
+describe("compactReadout", () => {
+  const bar = { t: "2026-11-27T14:45:00", o: 4555.75, h: 4561, l: 4555, c: 4560.5, v: 220 } as OHLCVRecord
+  const rsiRow: ReadoutRow = {
+    axis: "y2", title: "RSI (2)",
+    series: [{ label: "RSI(2)", color: "#fff", values: [64.86], digits: 2 }],
+    fixed: [{ label: "OverSold", value: "5" }, { label: "OverBought", value: "94" }],
+  }
+  it("gives a study row its live values only, not its fixed levels", () => {
+    expect(compactReadout(rsiRow, bar, 0)).toEqual([{ label: "RSI(2)", value: "64.86", color: "#fff" }])
+  })
+  it("gives the price row the bar's open, high, low and close", () => {
+    const price: ReadoutRow = { axis: "y", title: "ES", series: [{ label: "EMA9", color: "#0f0", values: [4550.53], digits: 2 }], fixed: [] }
+    expect(compactReadout(price, bar, 0).map((c) => c.label)).toEqual(["O", "H", "L", "C"])
   })
 })
