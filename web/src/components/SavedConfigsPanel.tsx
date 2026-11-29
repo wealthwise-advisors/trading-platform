@@ -6,6 +6,7 @@ import {
 } from "@/lib/savedConfigs"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { InfoDot } from "@/components/ui/info-dot"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
@@ -131,6 +132,10 @@ export function SavedConfigsPanel() {
           <Save className="h-3.5 w-3.5 shrink-0" aria-hidden />
           {busy === "saving" ? "Saving…" : "Save"}
         </Button>
+        <InfoDot label="About saved configurations" align="right">
+          Set up the panel the way you like it, give it a name and press Save. It is kept on the
+          server, so it is here on any device that opens the app; load it back from the list.
+        </InfoDot>
       </div>
 
       {notice && <p role="status" aria-live="polite" className="text-xs text-green-800 dark:text-green-400">{notice}</p>}
@@ -139,16 +144,8 @@ export function SavedConfigsPanel() {
       {busy === "loading" ? (
         <p className="text-xs text-muted-foreground">Loading your saved configurations…</p>
       ) : saved.length === 0 ? (
-        // A deliberate empty state rather than nothing at all: the panel used
-        // to render as a lone text box, which reads as a feature that is
-        // broken rather than one not used yet.
-        !error && (
-          <p className="text-xs text-muted-foreground">
-            No saved configurations yet. Set up the panel above the way you like
-            it, give it a name, and press Save — it is kept on the server, so
-            it will be here on any device that opens the app.
-          </p>
-        )
+        // The how-to now lives in the ⓘ beside Save (user, 2026-11-29: the line "doesn't fit").
+        null
       ) : (
         <div className="flex gap-2">
           <Select value={selected}

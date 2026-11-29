@@ -603,26 +603,32 @@ export function ConfigForm({ onCollapse }: { onCollapse?: () => void } = {}) {
 
       {/* ── zigzag ───────────────────────────────────────────────────────── */}
 
-      {/* ── run ──────────────────────────────────────────────────────────── */}
-      <Button
-        // bg-none and hover:shadow-lg: the Button's default variant paints a
-        // violet gradient and glow over any background colour set here.
-        className="w-full h-12 rounded-xl bg-none btn-solid text-base font-semibold"
-        size="lg"
-        disabled={runMutation.isPending || !rangeIsValid}
-        onClick={() => runMutation.mutate()}
-      >
-        <span className="flex items-center justify-center gap-2">
-          <Play className="h-4 w-4 fill-current" aria-hidden />
-          {runMutation.isPending ? "Running…" : "Run Backtest"}
-        </span>
-      </Button>
-      {runMutation.isError && (
-        <p className="text-xs text-destructive">{(runMutation.error as Error).message}</p>
-      )}
+      {/* ── run ── Before the first result the Backtest Console holds Run Backtest and the saved
+          configurations (user, 2026-11-29: "on the sidebar run backtest, remove it"); after it,
+          the console is gone, so they come back here as the way to re-run and save. */}
+      {cfg.backtestId && (
+        <>
+          <Button
+            // bg-none and hover:shadow-lg: the Button's default variant paints a
+            // violet gradient and glow over any background colour set here.
+            className="w-full h-12 rounded-xl bg-none btn-solid text-base font-semibold"
+            size="lg"
+            disabled={runMutation.isPending || !rangeIsValid}
+            onClick={() => runMutation.mutate()}
+          >
+            <span className="flex items-center justify-center gap-2">
+              <Play className="h-4 w-4 fill-current" aria-hidden />
+              {runMutation.isPending ? "Running…" : "Run Backtest"}
+            </span>
+          </Button>
+          {runMutation.isError && (
+            <p className="text-xs text-destructive">{(runMutation.error as Error).message}</p>
+          )}
 
-      <Separator />
-      <SavedConfigsPanel />
+          <Separator />
+          <SavedConfigsPanel />
+        </>
+      )}
     </div>
   )
 }

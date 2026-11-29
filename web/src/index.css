@@ -2776,7 +2776,7 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
    labels, and one teal light line under the header. Nothing moves; the only
    glow sits under the one action and the active tab. */
 :root {
-  --mono: "Cascadia Mono", "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, ui-monospace, monospace;
+  --mono: "Times New Roman", Times, serif; /* user, 2026-11-29: numbers and captions in Times New Roman */
 }
 .dark {
   --background: #06080b;
@@ -2847,12 +2847,8 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
 .dark [data-slot="card-title"], .dark .rail-card > header h2 { text-transform: uppercase; letter-spacing: 0.1em; font-size: 11.5px !important; }
 [data-slot="card"] td.tabular-nums, [data-slot="card"] span.tabular-nums,
 [data-slot="card"] td[class*="text-right"], .rail-card td[class*="text-right"], .rail-card .tabular-nums { font-family: var(--mono); font-size: 12px; }
-/* A lit corner on each panel: the one HUD mark, top-left, static. */
+/* Panel corner marks removed 2026-11-29 (user: "remove those edges"). */
 .dark [data-slot="card"], .dark .step-section, .dark .stat-tile, .dark .rail-card { position: relative; }
-.dark [data-slot="card"]::after, .dark .step-section::after, .dark .stat-tile::after, .dark .rail-card::after {
-  content: ""; position: absolute; top: 5px; left: 5px; width: 9px; height: 9px; pointer-events: none;
-  border-top: 1.5px solid var(--sel-ring); border-left: 1.5px solid var(--sel-ring); opacity: 0.9;
-}
 
 /* The Backtest dial at 100%, over the results for a moment (2026-11-28); clicks pass through. */
 .run-gauge-over { position: absolute; inset: 0; z-index: 40; background: var(--background); pointer-events: none; }
@@ -2960,11 +2956,6 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
    ruled section titles, lit scrollbars and menus, row markers in tables, a
    chamfered active tab. All static; only hover and focus change anything. */
 
-/* Panels bracketed on two opposite corners. */
-.dark [data-slot="card"]::before, .dark .step-section::before, .dark .stat-tile::before, .dark .rail-card::before {
-  content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; pointer-events: none; z-index: 1;
-  border-right: 1.5px solid var(--sel-ring); border-bottom: 1.5px solid var(--sel-ring); opacity: 0.55;
-}
 
 /* Section titles: a lit marker before, a hairline rule running out after. */
 .dark .rail-card > header { gap: 8px; }
@@ -3028,7 +3019,7 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
 /* RUN HUD 2026-11-29: the dial flanked by the run's config and its steps, so the empty page reads as a console. */
 .run-hud { height: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 40px; padding: 32px; }
 .run-hud-panel {
-  width: 250px; padding: 14px 16px; border: 1px solid rgba(34, 211, 238, 0.22);
+  width: 272px; padding: 14px 16px; border: 1px solid rgba(34, 211, 238, 0.22);
   background: linear-gradient(180deg, rgba(8, 47, 73, 0.28), rgba(8, 20, 30, 0.55));
   clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
   font-family: var(--mono, ui-monospace, monospace); font-size: 12px;
@@ -3069,3 +3060,43 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
 .run-hud-row { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 28px; padding: 26px 28px; }
 .run-hud-row > .run-hud-panel { display: flex; flex-direction: column; }
 .run-hud-row > .run-hud-panel p { margin-top: auto; padding-top: 12px; }
+
+/* RUN CONSOLE v2 2026-11-29 (user's reference image): icons in captions, hatched progress, run button under the dial. */
+.run-hud-frame > header span:first-child, .run-hud-panel h3, .run-hud-panel p { display: flex; align-items: center; gap: 8px; }
+.run-hud-panel dt { display: flex; align-items: center; gap: 8px; }
+.run-hud-panel dt svg { color: #38bdf8; opacity: 0.85; }
+.run-hud-panel li[data-state="active"]::before { animation: run-hud-pulse 1s ease-in-out infinite alternate; }
+@keyframes run-hud-pulse { from { box-shadow: 0 0 3px #22d3ee; } to { box-shadow: 0 0 10px #22d3ee; } }
+@media (prefers-reduced-motion: reduce) { .run-hud-panel li[data-state="active"]::before { animation: none; } }
+.run-hud-hatch { margin-top: auto; height: 6px; position: relative;
+  background: repeating-linear-gradient(115deg, rgba(56, 189, 248, 0.22) 0 2px, transparent 2px 6px); }
+.run-hud-hatch > i { position: absolute; inset: 0 auto 0 0; transition: width 200ms linear;
+  background: repeating-linear-gradient(115deg, #22d3ee 0 2px, transparent 2px 6px); filter: drop-shadow(0 0 2px #22d3ee); }
+.run-hud-row > .run-hud-panel p { margin-top: 10px; padding-top: 0; }
+.run-hud-btn { min-width: 210px; gap: 8px; }
+/* Lines from the dial to each panel, a lit node where they touch (user: "a line touching on the boxes"). */
+.run-hud-row { gap: 52px; }
+.run-hud-dialcol { position: relative; }
+.run-hud-dialcol::before, .run-hud-dialcol::after {
+  content: ""; position: absolute; top: 129px; width: 52px; height: 1.5px; pointer-events: none;
+  background: linear-gradient(90deg, #22d3ee, rgba(34, 211, 238, 0.35)); filter: drop-shadow(0 0 3px #22d3ee);
+}
+.run-hud-dialcol::before { right: 100%; background: linear-gradient(270deg, rgba(34, 211, 238, 0.35), #22d3ee); }
+.run-hud-dialcol::after { left: 100%; background: linear-gradient(90deg, rgba(34, 211, 238, 0.35), #22d3ee); }
+.run-hud-node { position: absolute; top: 125px; width: 9px; height: 9px; transform: rotate(45deg);
+  background: #22d3ee; box-shadow: 0 0 8px #22d3ee; pointer-events: none; z-index: 2; }
+@media (max-width: 1240px) { .run-hud-dialcol::before, .run-hud-dialcol::after, .run-hud-node { display: none; } }
+/* The whole Backtest console in Times New Roman, not only its numbers. */
+.run-hud, .run-hud .run-hud-btn { font-family: "Times New Roman", Times, serif; }
+/* Bigger console text (user, 2026-11-29: "seems to be small"). */
+.run-hud-panel { font-size: 14px; width: 290px; }
+.run-hud-panel h3 { font-size: 13px; }
+.run-hud-panel dt { font-size: 12.5px; }
+.run-hud-panel li { font-size: 15px; }
+.run-hud-panel ol { gap: 14px; }
+.run-hud-panel li::before { width: 11px; height: 11px; }
+.run-hud-panel p { font-size: 12.5px; }
+.run-hud-frame > header { font-size: 12px; }
+.run-gauge-tag { font-size: 12.5px; }
+.run-hud-err { margin: 0; font-size: 12.5px; color: var(--destructive); max-width: 260px; text-align: center; }
+.run-hud-saved { border-top: 1px solid rgba(34, 211, 238, 0.16); padding: 14px 28px 18px; max-width: 520px; margin: 0 auto; }
