@@ -1040,3 +1040,24 @@ test("clicking a study's label folds its row to a slim bar, and opens it again",
   await expect.poll(() => rowHeight("yaxis3")).toBeGreaterThan(open - 5)
   await own.close()
 })
+
+test("the crosshair: a flat line and value tag on the row under the mouse, the time below, a dot on each line", async ({ browser }) => {
+  // User, 2026-11-29: the plain grey line was "disappointing".
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const row = (await own.locator(".draglayer .x2y2 .nsewdrag").first().boundingBox())!
+  await own.mouse.move(row.x + row.width * 0.5, row.y + row.height * 0.5)
+  await expect(own.getByTestId("chart-crosshair-h")).toHaveCount(1)
+  // RSI's own scale (0-100), at the mouse's height.
+  const tag = Number((await own.getByTestId("chart-crosshair-value").innerText()).replace(/,/g, ""))
+  expect(tag).toBeGreaterThanOrEqual(0)
+  expect(tag).toBeLessThanOrEqual(100)
+  await expect(own.getByTestId("chart-crosshair-time")).toHaveText(/^\d{1,2}\/\d{1,2} \d{1,2}:\d\d (AM|PM)/)
+  expect(await own.getByTestId("chart-crosshair-dot").count()).toBeGreaterThanOrEqual(5)
+  // Off the chart, the crosshair goes.
+  await own.mouse.move(2, 2)
+  await expect(own.getByTestId("chart-crosshair-h")).toHaveCount(0)
+  await own.close()
+})

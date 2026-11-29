@@ -3139,3 +3139,15 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
   background: rgba(10, 12, 16, 0.78); border: 1px solid rgba(148, 163, 184, 0.18);
 }
 .chart-chip-k { color: #94a3b8; }
+
+/* CROSSHAIR 2026-11-29: cyan dashed lines with a faint glow, value tags on the axes, a dot where
+   the bar crosses each study line (user: the plain line was "disappointing"). */
+.chart-cross-v { width: 0; border-left: 1px dashed rgba(103, 232, 249, 0.85); filter: drop-shadow(0 0 2px rgba(34, 211, 238, 0.6)); }
+.chart-cross-h { height: 0; border-top: 1px dashed rgba(103, 232, 249, 0.7); filter: drop-shadow(0 0 2px rgba(34, 211, 238, 0.5)); }
+.chart-cross-tag, .chart-cross-time {
+  padding: 1px 6px; border-radius: 3px; white-space: nowrap; font-family: var(--mono); font-size: 12px; line-height: 17px;
+  color: #04131a; background: #67e8f9; box-shadow: 0 0 8px rgba(34, 211, 238, 0.55); font-weight: 700;
+}
+.chart-cross-tag { transform: translateY(-50%); }
+.chart-cross-time { transform: translateX(-50%); }
+.chart-cross-dot { width: 7px; height: 7px; border-radius: 50%; transform: translate(-50%, -50%); border: 1px solid #04131a; }

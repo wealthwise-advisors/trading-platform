@@ -168,3 +168,12 @@ export function compactReadout(row: ReadoutRow, bar: OHLCVRecord, i: number): { 
   }
   return row.series.map((s) => ({ label: s.label, value: formatReadoutNumber(s.values[i], s.digits), color: s.color }))
 }
+
+/** The crosshair's time tag on the bottom axis: "11/27 1:45 PM", or "11/27/26" for a daily bar. */
+export function cursorTimeLabel(t: string, daily = false): string {
+  const m = /^\d\d(\d\d)-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(t)
+  if (!m) return t
+  if (daily) return `${Number(m[2])}/${Number(m[3])}/${m[1]}`
+  const hour = Number(m[4])
+  return `${Number(m[2])}/${Number(m[3])} ${hour % 12 || 12}:${m[5]} ${hour < 12 ? "AM" : "PM"}`
+}

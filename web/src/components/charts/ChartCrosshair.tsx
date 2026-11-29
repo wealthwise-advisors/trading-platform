@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
-import { compactReadout, nearestBarIndex, readoutLines, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
+import { compactReadout, cursorTimeLabel, nearestBarIndex, readoutLines, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import { swingName } from "@/lib/swingHeaders"
 import { legsEndingAt, pointLines, pointsAt, type SwingPointInfo } from "@/lib/swingPoints"
 import { strengthLines, swingAt, swingBreakeven, swingStrength, type SwingSpan } from "@/lib/swingStrength"
@@ -16,7 +16,7 @@ import type { OHLCVRecord } from "@/lib/types"
 interface PlotAxis {
   _offset: number
   _length: number
-  d2c: (v: string) => number
+  d2c: (v: string | number) => number
   c2p: (v: number) => number
   p2c: (v: number) => number
   p2d: (v: number) => number
@@ -35,6 +35,13 @@ interface Reading {
   height: number
   /** The bar under the cursor. */
   i: number
+  /** The crosshair (2026-11-29): a flat line and a value tag on the row under the mouse,
+   *  the bar's time on the bottom axis, and a dot where it crosses each study line. */
+  cross: {
+    h?: { y: number; left: number; width: number; tag: string; tagLeft: number }
+    time: { top: number; text: string }
+    dots: { x: number; y: number; color: string }[]
+  }
   boxes: { axis: string; title: string; top: number; lines: ReadoutLine[]; onRight: boolean; titleColor?: string;
            width?: number; beside?: number }[]
 }
@@ -170,7 +177,30 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
 
       const yOnPrice = py <= first._offset + first._length ? first.p2d(py - first._offset).toFixed(2) : undefined
       const boxes = buildBoxes(i, yOnPrice)
-      setReading({ x, top, height: bottom - top, i, boxes })
+      // The crosshair's parts: the row under the mouse gets the flat line and its value
+      // tag; every unfolded row gets a dot on each of its lines at this bar.
+      const hr = axes.findIndex((a) => py >= a!._offset && py <= a!._offset + a!._length)
+      const hAx = hr >= 0 ? axes[hr]! : null
+      const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      const dots: Reading["cross"]["dots"] = []
+      rows.forEach((row, r) => {
+        const ax = axes[r]!
+        if (ax._length < 30) return   // a folded row
+        for (const sr of row.series) {
+          const v = sr.values[i]
+          if (v == null || !Number.isFinite(v)) continue
+          const y = ax._offset + ax.c2p(ax.d2c(v))
+          if (y >= ax._offset && y <= ax._offset + ax._length) dots.push({ x, y, color: sr.color ?? "#e5e7eb" })
+        }
+      })
+      const t = bars[i].t
+      const daily = /[T ]00:00/.test(t) && interval !== undefined && /^\d*[DWM]$/i.test(interval)
+      const cross: Reading["cross"] = {
+        h: hAx ? { y: py, left: xa._offset, width: xa._length, tag: fmt(hAx.p2d(py - hAx._offset)), tagLeft: xa._offset + xa._length + 2 } : undefined,
+        time: { top: bottom + 2, text: `${cursorTimeLabel(t, daily)}${latest.current.zone && !daily ? ` ${latest.current.zone}` : ""}` },
+        dots,
+      }
+      setReading({ x, top, height: bottom - top, i, boxes, cross })
     }
 
     host.addEventListener("mousemove", move)
@@ -180,6 +210,27 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       host.removeEventListener("mouseleave", clear)
     }
   }, [hostRef, interval])
+
+  const cursorLayer = (r: Reading) => (
+    <>
+      <div className="absolute chart-cross-v" data-testid="chart-crosshair-line"
+           style={{ left: r.x, top: r.top, height: r.height }} />
+      {r.cross.h && (
+        <>
+          <div className="absolute chart-cross-h" data-testid="chart-crosshair-h"
+               style={{ left: r.cross.h.left, top: r.cross.h.y, width: r.cross.h.width }} />
+          <div className="absolute chart-cross-tag" data-testid="chart-crosshair-value"
+               style={{ left: r.cross.h.tagLeft, top: r.cross.h.y }}>{r.cross.h.tag}</div>
+        </>
+      )}
+      <div className="absolute chart-cross-time" data-testid="chart-crosshair-time"
+           style={{ left: r.x, top: r.cross.time.top }}>{r.cross.time.text}</div>
+      {r.cross.dots.map((d, n) => (
+        <div key={n} className="absolute chart-cross-dot" data-testid="chart-crosshair-dot"
+             style={{ left: d.x, top: d.y, background: d.color, boxShadow: `0 0 6px ${d.color}` }} />
+      ))}
+    </>
+  )
 
   const renderBox = (box: Reading["boxes"][number]) => (
         <div key={box.axis} data-testid={`chart-readout-${box.axis}`}
@@ -219,8 +270,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       <>
         {reading && (
           <div className="absolute inset-0 z-10 overflow-hidden" style={{ pointerEvents: "none" }} data-testid="chart-crosshair">
-            <div className="absolute" data-testid="chart-crosshair-line"
-                 style={{ left: reading.x, top: reading.top, height: reading.height, width: 1, background: "#a3a3c2" }} />
+            {cursorLayer(reading)}
           </div>
         )}
         {createPortal(
@@ -243,10 +293,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   const hostW = hostRef.current?.clientWidth ?? 0
   return (
     <div className="absolute inset-0 z-10 overflow-hidden" style={{ pointerEvents: "none" }} data-testid="chart-crosshair">
-      {reading && (
-        <div className="absolute" data-testid="chart-crosshair-line"
-             style={{ left: reading.x, top: reading.top, height: reading.height, width: 1, background: "#a3a3c2" }} />
-      )}
+      {reading && cursorLayer(reading)}
       {full && xa && idx >= 0 && bars[idx] && rows.map((row) => {
         const ax = full[layoutKey(row.axis)]
         if (!ax) return null

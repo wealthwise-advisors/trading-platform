@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  compactReadout, formatReadoutDate, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
+  compactReadout, cursorTimeLabel, formatReadoutDate, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
   volumeSplitLines, vwapBlock, type ReadoutRow,
 } from "./chartReadout"
 import type { OHLCVRecord } from "./types"
@@ -157,5 +157,14 @@ describe("compactReadout", () => {
   it("gives the price row the bar's open, high, low and close", () => {
     const price: ReadoutRow = { axis: "y", title: "ES", series: [{ label: "EMA9", color: "#0f0", values: [4550.53], digits: 2 }], fixed: [] }
     expect(compactReadout(price, bar, 0).map((c) => c.label)).toEqual(["O", "H", "L", "C"])
+  })
+})
+
+describe("cursorTimeLabel", () => {
+  it("gives an intraday bar its date and clock time, without the year", () => {
+    expect(cursorTimeLabel("2026-11-27T13:45:00")).toBe("11/27 1:45 PM")
+  })
+  it("gives a daily bar (stamped at midnight) its date only", () => {
+    expect(cursorTimeLabel("2026-11-27T00:00:00", true)).toBe("11/27/26")
   })
 })
