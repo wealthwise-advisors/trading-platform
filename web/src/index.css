@@ -3013,3 +3013,14 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
 
 /* Text selection in the terminal colour. */
 .dark ::selection { background: rgba(45, 212, 191, 0.32); color: #f0fdfa; }
+
+/* RUN GAUGE HUD 2026-11-29: scanner turns only while a run is in flight; caption plate under the dial. */
+.run-gauge-scan { transform-origin: 60px 60px; animation: run-gauge-scan 1.6s linear infinite; }
+@keyframes run-gauge-scan { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .run-gauge-scan { animation: none; } }
+.run-gauge-tag {
+  font-family: var(--mono, ui-monospace, monospace); font-size: 11px; letter-spacing: 0.28em;
+  color: #67e8f9; padding: 4px 14px; border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(8, 47, 73, 0.35);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}

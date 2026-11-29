@@ -22,19 +22,41 @@ export function stagePct(stage: RunStage, ms: number) {
 /** Short enough to sit inside the dial's face. */
 const CAPTION: Record<RunStage, string> = { idle: "IDLE", running: "RUNNING", loading: "LOADING", done: "COMPLETE" }
 
-/** The instrument bezel round the dial: a dashed outer ring and two blue arcs underneath. Static. */
-function Bezel() {
-  const arc = (r: number, from: number, to: number) => {
-    const p = (d: number) => [60 + r * Math.cos((d * Math.PI) / 180), 60 + r * Math.sin((d * Math.PI) / 180)]
-    const [x1, y1] = p(from), [x2, y2] = p(to)
-    return `M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`
-  }
+const SEGMENTS = 48
+const p = (r: number, d: number) => [60 + r * Math.cos((d * Math.PI) / 180), 60 + r * Math.sin((d * Math.PI) / 180)]
+const arc = (r: number, from: number, to: number) => {
+  const [x1, y1] = p(r, from), [x2, y2] = p(r, to)
+  return `M ${x1} ${y1} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`
+}
+
+/** The HUD bezel round the dial. The outer segments light with the reading, and the
+ *  scanner arc turns only while a run is in flight, so both say something. */
+function Bezel({ pct, busy }: { pct: number; busy: boolean }) {
   return (
     <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full" aria-hidden>
-      <circle cx="60" cy="60" r="58" fill="none" stroke="#3b82f6" strokeOpacity="0.55" strokeWidth="1.4" strokeDasharray="3.2 2.2" />
-      <circle cx="60" cy="60" r="55" fill="none" stroke="#38bdf8" strokeOpacity="0.18" strokeWidth="0.6" />
-      <path d={arc(55, 40, 140)} fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" strokeOpacity="0.85" />
-      <path d={arc(51.5, 62, 118)} fill="none" stroke="#2563eb" strokeWidth="1.1" strokeLinecap="round" strokeOpacity="0.8" />
+      {/* Segment ring: one dash per 1/48th, lit up to the value, clockwise from the top. */}
+      {Array.from({ length: SEGMENTS }, (_, i) => {
+        const d = -90 + (360 / SEGMENTS) * i
+        const lit = (i / SEGMENTS) * 100 < pct
+        return (
+          <path key={i} d={arc(57, d + 1.4, d + 360 / SEGMENTS - 1.4)} fill="none"
+                stroke={lit ? "#22d3ee" : "#1e3a5f"} strokeWidth="2.4"
+                strokeOpacity={lit ? 0.95 : 0.6}
+                style={lit ? { filter: "drop-shadow(0 0 1.5px #22d3ee)" } : undefined} />
+        )
+      })}
+      {/* Fine reticle ring with cardinal ticks. */}
+      <circle cx="60" cy="60" r="53" fill="none" stroke="#38bdf8" strokeOpacity="0.22" strokeWidth="0.5" />
+      {[0, 90, 180, 270].map((d) => {
+        const [x1, y1] = p(50.5, d), [x2, y2] = p(54.5, d)
+        return <line key={d} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#67e8f9" strokeWidth="0.9" strokeOpacity="0.8" />
+      })}
+      {/* Scanner: a short bright arc sweeping the reticle while the run is working. */}
+      {busy && (
+        <g className="run-gauge-scan">
+          <path d={arc(53, -90, -30)} fill="none" stroke="#67e8f9" strokeWidth="1.2" strokeLinecap="round" strokeOpacity="0.9" />
+        </g>
+      )}
     </svg>
   )
 }
@@ -50,12 +72,14 @@ export function RunGauge({ stage }: { stage: RunStage }) {
     return () => clearInterval(id)
   }, [stage])
 
+  const pct = stagePct(stage, now - t0)
   return (
-    <div className="flex h-full items-center justify-center p-8" data-testid="run-gauge" data-stage={stage}>
-      <div className="relative grid place-items-center" style={{ width: 360, height: 360 }}>
-        <Bezel />
-        <Gauge value={stagePct(stage, now - t0)} size={292} sub={CAPTION[stage]} />
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-8" data-testid="run-gauge" data-stage={stage}>
+      <div className="relative grid place-items-center" style={{ width: 250, height: 250 }}>
+        <Bezel pct={pct} busy={stage === "running" || stage === "loading"} />
+        <Gauge value={pct} size={196} sub={CAPTION[stage]} />
       </div>
+      <div className="run-gauge-tag">BACKTEST · {CAPTION[stage]}</div>
     </div>
   )
 }
