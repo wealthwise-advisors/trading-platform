@@ -228,21 +228,9 @@ export function ResultsPage() {
 
   // First run: the dial stands alone. A re-run (Run Backtest again, or a timeframe switch) lays it over the chart below.
   if (running && !s) return <RunGauge stage="running" />
-  if (!backtestId) {
-    // Before the first run: the one line saying what to do (user, 2026-11-28: "this line should be there").
-    return (
-      <div className="flex items-center justify-center h-full p-8">
-        <div className="flex items-center gap-3 rounded-xl border px-6 py-4 backdrop-blur-md shadow-lg"
-             style={{ background: "rgba(16, 17, 23, 0.82)", borderColor: "rgba(190, 190, 214, 0.14)" }}>
-          <span className="text-lg leading-none" style={{ color: "var(--accent)" }}>▶</span>
-          <p className="text-sm text-foreground">
-            Configure your backtest in the sidebar, then click{" "}
-            <b style={{ color: "var(--accent)" }}>Run Backtest</b>.
-          </p>
-        </div>
-      </div>
-    )
-  }
+  // Before the first run: the dial at 0% (user, 2026-11-29: the "Configure your backtest" box removed).
+  if (!backtestId) return <RunGauge stage="idle" />
+
   if (waiting && !running) return <RunGauge stage="loading" />
   if (anyError) {
     return <div className="p-8 text-destructive">Error: {String(anyError)}</div>
