@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useMemo, useState } from "react"
+import { useIsMutating, useQuery } from "@tanstack/react-query"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -39,6 +39,8 @@ import { useLiveSession } from "@/features/live/useLiveSession"
 import { PaperTradingPanel } from "@/features/live/PaperTradingPanel"
 import { nextHighImpact, nowEastern } from "@/lib/econCalendar"
 import { ResearchPanel } from "@/features/backtest/ResearchPanel"
+import { RunGauge } from "@/features/backtest/RunGauge"
+import { RUN_BACKTEST_KEY } from "@/features/backtest/useRunBacktest"
 
 /**
  * The four Plotly charts are split out of the main bundle.
@@ -203,20 +205,35 @@ export function ResultsPage() {
     queryFn: () => api.getChartPatterns(backtestId!),
     enabled: !!backtestId,
   })
+  // The dial (RunGauge) stands where the results will be: idle before the first run,
+  // climbing while a run is out and its results load, and at 100% for a moment over them when they land.
+  const running = useIsMutating({ mutationKey: RUN_BACKTEST_KEY }) > 0
+  const s = summaryQ.data
+  const isLoading = summaryQ.isLoading || tradesQ.isLoading || priceDataQ.isLoading
+  const anyError = summaryQ.error || tradesQ.error || priceDataQ.error || equityQ.error || zigzagQ.error
+  const waiting = running || (!!backtestId && (isLoading || !s) && !anyError)
+  const [landed, setLanded] = useState(false)
+  const wasWaiting = useRef(waiting)
+  const idBefore = useRef(backtestId)  // the result on screen when the wait began
+  useEffect(() => {
+    const finished = wasWaiting.current && !waiting
+    if (waiting && !wasWaiting.current) idBefore.current = backtestId
+    wasWaiting.current = waiting
+    // 100% only when a NEW result landed -- a failed re-run leaves the old one and says so.
+    if (!finished || anyError || backtestId === idBefore.current) return
+    setLanded(true)
+    const id = setTimeout(() => setLanded(false), 700)
+    return () => clearTimeout(id)
+  }, [waiting, backtestId, anyError])
+
+  // First run: the dial stands alone. A re-run (Run Backtest again, or a timeframe switch) lays it over the chart below.
+  if (running && !s) return <RunGauge stage="running" />
   if (!backtestId) {
-    // A panel, not a filter.
-    //
-    // This line is the only text in the application that sits directly on the
-    // background image, and over bright candles it was hard to read. The fix
-    // belongs here rather than as a tint over the whole picture: one small
-    // dark surface gives this sentence its own ground, and leaves the
-    // photograph exactly as it is.
+    // Before the first run: the one line saying what to do (user, 2026-11-28: "this line should be there").
     return (
       <div className="flex items-center justify-center h-full p-8">
-        <div className="flex items-center gap-3 rounded-xl border px-6 py-4
-                        backdrop-blur-md shadow-lg"
-             style={{ background: "rgba(16, 17, 23, 0.82)",
-                      borderColor: "rgba(190, 190, 214, 0.14)" }}>
+        <div className="flex items-center gap-3 rounded-xl border px-6 py-4 backdrop-blur-md shadow-lg"
+             style={{ background: "rgba(16, 17, 23, 0.82)", borderColor: "rgba(190, 190, 214, 0.14)" }}>
           <span className="text-lg leading-none" style={{ color: "var(--accent)" }}>▶</span>
           <p className="text-sm text-foreground">
             Configure your backtest in the sidebar, then click{" "}
@@ -226,17 +243,11 @@ export function ResultsPage() {
       </div>
     )
   }
-
-  const s = summaryQ.data
-  const isLoading = summaryQ.isLoading || tradesQ.isLoading || priceDataQ.isLoading
-  const anyError = summaryQ.error || tradesQ.error || priceDataQ.error || equityQ.error || zigzagQ.error
-
-  if (isLoading || !s) {
-    return <LoadingBlock label="Loading results…" hint="Fetching trades, equity curve and price data" />
-  }
+  if (waiting && !running) return <RunGauge stage="loading" />
   if (anyError) {
     return <div className="p-8 text-destructive">Error: {String(anyError)}</div>
   }
+  if (!s) return <RunGauge stage="loading" />
 
   const equity = equityQ.data ?? []
 
@@ -289,7 +300,9 @@ export function ResultsPage() {
     // the chart claim the leftover height is exactly right -- so it is kept,
     // and only there. The same reasoning is why flex-1/min-h-0/overflow-y-auto
     // are xl:-prefixed all the way down this file.
-    <div className="xl:h-full flex flex-col gap-1.5 px-3 pt-0.5 pb-3 xl:pb-1.5 w-full max-w-none">
+    <div className="relative xl:h-full flex flex-col gap-1.5 px-3 pt-0.5 pb-3 xl:pb-1.5 w-full max-w-none">
+      {/* 100% for a moment, laid OVER the results so the chart still mounts the instant they land. */}
+      {(running || landed) && <div className="run-gauge-over"><RunGauge stage={running ? "running" : "done"} /></div>}
       {/* THE TOP ROW: eight metrics, ONE grid.
            It used to be two containers -- six cards in a grid, then Avg Win
            and Avg Loss in a separate 338px box nudged 25px down and rendered

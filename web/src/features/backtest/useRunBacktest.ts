@@ -49,11 +49,15 @@ export function buildRunRequest(s: ReturnType<typeof useConfigStore.getState>, o
   }
 }
 
+/** Lets the results page see a run in flight (its dial). */
+export const RUN_BACKTEST_KEY = ["run-backtest"]
+
 export function useRunBacktest() {
   const cfg = useConfigStore()
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: RUN_BACKTEST_KEY,
     // The request is built when the mutation FIRES, not when the hook renders,
     // so a caller that changes a field and immediately runs -- which is exactly
     // what the interval buttons do -- sends the new value rather than the one

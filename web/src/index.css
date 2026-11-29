@@ -2853,3 +2853,163 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
   content: ""; position: absolute; top: 5px; left: 5px; width: 9px; height: 9px; pointer-events: none;
   border-top: 1.5px solid var(--sel-ring); border-left: 1.5px solid var(--sel-ring); opacity: 0.9;
 }
+
+/* The Backtest dial at 100%, over the results for a moment (2026-11-28); clicks pass through. */
+.run-gauge-over { position: absolute; inset: 0; z-index: 40; background: var(--background); pointer-events: none; }
+
+/* ══ HUD CONTROLS 2026-11-29 ════════════════════════════════════════════════
+   User: "make the buttons and interface ultra futuristic and advanced".
+   Controls read as instrument hardware: the one action per screen is a
+   cut-corner plate with capital lettering; every other button is a dark
+   recessed key with a cyan hairline that lights on hover; anything selected
+   glows from inside. Motion only on hover / press (a state change). */
+.dark {
+  --hud-edge: rgba(94, 234, 212, 0.22);
+  --hud-edge-hot: rgba(94, 234, 212, 0.75);
+  --hud-key: linear-gradient(180deg, rgba(26, 33, 42, 0.95), rgba(12, 16, 21, 0.95));
+  --hud-key-hot: linear-gradient(180deg, rgba(20, 54, 56, 0.95), rgba(10, 24, 27, 0.95));
+}
+
+/* 1. The action plate: Run Backtest, Export Report, Load Data, Done ... */
+.dark .btn-solid,
+.dark [data-slot="button"][data-variant="default"] {
+  background: linear-gradient(100deg, #2dd4bf 0%, #22d3ee 100%) !important;
+  color: #03201d !important;
+  border-radius: 0 !important;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -2px 0 rgba(3, 32, 29, 0.25) !important;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.dark .btn-solid:hover:not(:disabled),
+.dark [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background: linear-gradient(100deg, #5eead4 0%, #67e8f9 100%) !important;
+  filter: brightness(1.05);
+}
+.dark .btn-solid:active:not(:disabled),
+.dark [data-slot="button"][data-variant="default"]:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.95); }
+.dark .btn-solid:disabled, .dark [data-slot="button"][data-variant="default"]:disabled { filter: saturate(0.4) brightness(0.7); }
+
+/* 2. Every other button: a recessed key, cyan hairline, lit on hover. */
+.dark [data-slot="button"][data-variant="outline"],
+.dark [data-slot="button"][data-variant="secondary"],
+.dark .ui-link-btn,
+.dark .chart-btn,
+.dark .fav-btn,
+.dark .studies-btn {
+  background: var(--hud-key) !important;
+  border: 1px solid var(--hud-edge) !important;
+  border-radius: 6px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.5) !important;
+  transition: border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+}
+.dark [data-slot="button"][data-variant="outline"]:hover:not(:disabled),
+.dark [data-slot="button"][data-variant="secondary"]:hover:not(:disabled),
+.dark .ui-link-btn:hover:not(:disabled),
+.dark .chart-btn:hover:not(:disabled),
+.dark .fav-btn:hover,
+.dark .studies-btn:hover {
+  background: var(--hud-key-hot) !important;
+  border-color: var(--hud-edge-hot) !important;
+  color: #ccfbf1 !important;
+  box-shadow: inset 0 0 14px rgba(45, 212, 191, 0.18), 0 0 0 1px rgba(45, 212, 191, 0.12) !important;
+}
+.dark [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) {
+  background: rgba(45, 212, 191, 0.08) !important; color: #ccfbf1 !important;
+}
+
+/* 3. Pills and segments: squarer, technical; selected glows from inside. */
+.dark .tf-pill, .dark .nav-pill, .dark .tz-pill, .dark .ampm-seg, .dark .cat-chip,
+.dark .tape-pill, .dark .sf-seg, .dark .sf-seg > button, .dark .nav-track { border-radius: 6px !important; }
+.dark .chart-btn[aria-expanded="true"], .dark .chart-btn[aria-pressed="true"], .dark .studies-btn-open {
+  border-color: var(--sel-ring) !important; color: var(--sel-ink) !important;
+  box-shadow: inset 0 0 14px rgba(45, 212, 191, 0.22), 0 0 12px -2px rgba(45, 212, 191, 0.45) !important;
+}
+.dark .tf-pill:hover:not(.tf-pill-on), .dark .nav-pill:hover:not(.nav-pill-on) {
+  color: #ccfbf1; border-color: var(--hud-edge) !important;
+}
+.dark .sel-on, .dark .tf-pill-on, .dark .tz-pill-on, .dark .ampm-seg-on, .dark .cat-chip-on,
+.dark .nav-pill-on, .dark .tape-pill-on, .dark .sf-seg > button.sf-seg-on, .dark .sw-row-on {
+  box-shadow: inset 0 0 0 1px var(--sel-ring), inset 0 0 14px rgba(45, 212, 191, 0.22), 0 0 12px -2px rgba(45, 212, 191, 0.45) !important;
+  text-shadow: 0 0 8px rgba(94, 234, 212, 0.45);
+}
+
+/* 4. Fields: recessed wells; focus lights the well. */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+.dark select, .dark .ui-select, .dark [data-slot="select-trigger"] {
+  background-color: rgba(5, 8, 11, 0.85) !important;
+  border-color: rgba(120, 190, 200, 0.16) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6) !important;
+}
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus-visible,
+.dark select:focus-visible, .dark [data-slot="select-trigger"]:focus-visible {
+  border-color: var(--hud-edge-hot) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 0 3px rgba(45, 212, 191, 0.18) !important;
+  outline: none;
+}
+/* Fields whose wrapper is the visible box keep the wrapper's look, not a second well. */
+.dark .sw-search input, .dark .tf-input-bare { background: transparent !important; border: none !important; box-shadow: none !important; }
+
+/* 5. Switches: a lit track when on. */
+.dark .study-switch:checked { box-shadow: 0 0 10px rgba(45, 212, 191, 0.6) !important; }
+
+/* ══ HUD DETAIL 2026-11-29 ══════════════════════════════════════════════════
+   User: "more advanced". The finish of a real terminal: bracketed panels,
+   ruled section titles, lit scrollbars and menus, row markers in tables, a
+   chamfered active tab. All static; only hover and focus change anything. */
+
+/* Panels bracketed on two opposite corners. */
+.dark [data-slot="card"]::before, .dark .step-section::before, .dark .stat-tile::before, .dark .rail-card::before {
+  content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; pointer-events: none; z-index: 1;
+  border-right: 1.5px solid var(--sel-ring); border-bottom: 1.5px solid var(--sel-ring); opacity: 0.55;
+}
+
+/* Section titles: a lit marker before, a hairline rule running out after. */
+.dark .rail-card > header { gap: 8px; }
+.dark .rail-card > header h2 { display: flex; align-items: center; gap: 8px; }
+.dark .rail-card > header::after {
+  content: ""; flex: 1 1 auto; height: 1px; order: 2;
+  background: linear-gradient(90deg, rgba(94, 234, 212, 0.35), transparent);
+}
+.dark .rail-card > header > .ml-auto { order: 3; margin-left: 0 !important; }
+
+/* Panel tables: instrument-caption headers; a lit marker on the hovered row. */
+.dark .rail-card th, .dark [data-slot="card"] th {
+  text-transform: uppercase; letter-spacing: 0.08em; font-size: 10px; font-weight: 600; color: rgba(148, 197, 205, 0.75);
+}
+.dark tbody tr:hover > td:first-child { box-shadow: inset 2px 0 0 var(--sel-ring); }
+
+/* Scrollbars: thin, dark track, teal thumb. */
+.dark * { scrollbar-width: thin; scrollbar-color: rgba(45, 212, 191, 0.35) transparent; }
+.dark ::-webkit-scrollbar { width: 8px; height: 8px; }
+.dark ::-webkit-scrollbar-track { background: transparent; }
+.dark ::-webkit-scrollbar-thumb { background: rgba(45, 212, 191, 0.28); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.dark ::-webkit-scrollbar-thumb:hover { background-color: rgba(45, 212, 191, 0.55); }
+.dark .tabs-scroll { scrollbar-width: none; }
+
+/* Menus, pickers and pop-ups: dark glass with a lit edge. */
+.dark [data-slot="select-content"], .dark [role="menu"], .dark [role="listbox"], .dark [role="dialog"]:not(.sw-backdrop) {
+  border-color: var(--panel-edge) !important;
+  box-shadow: inset 0 1px 0 var(--panel-lit), 0 18px 40px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(45, 212, 191, 0.08) !important;
+}
+.dark [data-slot="select-item"]:hover, .dark [data-slot="select-item"][data-highlighted], .dark [role="option"][aria-selected="true"] {
+  background: rgba(45, 212, 191, 0.12) !important; color: #ccfbf1 !important; box-shadow: inset 2px 0 0 var(--sel-ring);
+}
+
+/* Active tab: a chamfered plate. */
+.dark .nav-pill-on { clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); border-radius: 0 !important; }
+
+/* Sidebar steps: the open section carries a lit spine down its left edge. */
+.dark .cfg-section { position: relative; }
+.dark .cfg-section[open]::before {
+  content: ""; position: absolute; left: -1px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px;
+  background: linear-gradient(180deg, var(--sel-ring), rgba(34, 211, 238, 0.35));
+}
+
+/* Focus everywhere: one teal halo for keyboard users. */
+.dark :focus-visible { outline-color: var(--sel-ring) !important; }
+
+/* Text selection in the terminal colour. */
+.dark ::selection { background: rgba(45, 212, 191, 0.32); color: #f0fdfa; }
