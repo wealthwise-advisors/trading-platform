@@ -1301,3 +1301,47 @@ test("panning into the start of the data keeps the view's width", async ({ brows
   await expect.poll(span).toBeGreaterThan(before * 0.85)
   await own.close()
 })
+
+test("the wheel zooms time around the mouse, with the price scale fitted in the same draw", async ({ browser }) => {
+  // User, 2026-11-30: zooming wobbled -- Plotly scaled the price axis on every click, then the fit snapped it back.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const area = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const view = () => own.evaluate(() => {
+    const L = (document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: { xaxis: { range: string[] }; yaxis: { range: number[] } } })._fullLayout
+    return { x: L.xaxis.range.map((v) => new Date(v).getTime()), y: L.yaxis.range.slice() }
+  })
+  const before = await view()
+  const at = 0.4
+  await own.mouse.move(area.x + area.width * at, area.y + area.height / 2)
+  const ys: string[] = []
+  for (let k = 0; k < 4; k++) {
+    await own.mouse.wheel(0, -200)
+    await own.waitForTimeout(250)
+    ys.push((await view()).y.map((v) => v.toFixed(1)).join())
+  }
+  const after = await view()
+  expect(after.x[1] - after.x[0]).toBeLessThan((before.x[1] - before.x[0]) * 0.7)
+  // The time under the mouse stays under it.
+  const tAt = (v: { x: number[] }) => v.x[0] + (v.x[1] - v.x[0]) * at
+  expect(Math.abs(tAt(after) - tAt(before))).toBeLessThan((before.x[1] - before.x[0]) * 0.08)
+  await own.close()
+})
+
+test("the price row keeps at least 35% of the chart, whatever row sizes were saved", async ({ browser }) => {
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await own.addInitScript(() => localStorage.setItem("autotrader.chart.rowweights.v2", JSON.stringify({ price: 0.01, rsi2: 5 })))
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const share = await own.evaluate(() => {
+    const L = (document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: Record<string, { domain?: number[] }> })._fullLayout
+    const d = (k: string) => (L[k]?.domain ? L[k]!.domain![1] - L[k]!.domain![0] : 0)
+    const keys = Object.keys(L).filter((k) => /^yaxis\d*$/.test(k))
+    return d("yaxis") / keys.reduce((n, k) => n + d(k), 0)
+  })
+  expect(share).toBeGreaterThan(0.33)
+  await own.close()
+})

@@ -226,7 +226,8 @@ function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) 
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
-  ROW_WEIGHTS_KEY = "autotrader.chart.rowweights"
+  // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
+  ROW_WEIGHTS_KEY = "autotrader.chart.rowweights.v2"
 // CVD bars: cyan above zero, pink below; the divergence ("confluence") bars in gold.
 function readFlag(key: string): boolean {
   try { return localStorage.getItem(key) === "1" } catch { return false }
@@ -749,20 +750,50 @@ export function CandlestickChart({
    * x-axis, the y-autoscale and the aggregation cannot disagree about which
    * window is showing. `factor` < 1 zooms in.
    */
-  const zoomBy = (factor: number) => {
+  /** Zoom by `factor` (< 1 in) around `anchor` (ms; the middle when not given). */
+  const zoomBy = (factor: number, anchor?: number) => {
     if (bars.length < 2) return
     const first = new Date(bars[0].t).getTime()
     const last = new Date(bars[bars.length - 1].t).getTime()
     const cur = visibleRange ?? { start: Math.max(first, last - defaultWindow), end: last }
-    const mid = (cur.start + cur.end) / 2
-    const halfSpan = ((cur.end - cur.start) * factor) / 2
+    const span = cur.end - cur.start
     // Never past the data; zoom in down to about 3 candles. The step is the bars'
     // own interval: the average gap counts overnight breaks and stopped zoom early.
-    const minHalf = Math.max(1, barStepMs(bars.map((b) => b.t)) * 1.5)
-    const half = Math.min(Math.max(halfSpan, minHalf), (last - first) / 2 || minHalf)
-    setVisibleRange({ start: Math.max(first, mid - half), end: Math.min(last, mid + half) })
+    const minSpan = Math.max(2, barStepMs(bars.map((b) => b.t)) * 3)
+    const next = Math.min(Math.max(span * factor, minSpan), last - first || minSpan)
+    // The point under the cursor stays where it is on screen.
+    const at = anchor ?? (cur.start + cur.end) / 2
+    const k = span > 0 ? (at - cur.start) / span : 0.5
+    let start = at - next * k
+    start = Math.max(first, Math.min(start, last - next))
+    setVisibleRange({ start, end: start + next })
     setActiveRange(null)
   }
+  const zoomRef = useRef(zoomBy)
+  zoomRef.current = zoomBy
+  // The wheel zooms time only, fitted in one redraw (2026-11-30): Plotly's own wheel zoom
+  // scaled the price axis on every click and the fit then snapped it back -- the wobble.
+  useEffect(() => {
+    const host = plotHostRef.current
+    if (!host) return
+    let factor = 1, anchor: number | undefined, frame = 0
+    const wheel = (e: WheelEvent) => {
+      if (!(e.target as Element | null)?.closest?.(".nsewdrag, .draglayer")) return
+      e.preventDefault(); e.stopPropagation()
+      const gd = host.querySelector(".js-plotly-plot") as unknown as
+        { _fullLayout?: { xaxis?: { _offset: number; p2c: (v: number) => number } } } | null
+      const xa = gd?._fullLayout?.xaxis
+      if (xa) {
+        // Plotly's time is the bar's clock read as UTC; the view (visibleRange) reads it as local time.
+        const u = new Date(xa.p2c(e.clientX - host.getBoundingClientRect().left - xa._offset))
+        anchor = new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds()).getTime()
+      }
+      factor *= Math.exp(e.deltaY * 0.0015)
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; zoomRef.current(factor, anchor); factor = 1 })
+    }
+    host.addEventListener("wheel", wheel, { passive: false, capture: true })
+    return () => { host.removeEventListener("wheel", wheel, { capture: true }); cancelAnimationFrame(frame) }
+  }, [])
 
   const pickTool = (t: ToolSpec) => {
     if (t.id === "clear") {
@@ -1141,6 +1172,12 @@ export function CandlestickChart({
   // A dragged size wins over the default; weights are relative, so the rest share what is left.
   const rowWeightList = oscillatorRowHeights(indicatorRows.length, PRICE_WEIGHT)
     .map((h, k) => (k === 0 ? rowWeights.price ?? h : isFolded(indicatorRows[k - 1]) ? FOLDED_WEIGHT : rowWeights[indicatorRows[k - 1]] ?? h))
+  // Price keeps at least 35% of the chart, however the rows were dragged (user, 2026-11-30:
+  // a squashed price row read as the chart breaking).
+  {
+    const others = rowWeightList.slice(1).reduce((a, b) => a + b, 0)
+    if (others > 0) rowWeightList[0] = Math.max(rowWeightList[0], (others * 0.35) / 0.65)
+  }
   const domains = rowDomains(rowWeightList, ROW_SPACING)
 
   // The x-axis only shows a date label where the visible range crosses a day
@@ -2213,7 +2250,8 @@ export function CandlestickChart({
     const w = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
     return w ? [toNaiveString(w[0]), toNaiveString(w[1])] : undefined
   })()
-  xRangeRef.current = xRange
+  // A copy: Plotly writes a drag's range into the array it was handed.
+  xRangeRef.current = xRange ? [...xRange] : undefined
 
   const spikeAxis = {
     showspikes: false, spikemode: "across" as const, spikesnap: "cursor" as const,
@@ -3495,7 +3533,7 @@ export function CandlestickChart({
           data={data}
           layout={layout}
           config={{
-            scrollZoom: true,
+            scrollZoom: false,   // the chart's own wheel handler zooms (see zoomBy)
             // MODEBAR OFF. It floated over the top-right of the plot with a
             // second camera -- the toolbar row above already had one -- and
             // cost a strip of chart to sit in. Its useful buttons moved to

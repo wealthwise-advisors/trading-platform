@@ -154,7 +154,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const clear = () => setReading(null)
+    const clear = () => { lastMove = null; setReading(null) }
 
     /** The bar and row under a mouse event, or null off the plot area. */
     const locate = (e: MouseEvent) => {
@@ -269,14 +269,22 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       })
     }
 
-    host.addEventListener("mousemove", move)
+    // One reading per screen frame: the mouse fires faster than the screen draws, and building
+    // the Data panel on every event made the cursor lag (~40 ms a move, 2026-11-30).
+    let frame = 0, lastMove: MouseEvent | null = null
+    const onMove = (e: MouseEvent) => {
+      lastMove = e
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (lastMove) move(lastMove) })
+    }
+    host.addEventListener("mousemove", onMove)
     host.addEventListener("mouseleave", clear)
     host.addEventListener("mousedown", onDown, true)
     window.addEventListener("mousemove", onWinMove)
     window.addEventListener("mouseup", onUp)
     window.addEventListener("keydown", onKey)
     return () => {
-      host.removeEventListener("mousemove", move)
+      host.removeEventListener("mousemove", onMove)
+      cancelAnimationFrame(frame)
       host.removeEventListener("mouseleave", clear)
       host.removeEventListener("mousedown", onDown, true)
       window.removeEventListener("mousemove", onWinMove)
