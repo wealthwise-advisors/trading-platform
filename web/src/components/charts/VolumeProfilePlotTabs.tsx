@@ -87,20 +87,9 @@ export function VolumeProfilePlotTabs({
                 </label>
               ))}
             </div>
-            {isValueArea && (
-              <p className="text-[11px] text-muted-foreground">
-                Shown together with the other edge of the value area, and by the
-                “show value area” input above.
-              </p>
-            )}
           </TabsContent>
         )
       })}
-
-      <p className="text-[11px] text-muted-foreground">
-        Draw as applies to the whole-chart profile. Day and week profiles draw their
-        levels as lines, using this colour, style and width.
-      </p>
     </Tabs>
   )
 }

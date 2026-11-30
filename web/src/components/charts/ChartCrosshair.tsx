@@ -52,10 +52,8 @@ function layoutKey(axis: string) {
   return axis === "y" ? "yaxis" : `yaxis${axis.slice(1)}`
 }
 
-export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, top }: {
+export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel }: {
   hostRef: RefObject<HTMLDivElement | null>
-  /** Shown first in the data panel (the CVD Divergence list). */
-  top?: React.ReactNode
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
    *  show the latest bar when the mouse is off the chart; absent, they float over the chart. */
   panel?: HTMLElement | null
@@ -388,7 +386,6 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
             <div className="cdp-status">
               {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor" : "Latest bar"}
             </div>
-            {top}
             {shown.map(renderBox)}
           </div>,
           panel,

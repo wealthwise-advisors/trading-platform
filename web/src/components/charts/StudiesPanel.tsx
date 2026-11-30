@@ -9,6 +9,7 @@ import { createPortal } from "react-dom"
 import { ChevronDown, ChevronRight, Download, RotateCcw, Search, Upload, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { portalTarget } from "./portalTarget"
+import { InfoDot } from "@/components/ui/info-dot"
 import { StudySetsBar } from "./StudySetsBar"
 
 export interface StudyItem {
@@ -31,8 +32,6 @@ export interface StudyItem {
   extra?: React.ReactNode
   /** A short status line (how many divergences). */
   note?: string | null
-  /** A button beside the note ("Show newest" divergence). */
-  action?: { label: string; onClick: () => void }
   /** A setting, not a study: no on/off switch, not counted as "on". */
   noSwitch?: boolean
 }
@@ -95,6 +94,35 @@ export function StudiesButton({ open, onClick, active }: { open: boolean; onClic
       <span className="studies-count" aria-label={`${active} on`}>{active}</span>
       <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} aria-hidden />
     </button>
+  )
+}
+
+/** Studies ▾: the sets, then every setting by name with how many are on; each opens on its own. */
+export function StudiesMenu({ groups, onPick, onClose }: {
+  groups: StudyGroup[]; onPick: (title: string) => void; onClose: () => void
+}) {
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (!t.isConnected || t.closest(".studies-btn")) return
+      if (box.current && !box.current.contains(t)) onClose()
+    }
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    document.addEventListener("mousedown", away)
+    document.addEventListener("keydown", esc)
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc) }
+  }, [onClose])
+  return (
+    <nav ref={box} className="studies-menu" aria-label="Studies list">
+      <StudySetsBar groups={groups} />
+      {groups.filter((g) => g.items.length).map((g) => (
+        <button key={g.title} type="button" className="studies-menu-item" onClick={() => onPick(g.title)}>
+          <span>{g.title}</span>
+          {g.items.some((i) => !i.noSwitch) && <span className="studies-menu-n">{countOn(g.items)} on</span>}
+        </button>
+      ))}
+    </nav>
   )
 }
 
@@ -181,17 +209,18 @@ function WindowRow({ item, depth, selected, onSelect }: {
                 aria-label={item.settings ? (item.settingsLabel ?? `${item.label} settings`) : `${item.label} details`}
                 onClick={() => onSelect(item.key)}>
           <span className={cn("block truncate", item.children?.length ? "font-semibold" : "font-medium")}>{item.label}</span>
-          {item.summary && <span className="block truncate text-[11px] text-muted-foreground">{item.summary}</span>}
         </button>
+        {/* No sentences in the list (user, 2026-11-30): the summary and status sit behind the ⓘ. */}
+        {(item.summary || item.note) && (
+          <InfoDot label={item.label} align="left">
+            <span data-testid={`study-note-${item.key}`}>
+              {item.summary && <span className="block">{item.summary}</span>}
+              {item.note && <span className="block">{item.note}</span>}
+            </span>
+          </InfoDot>
+        )}
         {item.settings && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
       </div>
-      {/* The status line was only in the old dropdown, so the window never said where divergences were (2026-11-30). */}
-      {(item.note || item.action) && (
-        <div className="sw-note" style={{ paddingLeft: 10 + depth * 18 + 46 }} data-testid={`study-note-${item.key}`}>
-          {item.note && <span>{item.note}</span>}
-          {item.action && <button type="button" className="sw-note-btn" onClick={item.action.onClick}>{item.action.label}</button>}
-        </div>
-      )}
       {item.children?.map((c) => <WindowRow key={c.key} item={c} depth={depth + 1} selected={selected} onSelect={onSelect} />)}
     </>
   )
@@ -208,7 +237,7 @@ function matching(items: StudyItem[], q: string): StudyItem[] {
 }
 
 export function SettingsWindow({ title, groups, selected, onSelect, onClose, descriptions = {},
-                                 onResetAll, exportData, onImport, fileName = "autotrader-settings.json", sets = false }: {
+                                 onResetAll, exportData, onImport, fileName = "autotrader-settings.json" }: {
   title: string
   groups: StudyGroup[]
   selected: string | null
@@ -220,8 +249,6 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
   exportData?: () => unknown
   onImport?: (data: unknown) => void
   fileName?: string
-  /** The study-sets strip under the header (chart Studies only). */
-  sets?: boolean
 }) {
   const [q, setQ] = useState("")
   const [note, setNote] = useState<string | null>(null)
@@ -243,13 +270,15 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
         <header className="sw-head">
           <div>
             <div className="text-[15px] font-semibold">{title}</div>
-            <div className="text-[11px] text-muted-foreground">{studiesOn(groups)} on · changes apply at once and are remembered</div>
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              {studiesOn(groups)} on
+              <InfoDot label={title} align="left">Changes apply at once and are remembered.</InfoDot>
+            </div>
           </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label={`Close ${title.toLowerCase()}`} className="sw-close">
             <X className="h-4 w-4" aria-hidden />
           </button>
         </header>
-        {sets && <StudySetsBar groups={groups} />}
         <div className="sw-body">
           <nav className="sw-list" aria-label={`${title} list`}>
             <label className="sw-search">
@@ -270,23 +299,25 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
           {current && (
             <section className="sw-page" aria-label={`${current.label} page`}>
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-[17px] font-semibold leading-tight">{current.label}</h3>
+                <h3 className="flex items-center gap-2 text-[17px] font-semibold leading-tight">
+                  {current.label}
+                  {(desc || current.note) && (
+                    <InfoDot label={`${current.label} details`} align="left">
+                      {desc && <span className="block">{desc}</span>}
+                      {current.note && <span className="block">{current.note}</span>}
+                    </InfoDot>
+                  )}
+                </h3>
                 {!current.noSwitch && (
                   <span className={cn("sw-state", current.checked && "sw-state-on")}>{current.checked ? "On" : "Off"}</span>
                 )}
               </div>
-              {desc && <p className="sw-desc">{desc}</p>}
-              {current.note && <p className="text-[12px] font-semibold text-amber-300">{current.note}</p>}
               {current.extra && current.checked && <div>{current.extra}</div>}
               {current.settings ? (
                 <div className="sw-settings" role="group" aria-label={current.settingsLabel ?? `${current.label} settings`}>
                   {current.settings}
                 </div>
-              ) : current.children?.length ? (
-                <p className="text-[12px] text-muted-foreground">Pick one of its studies on the left: {current.children.map((c) => c.label).join(", ")}.</p>
-              ) : (
-                <p className="text-[12px] text-muted-foreground">No settings: switch it on or off on the left.</p>
-              )}
+              ) : null}
             </section>
           )}
         </div>

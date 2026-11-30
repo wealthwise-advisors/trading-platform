@@ -2,7 +2,7 @@
 // panel (2026-11-27) it is drawn inline, without a frame of its own.
 
 import { useEffect, useRef, useState } from "react"
-import { DEFAULT_VOLUME_AVG_LENGTH, clampVolumeAvgLength } from "@/lib/volumeAverage"
+import { clampVolumeAvgLength } from "@/lib/volumeAverage"
 import { cn } from "@/lib/utils"
 
 export function VolumeAvgPanel({
@@ -33,10 +33,6 @@ export function VolumeAvgPanel({
                onBlur={() => setDraft(String(length))}
                className="w-20 rounded border border-[color:var(--hairline-mid)] bg-transparent px-2 py-1 text-right tabular-nums" />
       </label>
-      <p className="mt-2 text-[11px] text-muted-foreground">
-        Default {DEFAULT_VOLUME_AVG_LENGTH}. Buyers and sellers are estimated from where each candle closes
-        in its range, applied to its own volume.
-      </p>
     </>
   )
   if (inline) return body

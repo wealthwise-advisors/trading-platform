@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test"
-import { chartRangeStart, runBacktest, openApp, openStudies, waitForChartSettled } from "./helpers"
+import { chartRangeStart, runBacktest, openApp, openStudies, openStudiesMenu, waitForChartSettled } from "./helpers"
 
 test.describe.configure({ mode: "serial" })
 
@@ -338,7 +338,7 @@ test("a Volume Profile day-range row switches the chart to that interval", async
 
   const shown = () => own.getByTestId("chart-interval").first().innerText()
   const before = await shown()
-  await openStudies(own)
+  await openStudies(own, "Chart")
   await own.locator("button[aria-label='Days per interval settings']").first().click()
   const rows = own.getByRole("radiogroup", { name: "Bar interval and the history it loads" })
   // The current interval is the checked row, before anything is clicked.
@@ -509,7 +509,7 @@ test("VolumeAvg (20) is the bottom row by default, with buyers and sellers in th
   await expect(hover).toContainText("Buyers")
   await expect(hover).toContainText("Sellers")
 
-  await openStudies(own)
+  await openStudies(own, "Volume")
   await own.getByRole("checkbox", { name: "Show VolumeAvg" }).first().uncheck()
   await expect.poll(traces).toEqual([])
 
@@ -518,7 +518,7 @@ test("VolumeAvg (20) is the bottom row by default, with buyers and sellers in th
   await openApp(own)
   await runBacktest(own)
   await waitForChartSettled(own)
-  await openStudies(own)
+  await openStudies(own, "Volume")
   await expect(own.getByRole("checkbox", { name: "Show VolumeAvg" }).first()).not.toBeChecked()
   // Settings are shared through the server: wait for "on" to be saved, or every later test loses the row.
   const saved = own.waitForResponse((r) => r.url().includes("/api/account/settings") && r.request().method() === "PUT")
@@ -554,7 +554,7 @@ test("hovering any one row shows every row's values and one line through them al
   await expect(own.getByTestId("chart-readout-y6")).toContainText("Buyers")
 
   // Every level once, with the profile on.
-  await openStudies(own)
+  await openStudies(own, "Price")
   await own.getByRole("checkbox", { name: /Volume Profile/ }).first().check()
   await own.getByRole("button", { name: "Close studies" }).click()
   await waitForChartSettled(own)
@@ -827,7 +827,7 @@ test("each swing is titled 10 Leg Dev, and its hover box says who pushed harder"
   })
   expect(boxesOverCandles).toBe(0)
   if (process.env.LEVELS_SHOT) await own.screenshot({ path: process.env.LEVELS_SHOT })
-  await openStudies(own)
+  await openStudies(own, "Swings")
   await own.getByRole("checkbox", { name: "Show swing levels" }).uncheck()
   await own.getByRole("button", { name: "Close studies" }).click()
   await own.mouse.move(1, 1)
@@ -945,13 +945,17 @@ test("Studies window: the last study (CVD Divergence) can be reached, and opens 
   await page.setViewportSize({ width: 1400, height: 800 })
   await openApp(page)
   await runBacktest(page)
-  await openStudies(page)
+  await openStudies(page, "Order Flow")
   const win = page.getByRole("dialog", { name: "Studies" })
   const last = win.getByRole("button", { name: "CVD Divergence settings", exact: true })
   await last.scrollIntoViewIfNeeded()
   await expect(last).toBeInViewport()
   await last.click()
-  await expect(win.getByRole("region", { name: "CVD Divergence page" })).toContainText("Where price and CVD disagree")
+  await expect(win.getByRole("region", { name: "CVD Divergence page" })).toBeVisible()
+  // What it is sits behind the ⓘ by its name, not as a sentence on the page (user, 2026-11-30).
+  await win.getByRole("button", { name: "About CVD Divergence details" }).click()
+  await expect(win.getByText(/Price and CVD disagree/)).toBeVisible()
+  await page.keyboard.press("Escape")
   await expect(win.getByLabel("minimum strength", { exact: true })).toBeVisible()
   await win.getByRole("button", { name: "Done" }).click()
   await expect(win).toBeHidden()
@@ -960,7 +964,7 @@ test("Studies window: the last study (CVD Divergence) can be reached, and opens 
 test("Studies window: search, ⓘ explanations, line style, and settings saved to a file and loaded back", async ({ page }) => {
   await openApp(page)
   await runBacktest(page)
-  await openStudies(page)
+  await openStudies(page, "Oscillators")
   const win = page.getByRole("dialog", { name: "Studies" })
   await win.getByLabel("Search studies").fill("mfi")
   await expect(win.getByRole("button", { name: "MFI settings", exact: true })).toBeVisible()
@@ -995,7 +999,7 @@ test("Studies opens inside the chart's full screen, where it can be seen", async
   await expect.poll(() => own.evaluate(() => !!document.fullscreenElement)).toBe(true)
   await openStudies(own)
   expect(await own.evaluate(() => {
-    const d = document.querySelector('[role=dialog][aria-label="Studies"]')
+    const d = document.querySelector('[role=dialog][aria-label^="Studies"]')
     return !!d && !!document.fullscreenElement?.contains(d)
   })).toBe(true)
   await own.close()
@@ -1127,39 +1131,45 @@ test("study sets: one click shows exactly a set, and your own sets are saved and
   await openApp(own)
   await runBacktest(own)
   await waitForChartSettled(own)
-  await openStudies(own)
-  const sets = own.getByRole("group", { name: "Study sets" })
-  const box = (name: string) => own.getByRole("checkbox", { name, exact: true })
+  const menu = await openStudiesMenu(own)
+  const sets = menu.getByRole("group", { name: "Study sets" })
+  const on = (g: string) => menu.getByRole("button", { name: new RegExp(`^${g}`) })
   await sets.getByRole("button", { name: "Order flow" }).click()
   await expect(sets.getByRole("button", { name: "Order flow" })).toHaveAttribute("aria-pressed", "true")
-  for (const n of ["Show Volume Delta", "Show Cumulative Volume Delta", "Show CVD Divergence"]) await expect(box(n)).toBeChecked()
-  for (const n of ["Show VWAP", "Show MFI"]) await expect(box(n)).not.toBeChecked()
+  await expect(on("Order Flow")).toContainText("3 on")
+  await expect(on("Price")).toContainText("0 on")
+  await expect(on("Oscillators")).toContainText("0 on")
   await sets.getByRole("button", { name: "Momentum" }).click()
-  await expect(box("Show MFI")).toBeChecked()
-  await expect(box("Show Volume Delta")).not.toBeChecked()
+  await expect(on("Oscillators")).toContainText("4 on")
+  await expect(on("Order Flow")).toContainText("0 on")
   // Your own set: VWAP alone.
   await sets.getByRole("button", { name: "Candles only" }).click()
-  await expect(box("Show MFI")).not.toBeChecked()
-  await box("Show VWAP").check()
+  await expect(on("Oscillators")).toContainText("0 on")
+  await openStudies(own, "Price")
+  await own.getByRole("checkbox", { name: "Show VWAP", exact: true }).check()
+  await own.getByRole("button", { name: /^Close studies/ }).click()
+  await openStudiesMenu(own)
   await sets.getByLabel("New set name").fill("Just VWAP")
   await sets.getByRole("button", { name: "Save set" }).click()
   await sets.getByRole("button", { name: "Momentum" }).click()
-  await expect(box("Show VWAP")).not.toBeChecked()
+  await expect(on("Price")).toContainText("0 on")
   await sets.getByRole("button", { name: "Just VWAP", exact: true }).click()
-  await expect(box("Show VWAP")).toBeChecked()
-  await expect(box("Show MFI")).not.toBeChecked()
+  await expect(on("Price")).toContainText("1 on")
+  await expect(on("Oscillators")).toContainText("0 on")
   // Remembered after a reload, then deleted.
   await own.reload()
   await openApp(own)
   await runBacktest(own)
-  await openStudies(own)
+  await openStudiesMenu(own)
   await expect(sets.getByRole("button", { name: "Just VWAP", exact: true })).toBeVisible()
   await sets.getByRole("button", { name: "Delete set Just VWAP" }).click()
   await expect(sets.getByRole("button", { name: "Just VWAP", exact: true })).toHaveCount(0)
   // VolumeAvg's on/off is shared through the server: put it back, saved, for the tests after this one.
-  if (!(await box("Show VolumeAvg").isChecked())) {
+  await openStudies(own, "Volume")
+  const vol = own.getByRole("checkbox", { name: "Show VolumeAvg", exact: true })
+  if (!(await vol.isChecked())) {
     const saved = own.waitForResponse((r) => r.url().includes("/api/account/settings") && r.request().method() === "PUT")
-    await box("Show VolumeAvg").check()
+    await vol.check()
     await saved
   }
   await own.close()
@@ -1225,7 +1235,7 @@ test("a sideways pan that drifts up or down still fits the price scale to the ca
   await runBacktest(own)
   await waitForChartSettled(own)
   // VWAP's bands widen the scale on purpose; the user's chart had it off.
-  await openStudies(own)
+  await openStudies(own, "Price")
   await own.getByRole("checkbox", { name: "Show VWAP", exact: true }).uncheck()
   await own.getByRole("button", { name: "Close studies" }).click()
   await waitForChartSettled(own)
@@ -1246,35 +1256,26 @@ test("a sideways pan that drifts up or down still fits the price scale to the ca
   // Zoom in on the left: the scale must follow the candles now on screen.
   await own.mouse.move(area.x + area.width * 0.3, cy)
   for (let k = 0; k < 10; k++) { await own.mouse.wheel(0, -400); await own.waitForTimeout(120) }
-  await expect.poll(async () => (await fit()).inside, { timeout: 10_000 }).toBe(true)
+  // 20 s: on a loaded machine (a 14-minute full run) the wheel's redraws land slowly.
+  await expect.poll(async () => (await fit()).inside, { timeout: 20_000 }).toBe(true)
   expect((await fit()).share).toBeGreaterThan(0.35)
   await own.close()
 })
 
-test("CVD Divergence says how many and where in the Studies window, and Show newest brings it on screen", async ({ browser }) => {
-  // User, 2026-11-30: "CVD divergence, I'm not finding where it is" -- the newest was a day off screen.
+test("CVD Divergence has its own named setting, and its ⓘ says how many and where", async ({ browser }) => {
+  // User, 2026-11-30: no sentences in the list, no shortcuts; the status sits behind the ⓘ.
   const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
   await openApp(own)
   await runBacktest(own)
   await waitForChartSettled(own)
-  await openStudies(own)
-  await own.getByRole("checkbox", { name: "Show CVD Divergence", exact: true }).check()
-  const note = own.getByTestId("study-note-div")
-  await expect(note).toContainText(/on this chart/)
-  // And always on screen: the list at the top of the Data panel.
-  await expect(own.getByTestId("chart-divergences")).toContainText(/CVD Divergence/)
-  await expect(own.getByTestId("chart-divergences")).toContainText(/on chart|None on this chart/)
-  const show = note.getByRole("button", { name: "Show newest" })
-  if (await show.count()) {
-    await show.click()
-    await expect(own.getByRole("dialog", { name: "Studies" })).toHaveCount(0)
-    await expect.poll(() => own.evaluate(() => {
-      const g = document.querySelector(".js-plotly-plot") as unknown as { layout: { annotations: { text?: string; x: string }[] }; _fullLayout: { xaxis: { range: string[] } } }
-      const [a, b] = g._fullLayout.xaxis.range.map((v) => new Date(v).getTime())
-      const last = g.layout.annotations.filter((n) => /CVD Divergence/.test(n.text ?? "")).at(-1)
-      return !!last && new Date(last.x).getTime() >= a && new Date(last.x).getTime() <= b
-    }), { timeout: 10_000 }).toBe(true)
-  }
+  await openStudies(own, "Order Flow")
+  const win = own.getByRole("dialog", { name: "Studies · Order Flow" })
+  await win.getByRole("checkbox", { name: "Show CVD Divergence", exact: true }).check()
+  await expect(win.getByTestId("study-note-div")).toHaveCount(0)
+  await expect(win.getByRole("button", { name: "Show newest" })).toHaveCount(0)
+  await win.getByRole("button", { name: "About CVD Divergence", exact: true }).click()
+  await expect(win.getByTestId("study-note-div")).toContainText(/on this chart/)
+  await expect(own.getByTestId("chart-divergences")).toHaveCount(0)
   await own.close()
 })
 

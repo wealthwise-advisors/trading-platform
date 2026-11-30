@@ -67,7 +67,7 @@ import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings } from "@/components/charts/OrderFlowSettings"
 import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
-import { SettingsWindow, StudiesButton, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
+import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { useLayoutStore } from "@/store/layoutStore"
 import { ALL_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
 import { ChartCrosshair } from "@/components/charts/ChartCrosshair"
@@ -82,7 +82,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { useQuery } from "@tanstack/react-query"
-import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutRow } from "@/lib/chartReadout"
+import { formatReadoutNumber, seriesByAxis, type ReadoutRow } from "@/lib/chartReadout"
 import {
   VOLUME_AVG_COLOR, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageWithContext,
   volumeAxisMax, volumeBarColors, type VolumeContext,
@@ -439,7 +439,9 @@ export function CandlestickChart({
   const [divOn, setDivOn] = useState(() => readFlag(DIV_KEY))
   // Which study's settings are open inside the Studies panel (one at a time).
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
+  // Studies ▾ lists the settings by name; each opens on its own (user, 2026-11-30).
   const [studiesOpen, setStudiesOpen] = useState(false)
+  const [studyGroup, setStudyGroup] = useState<string | null>(null)
   // The swing count (numbers, HH/LL tags, zigzag lines) behind its own box, on by
   // default: unticked, the chart is the candles alone (user, 2026-11-27: "keep it clean").
   const [swingCountOn, setSwingCountOn] = useState(() => {
@@ -3126,10 +3128,6 @@ export function CandlestickChart({
               <VolumeProfilePlotTabs styles={vpPlots} onChange={setVpPlot} />
             </div>
 
-            <p className="text-muted-foreground">
-              The profile is rebuilt in the browser, so every control here
-              redraws immediately.
-            </p>
           </div>
   )
   const vwapSettings = (
@@ -3219,10 +3217,6 @@ export function CandlestickChart({
               ))}
             </div>
 
-            <p className="text-muted-foreground">
-              Bands are rebuilt from the session σ already computed for this
-              range, so changes redraw immediately.
-            </p>
           </div>
   )
   // Days per interval (user, 2026-11-27: "1 day for 5 minute, 5 days ..."): its own item,
@@ -3339,9 +3333,9 @@ export function CandlestickChart({
         summary: `Length ${volLength} · buyers / sellers in the hover`,
         settings: <VolumeAvgPanel length={volLength} onLength={setVolLength} inline onClose={() => setStudyExpanded(null)} />,
         settingsLabel: "VolumeAvg settings" },
-      { key: "flow", label: "Order Flow", aria: "Show Order Flow", checked: deltaOn || cvdOn || divOn,
-        onChange: (on) => { setDeltaOn(on); setCvdOn(on); setDivOn(on) },
-        children: [
+    ] },
+    // Its own named setting (user, 2026-11-30: not everything in one window).
+    { title: "Order Flow", items: [
           { key: "delta", label: "Volume Delta", aria: "Show Volume Delta", checked: deltaOn, onChange: setDeltaOn,
             title: `Buyers − sellers per candle; strong past ±${ss.delta.filter}%`,
             summary: `Strong past ±${ss.delta.filter}%`, settings: <DeltaSettings /> },
@@ -3353,40 +3347,9 @@ export function CandlestickChart({
             title: `Price vs CVD at consecutive ${ss.div.swings} Leg highs / lows; under ${ss.div.minStrength} not shown, over ${ss.div.strongAbove} strong`,
             summary: `${ss.div.swings} Leg swings · min ${ss.div.minStrength} · strong > ${ss.div.strongAbove}`,
             settings: <DivergenceSettings />,
-            note: divOn ? divStatus : null,
-            // The newest one is often off screen (user, 2026-11-30: "where is it"): jump the chart to it.
-            action: divOn && lastDiv ? { label: "Show newest", onClick: () => showDivergence(lastDiv) } : undefined },
-        ] },
+            note: divOn ? divStatus : null },
     ] },
   ]
-
-  /** Moves the chart so a divergence, both its swing points, is on screen. */
-  const showDivergence = (d: (typeof divergences)[number]) => {
-    const at = new Date(d.to.t).getTime(), from = new Date(d.from.t).getTime()
-    const half = Math.max((axisEndMs - axisStartMs) / 2, (at - from) * 0.6)
-    setVisibleRange({ start: Math.min(from, at - half) - half * 0.1, end: at + half })
-    setActiveRange(null); setStudiesOpen(false)
-  }
-  // Top of the Data panel: every divergence, newest first, each a jump to it -- the
-  // Studies window alone left them unfound (user, 2026-11-30).
-  const divPanel = divOn ? (
-    <section className="cdp-box cdp-div" data-testid="chart-divergences" aria-label="CVD Divergences">
-      <div className="cdp-div-head">
-        <span>CVD Divergence</span>
-        <span className="cdp-div-n">{divergences.length ? `${divergences.length} on chart` : "none"}</span>
-      </div>
-      {!divergences.length && <div className="cdp-div-none">None on this chart (needs strength {ss.div.minStrength} or more).</div>}
-      {[...divergences].reverse().slice(0, 6).map((d) => (
-        <div key={`${d.from.t}|${d.to.t}`} className="cdp-div-row">
-          <span style={{ color: d.kind.endsWith("Bullish") ? ss.div.bull : ss.div.bear, fontWeight: 600 }}>
-            {d.kind} {d.strength.toFixed(1)}
-          </span>
-          <span className="cdp-div-t">{cursorTimeLabel(d.to.t)}</span>
-          <button type="button" onClick={() => showDivergence(d)} aria-label={`Show ${d.kind} divergence at ${cursorTimeLabel(d.to.t)}`}>Show</button>
-        </div>
-      ))}
-    </section>
-  ) : null
 
   const readoutRows: ReadoutRow[] = [
     { axis: "y", title: `${symbol}${interval ? ` ${interval}` : ""}`,
@@ -3459,7 +3422,7 @@ export function CandlestickChart({
         onZoomOut={() => zoomBy(1 / 0.6)}
         onResetView={() => { setVisibleRange(null); setActiveRange(null); setManualY(null) }}
         actions={chartActions}
-        studies={<StudiesButton open={studiesOpen} onClick={() => setStudiesOpen((o) => !o)}
+        studies={<StudiesButton open={studiesOpen} onClick={() => { setStudiesOpen((o) => !o); setStudyGroup(null) }}
                                 active={studiesOn(studyGroups)} />}
       />
 
@@ -3469,12 +3432,17 @@ export function CandlestickChart({
           the plot nothing when they are all closed. */}
       <div className="relative">
         {studiesOpen && (
-          <SettingsWindow title="Studies" groups={studyGroups} selected={studyExpanded} onSelect={setStudyExpanded}
-                          onClose={() => setStudiesOpen(false)} descriptions={STUDY_DESCRIPTIONS}
+          <StudiesMenu groups={studyGroups} onClose={() => setStudiesOpen(false)}
+                       onPick={(g) => { setStudyGroup(g); setStudyExpanded(null); setStudiesOpen(false) }} />
+        )}
+        {studyGroup && (
+          <SettingsWindow title={`Studies · ${studyGroup}`} groups={studyGroups.filter((g) => g.title === studyGroup)}
+                          selected={studyExpanded} onSelect={setStudyExpanded}
+                          onClose={() => setStudyGroup(null)} descriptions={STUDY_DESCRIPTIONS}
                           onResetAll={() => useStudySettings.getState().resetAll()}
                           exportData={() => ({ app: "AutoTrader", kind: "study settings", saved: new Date().toISOString(), settings: useStudySettings.getState().s })}
                           onImport={(d) => useStudySettings.getState().importAll((d as { settings?: unknown })?.settings ?? d)}
-                          fileName="autotrader-study-settings.json" sets />
+                          fileName="autotrader-study-settings.json" />
         )}
         {stylePanel && (
           <ChartStylePanel style={chartStyle} onChange={setChartStyle} onClose={() => setStylePanel(false)}
@@ -3564,7 +3532,7 @@ export function CandlestickChart({
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
                         swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
-                        panel={dataPanelOpen ? dataPanelEl : null} top={divPanel} />
+                        panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
         </div>
         {dataPanelOpen ? (
