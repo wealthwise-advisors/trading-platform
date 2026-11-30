@@ -1261,6 +1261,9 @@ test("CVD Divergence says how many and where in the Studies window, and Show new
   await own.getByRole("checkbox", { name: "Show CVD Divergence", exact: true }).check()
   const note = own.getByTestId("study-note-div")
   await expect(note).toContainText(/on this chart/)
+  // And always on screen: the list at the top of the Data panel.
+  await expect(own.getByTestId("chart-divergences")).toContainText(/CVD Divergence/)
+  await expect(own.getByTestId("chart-divergences")).toContainText(/on chart|None on this chart/)
   const show = note.getByRole("button", { name: "Show newest" })
   if (await show.count()) {
     await show.click()
@@ -1272,5 +1275,28 @@ test("CVD Divergence says how many and where in the Studies window, and Show new
       return !!last && new Date(last.x).getTime() >= a && new Date(last.x).getTime() <= b
     }), { timeout: 10_000 }).toBe(true)
   }
+  await own.close()
+})
+
+test("panning into the start of the data keeps the view's width", async ({ browser }) => {
+  // User, 2026-11-30: each pan into the first bar narrowed the view, down to two candles.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const span = () => own.evaluate(() => {
+    const r = (document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: { xaxis: { range: string[] } } })._fullLayout.xaxis.range
+    return new Date(r[1]).getTime() - new Date(r[0]).getTime()
+  })
+  const before = await span()
+  const area = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  for (let k = 0; k < 4; k++) {
+    await own.mouse.move(area.x + area.width * 0.1, area.y + area.height / 2)
+    await own.mouse.down()
+    await own.mouse.move(area.x + area.width * 0.95, area.y + area.height / 2, { steps: 6 })
+    await own.mouse.up()
+    await own.waitForTimeout(800)
+  }
+  await expect.poll(span).toBeGreaterThan(before * 0.85)
   await own.close()
 })

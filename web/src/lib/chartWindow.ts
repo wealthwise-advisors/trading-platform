@@ -110,9 +110,11 @@ export function xWindowMs(
   // Dragged past either end, the view stops at the data and keeps its width:
   // clamping each end on its own let a view dragged before the first bar end
   // BEFORE it starts -- an empty, inverted chart.
-  const width = view ? Math.max(view.end - view.start, step) : defaultWindow
-  const start = Math.max(first, Math.min(view ? view.start : last - defaultWindow, last - step))
-  const end = Math.min(last, Math.max(view ? view.end : last, start + Math.min(width, last - start)))
+  // Past the last bar it slides back the same way: clipping only the end shrank a pan into
+  // the edge to a few candles (2026-11-30).
+  const width = Math.min(view ? Math.max(view.end - view.start, step) : defaultWindow, last - first)
+  const start = Math.max(first, Math.min(view ? view.start : last - defaultWindow, last - Math.max(width, step)))
+  const end = Math.min(last, start + width)
   const pad = end >= last ? step * rightSpaceBars : 0
   return [start, end + pad]
 }

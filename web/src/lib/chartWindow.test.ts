@@ -163,3 +163,19 @@ describe("windowIndices", () => {
     expect(windowIndices([], 0, 1)).toEqual([])
   })
 })
+
+describe("xWindowMs keeps the view's width at the ends of the data (2026-11-30)", () => {
+  const t = Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2026, 10, 26, 14, 30) + i * 60_000).toISOString().slice(0, 19))
+  const first = new Date(t[0]).getTime(), last = new Date(t[399]).getTime()
+  const hour = 3_600_000
+  it("a view dragged past the first bar slides to it, still an hour wide", () => {
+    const w = xWindowMs(t, { start: first - 50 * 60_000, end: first + 10 * 60_000 }, 2 * hour, 0)!
+    expect(w[0]).toBe(first)
+    expect(w[1] - w[0]).toBe(hour)
+  })
+  it("a view dragged past the last bar slides back, still an hour wide", () => {
+    const w = xWindowMs(t, { start: last - 10 * 60_000, end: last + 50 * 60_000 }, 2 * hour, 0)!
+    expect(w[1]).toBe(last)
+    expect(w[1] - w[0]).toBe(hour)
+  })
+})

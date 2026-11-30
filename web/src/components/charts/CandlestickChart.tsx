@@ -82,7 +82,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { useQuery } from "@tanstack/react-query"
-import { formatReadoutNumber, seriesByAxis, type ReadoutRow } from "@/lib/chartReadout"
+import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutRow } from "@/lib/chartReadout"
 import {
   VOLUME_AVG_COLOR, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageWithContext,
   volumeAxisMax, volumeBarColors, type VolumeContext,
@@ -1040,7 +1040,11 @@ export function CandlestickChart({
   const firstBarMs = bars.length ? new Date(bars[0].t).getTime() : 0
   const firstDrawnMs = candleBars.length ? Math.min(new Date(candleBars[0].t).getTime(), firstBarMs) : firstBarMs
   const tShown = candleBars.length && firstDrawnMs < firstBarMs ? [candleBars[0].t, ...t] : t
-  const viewShown = visibleRange && visibleRange.start <= firstBarMs ? { ...visibleRange, start: firstDrawnMs } : visibleRange
+  // Dragged to the first bar: start at the first drawn candle and keep the width -- moving only
+  // the start shrank every pan into the edge, down to two candles (user, 2026-11-30).
+  const viewShown = visibleRange && visibleRange.start <= firstBarMs
+    ? { start: firstDrawnMs, end: Math.max(visibleRange.end, firstDrawnMs + (visibleRange.end - visibleRange.start)) }
+    : visibleRange
   // Where a time lands across the plot, 0 (left edge) to 1 (right edge). On
   // screen the overnight gap is hidden and the drawn candles sit evenly, so
   // position is counted in candles, not clock time: by the clock, a window
@@ -3351,15 +3355,38 @@ export function CandlestickChart({
             settings: <DivergenceSettings />,
             note: divOn ? divStatus : null,
             // The newest one is often off screen (user, 2026-11-30: "where is it"): jump the chart to it.
-            action: divOn && lastDiv ? { label: "Show newest", onClick: () => {
-              const at = new Date(lastDiv.to.t).getTime(), from = new Date(lastDiv.from.t).getTime()
-              const half = Math.max((axisEndMs - axisStartMs) / 2, (at - from) * 0.6)
-              setVisibleRange({ start: Math.min(from, at - half) - half * 0.1, end: at + half })
-              setActiveRange(null); setStudiesOpen(false)
-            } } : undefined },
+            action: divOn && lastDiv ? { label: "Show newest", onClick: () => showDivergence(lastDiv) } : undefined },
         ] },
     ] },
   ]
+
+  /** Moves the chart so a divergence, both its swing points, is on screen. */
+  const showDivergence = (d: (typeof divergences)[number]) => {
+    const at = new Date(d.to.t).getTime(), from = new Date(d.from.t).getTime()
+    const half = Math.max((axisEndMs - axisStartMs) / 2, (at - from) * 0.6)
+    setVisibleRange({ start: Math.min(from, at - half) - half * 0.1, end: at + half })
+    setActiveRange(null); setStudiesOpen(false)
+  }
+  // Top of the Data panel: every divergence, newest first, each a jump to it -- the
+  // Studies window alone left them unfound (user, 2026-11-30).
+  const divPanel = divOn ? (
+    <section className="cdp-box cdp-div" data-testid="chart-divergences" aria-label="CVD Divergences">
+      <div className="cdp-div-head">
+        <span>CVD Divergence</span>
+        <span className="cdp-div-n">{divergences.length ? `${divergences.length} on chart` : "none"}</span>
+      </div>
+      {!divergences.length && <div className="cdp-div-none">None on this chart (needs strength {ss.div.minStrength} or more).</div>}
+      {[...divergences].reverse().slice(0, 6).map((d) => (
+        <div key={`${d.from.t}|${d.to.t}`} className="cdp-div-row">
+          <span style={{ color: d.kind.endsWith("Bullish") ? ss.div.bull : ss.div.bear, fontWeight: 600 }}>
+            {d.kind} {d.strength.toFixed(1)}
+          </span>
+          <span className="cdp-div-t">{cursorTimeLabel(d.to.t)}</span>
+          <button type="button" onClick={() => showDivergence(d)} aria-label={`Show ${d.kind} divergence at ${cursorTimeLabel(d.to.t)}`}>Show</button>
+        </div>
+      ))}
+    </section>
+  ) : null
 
   const readoutRows: ReadoutRow[] = [
     { axis: "y", title: `${symbol}${interval ? ` ${interval}` : ""}`,
@@ -3537,7 +3564,7 @@ export function CandlestickChart({
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
                         swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
-                        panel={dataPanelOpen ? dataPanelEl : null} />
+                        panel={dataPanelOpen ? dataPanelEl : null} top={divPanel} />
         </div>
         </div>
         {dataPanelOpen ? (
