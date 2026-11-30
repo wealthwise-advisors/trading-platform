@@ -82,7 +82,10 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
   const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone })
-  useEffect(() => { latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone } })
+  // Set during render, not after it: the Data panel builds its sections in this render, and a
+  // timeframe switch keeps this component mounted -- an index from the new bars into the old
+  // ones crashed the page (2026-11-30).
+  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone }
   // A swing's box lines, worked out once per swing per dataset, not per pixel.
   const swingCache = useRef<{ bars: OHLCVRecord[] | null; byKey: Map<string, ReadoutLine[]> }>({ bars: null, byKey: new Map() })
   // Bar times in the axis's own units, worked out once per dataset.

@@ -1363,3 +1363,35 @@ test("the data panel keeps the candle the cursor stopped on, while the mouse goe
   await expect(win).toHaveAttribute("data-live", "latest")
   await own.close()
 })
+
+test("a timeframe switch redraws the chart in place: full screen stays, no big dial, the chart never leaves", async ({ browser }) => {
+  // User, 2026-11-30: in full screen (and in the normal view) a switch left the page for the dial
+  // and came back, dropping full screen.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await own.evaluate(() => { (document.querySelector(".js-plotly-plot") as HTMLElement).dataset.mark = "same" })
+  // Slow the run a little so the switch can be watched.
+  await own.route("**/api/backtests", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 1500))
+    await route.continue()
+  })
+  const group = own.getByRole("group", { name: "Bar interval" }).first()
+  // Normal view.
+  await group.getByRole("button", { name: "15m", exact: true }).click()
+  await expect(own.getByTestId("tf-loading")).toBeVisible()
+  await expect(own.locator(".run-gauge-over")).toHaveCount(0)
+  await expect(own.getByTestId("tf-loading")).toHaveCount(0, { timeout: 120_000 })
+  await expect(own.locator(".js-plotly-plot[data-mark='same']")).toHaveCount(1)
+  // Full screen.
+  await own.getByRole("button", { name: "Full screen" }).first().click()
+  await expect.poll(() => own.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  const fsGroup = own.locator(":fullscreen").getByRole("group", { name: "Bar interval" })
+  await fsGroup.getByRole("button", { name: "5m", exact: true }).click()
+  await expect(own.getByTestId("tf-loading")).toHaveCount(0, { timeout: 120_000 })
+  await expect(fsGroup.getByRole("button", { name: "5m", exact: true })).toHaveAttribute("aria-pressed", "true")
+  expect(await own.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await expect(own.locator(".js-plotly-plot[data-mark='same']")).toHaveCount(1)
+  await own.close()
+})

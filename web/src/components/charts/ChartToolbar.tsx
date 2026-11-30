@@ -165,6 +165,9 @@ export function ChartToolbar({
           </button>
         ))}
       </div>
+      {runPending && (
+        <span role="status" className="tf-loading" data-testid="tf-loading">Loading {intervalName(cfg.timeframe)}…</span>
+      )}
       {/* A switch that failed says why, beside the buttons; the next pick clears it. */}
       {intervalError && !runPending && (
         <span role="alert" title={intervalError.message}

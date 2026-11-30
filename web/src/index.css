@@ -3200,3 +3200,8 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
   padding: 11px 14px; font-size: 14px; font-weight: 600; border-top: 1px solid var(--hairline-soft); text-align: left; }
 .studies-menu-item:hover, .studies-menu-item:focus-visible { background: rgba(34, 211, 238, 0.1); }
 .studies-menu-n { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+
+/* Timeframe switch in progress (2026-11-30): a quiet note beside the buttons, not the big dial. */
+.tf-loading { font-size: 12px; color: #67e8f9; white-space: nowrap; animation: tf-pulse 1.2s ease-in-out infinite; }
+@keyframes tf-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .tf-loading { animation: none; } }

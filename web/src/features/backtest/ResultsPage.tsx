@@ -1,4 +1,4 @@
-import { useIsMutating, useQuery } from "@tanstack/react-query"
+import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
@@ -117,16 +117,25 @@ export function ResultsPage() {
 
   const summaryQ = useQuery({
     queryKey: ["backtest", backtestId, "summary"],
+    // The last result stays on screen while the next loads: unmounting the chart dropped full
+    // screen on every timeframe switch (user, 2026-11-30).
+    placeholderData: (prev) => prev,
     queryFn: () => api.getBacktest(backtestId!),
     enabled: !!backtestId,
   })
   const tradesQ = useQuery({
     queryKey: ["backtest", backtestId, "trades"],
+    // The last result stays on screen while the next loads: unmounting the chart dropped full
+    // screen on every timeframe switch (user, 2026-11-30).
+    placeholderData: (prev) => prev,
     queryFn: () => api.getTrades(backtestId!),
     enabled: !!backtestId,
   })
   const priceDataQ = useQuery({
     queryKey: ["backtest", backtestId, "price-data"],
+    // The last result stays on screen while the next loads: unmounting the chart dropped full
+    // screen on every timeframe switch (user, 2026-11-30).
+    placeholderData: (prev) => prev,
     queryFn: () => api.getPriceData(backtestId!),
     enabled: !!backtestId,
   })
@@ -155,6 +164,9 @@ export function ResultsPage() {
 
   const equityQ = useQuery({
     queryKey: ["backtest", backtestId, "equity-curve"],
+    // The last result stays on screen while the next loads: unmounting the chart dropped full
+    // screen on every timeframe switch (user, 2026-11-30).
+    placeholderData: (prev) => prev,
     queryFn: () => api.getEquityCurve(backtestId!),
     enabled: !!backtestId,
   })
@@ -211,7 +223,16 @@ export function ResultsPage() {
   const s = summaryQ.data
   const isLoading = summaryQ.isLoading || tradesQ.isLoading || priceDataQ.isLoading
   const anyError = summaryQ.error || tradesQ.error || priceDataQ.error || equityQ.error || zigzagQ.error
-  const waiting = running || (!!backtestId && (isLoading || !s) && !anyError)
+  // Showing the previous result while the new one loads.
+  const refreshing = summaryQ.isPlaceholderData || tradesQ.isPlaceholderData || priceDataQ.isPlaceholderData
+  const waiting = running || refreshing || (!!backtestId && (isLoading || !s) && !anyError)
+  // A timeframe switch (its run carries a timeframe) keeps the chart and skips the big dial: the
+  // toolbar says "Loading 3m…" instead (user, 2026-11-30: it felt like the page reloaded).
+  const switching = useMutationState({ filters: { mutationKey: RUN_BACKTEST_KEY, status: "pending" },
+    select: (m) => !!(m.state.variables as { timeframe?: string } | undefined)?.timeframe }).some(Boolean)
+  const quiet = useRef(false)
+  if (running) quiet.current = switching
+  const bigDial = !quiet.current
   const [landed, setLanded] = useState(false)
   const wasWaiting = useRef(waiting)
   const idBefore = useRef(backtestId)  // the result on screen when the wait began
@@ -231,7 +252,7 @@ export function ResultsPage() {
   // Before the first run: the dial at 0% (user, 2026-11-29: the "Configure your backtest" box removed).
   if (!backtestId) return <RunGauge stage="idle" />
 
-  if (waiting && !running) return <RunGauge stage="loading" />
+  if (waiting && !running && !s) return <RunGauge stage="loading" />
   if (anyError) {
     return <div className="p-8 text-destructive">Error: {String(anyError)}</div>
   }
@@ -290,7 +311,7 @@ export function ResultsPage() {
     // are xl:-prefixed all the way down this file.
     <div className="relative xl:h-full flex flex-col gap-1.5 px-3 pt-0.5 pb-3 xl:pb-1.5 w-full max-w-none">
       {/* 100% for a moment, laid OVER the results so the chart still mounts the instant they land. */}
-      {(running || landed) && <div className="run-gauge-over"><RunGauge stage={running ? "running" : "done"} /></div>}
+      {bigDial && (running || refreshing || landed) && <div className="run-gauge-over"><RunGauge stage={running || refreshing ? "running" : "done"} /></div>}
       {/* THE TOP ROW: eight metrics, ONE grid.
            It used to be two containers -- six cards in a grid, then Avg Win
            and Avg Loss in a separate 338px box nudged 25px down and rendered
