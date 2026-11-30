@@ -1217,3 +1217,60 @@ test("drag the gap between two rows to resize them; remembered; double-click res
   await expect.poll(priceH).toBeGreaterThan(shrunk + 40)
   await own.close()
 })
+
+test("a sideways pan that drifts up or down still fits the price scale to the candles", async ({ browser }) => {
+  // User, 2026-11-30: a pan with the hand tool froze the scale, and later zooms squashed the candles into a strip.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  // VWAP's bands widen the scale on purpose; the user's chart had it off.
+  await openStudies(own)
+  await own.getByRole("checkbox", { name: "Show VWAP", exact: true }).uncheck()
+  await own.getByRole("button", { name: "Close studies" }).click()
+  await waitForChartSettled(own)
+  const fit = () => own.evaluate(() => {
+    const g = document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: { xaxis: { range: string[] }; yaxis: { range: number[] } };
+      data: { type: string; x: string[]; low: number[]; high: number[] }[] }
+    const L = g._fullLayout, c = g.data.find((d) => d.type === "candlestick")!
+    const x0 = new Date(L.xaxis.range[0]).getTime(), x1 = new Date(L.xaxis.range[1]).getTime()
+    let lo = Infinity, hi = -Infinity
+    c.x.forEach((t, i) => { const m = new Date(t).getTime(); if (m >= x0 && m <= x1) { lo = Math.min(lo, c.low[i]); hi = Math.max(hi, c.high[i]) } })
+    const [y0, y1] = L.yaxis.range
+    return { inside: lo >= y0 && hi <= y1, share: (hi - lo) / (y1 - y0) }
+  })
+  const area = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const cx = area.x + area.width * 0.5, cy = area.y + area.height * 0.5
+  await own.mouse.move(cx, cy); await own.mouse.down(); await own.mouse.move(cx + 250, cy + 90, { steps: 12 }); await own.mouse.up()
+  await own.waitForTimeout(1500)
+  // Zoom in on the left: the scale must follow the candles now on screen.
+  await own.mouse.move(area.x + area.width * 0.3, cy)
+  for (let k = 0; k < 10; k++) { await own.mouse.wheel(0, -400); await own.waitForTimeout(120) }
+  await expect.poll(async () => (await fit()).inside, { timeout: 10_000 }).toBe(true)
+  expect((await fit()).share).toBeGreaterThan(0.35)
+  await own.close()
+})
+
+test("CVD Divergence says how many and where in the Studies window, and Show newest brings it on screen", async ({ browser }) => {
+  // User, 2026-11-30: "CVD divergence, I'm not finding where it is" -- the newest was a day off screen.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await openStudies(own)
+  await own.getByRole("checkbox", { name: "Show CVD Divergence", exact: true }).check()
+  const note = own.getByTestId("study-note-div")
+  await expect(note).toContainText(/on this chart/)
+  const show = note.getByRole("button", { name: "Show newest" })
+  if (await show.count()) {
+    await show.click()
+    await expect(own.getByRole("dialog", { name: "Studies" })).toHaveCount(0)
+    await expect.poll(() => own.evaluate(() => {
+      const g = document.querySelector(".js-plotly-plot") as unknown as { layout: { annotations: { text?: string; x: string }[] }; _fullLayout: { xaxis: { range: string[] } } }
+      const [a, b] = g._fullLayout.xaxis.range.map((v) => new Date(v).getTime())
+      const last = g.layout.annotations.filter((n) => /CVD Divergence/.test(n.text ?? "")).at(-1)
+      return !!last && new Date(last.x).getTime() >= a && new Date(last.x).getTime() <= b
+    }), { timeout: 10_000 }).toBe(true)
+  }
+  await own.close()
+})

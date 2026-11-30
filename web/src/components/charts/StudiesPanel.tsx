@@ -31,6 +31,8 @@ export interface StudyItem {
   extra?: React.ReactNode
   /** A short status line (how many divergences). */
   note?: string | null
+  /** A button beside the note ("Show newest" divergence). */
+  action?: { label: string; onClick: () => void }
   /** A setting, not a study: no on/off switch, not counted as "on". */
   noSwitch?: boolean
 }
@@ -183,6 +185,13 @@ function WindowRow({ item, depth, selected, onSelect }: {
         </button>
         {item.settings && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
       </div>
+      {/* The status line was only in the old dropdown, so the window never said where divergences were (2026-11-30). */}
+      {(item.note || item.action) && (
+        <div className="sw-note" style={{ paddingLeft: 10 + depth * 18 + 46 }} data-testid={`study-note-${item.key}`}>
+          {item.note && <span>{item.note}</span>}
+          {item.action && <button type="button" className="sw-note-btn" onClick={item.action.onClick}>{item.action.label}</button>}
+        </div>
+      )}
       {item.children?.map((c) => <WindowRow key={c.key} item={c} depth={depth + 1} selected={selected} onSelect={onSelect} />)}
     </>
   )

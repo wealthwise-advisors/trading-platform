@@ -678,6 +678,8 @@ export function CandlestickChart({
   useEffect(() => () => clearTimeout(rangeTimer.current), [])
   /** A price range the user dragged the chart to vertically; null = fit the window. */
   const [manualY, setManualY] = useState<[number, number] | null>(null)
+  // The x range last drawn: tells a sideways pan from an up-or-down drag.
+  const xRangeRef = useRef<string[] | undefined>(undefined)
   /** The fitted price range of the last draw, for telling a drag from a zoom. */
   const priceYRangeRef = useRef<[number, number] | undefined>(undefined)
   useEffect(() => { setManualY(null); lastBucketRef.current = undefined }, [runKey])
@@ -950,7 +952,17 @@ export function CandlestickChart({
     // (2026-11-14). A wheel zoom changes the span and a sideways drag barely
     // moves it -- both keep the automatic scale. "auto" / reset give it back.
     const y0 = e["yaxis.range[0]"], y1 = e["yaxis.range[1]"]
-    if (typeof y0 === "number" && typeof y1 === "number" && !logScale && priceYRangeRef.current) {
+    // A sideways pan or a zoom refits the price scale, even when the hand drifted up or down:
+    // taking that drift as "keep the scale here" froze it, and the next zoom squashed the
+    // candles into a strip (2026-11-30). Only a drag that is up or down alone keeps it.
+    const nx0 = e["xaxis.range[0]"], nx1 = e["xaxis.range[1]"]
+    const px = xRangeRef.current
+    const xMoved = typeof nx0 === "string" && typeof nx1 === "string" && !!px && (() => {
+      const [a0, a1] = px.map((v) => new Date(v).getTime()), b0 = new Date(nx0).getTime(), b1 = new Date(nx1).getTime()
+      return Math.abs(b0 - a0) > (a1 - a0) * 0.02 || Math.abs(b1 - a1) > (a1 - a0) * 0.02
+    })()
+    if (xMoved) setManualY(null)
+    else if (typeof y0 === "number" && typeof y1 === "number" && !logScale && priceYRangeRef.current) {
       const [c0, c1] = manualY ?? priceYRangeRef.current
       const span = c1 - c0
       const sameSpan = Math.abs((y1 - y0) - span) < span * 0.01
@@ -2195,6 +2207,7 @@ export function CandlestickChart({
     const w = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
     return w ? [toNaiveString(w[0]), toNaiveString(w[1])] : undefined
   })()
+  xRangeRef.current = xRange
 
   const spikeAxis = {
     showspikes: false, spikemode: "across" as const, spikesnap: "cursor" as const,
@@ -3336,7 +3349,14 @@ export function CandlestickChart({
             title: `Price vs CVD at consecutive ${ss.div.swings} Leg highs / lows; under ${ss.div.minStrength} not shown, over ${ss.div.strongAbove} strong`,
             summary: `${ss.div.swings} Leg swings · min ${ss.div.minStrength} · strong > ${ss.div.strongAbove}`,
             settings: <DivergenceSettings />,
-            note: divOn ? divStatus : null },
+            note: divOn ? divStatus : null,
+            // The newest one is often off screen (user, 2026-11-30: "where is it"): jump the chart to it.
+            action: divOn && lastDiv ? { label: "Show newest", onClick: () => {
+              const at = new Date(lastDiv.to.t).getTime(), from = new Date(lastDiv.from.t).getTime()
+              const half = Math.max((axisEndMs - axisStartMs) / 2, (at - from) * 0.6)
+              setVisibleRange({ start: Math.min(from, at - half) - half * 0.1, end: at + half })
+              setActiveRange(null); setStudiesOpen(false)
+            } } : undefined },
         ] },
     ] },
   ]
