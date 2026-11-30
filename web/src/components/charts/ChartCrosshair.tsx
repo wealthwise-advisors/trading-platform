@@ -74,6 +74,10 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
   // Kept by time, not index: a new dataset drops a pin it no longer has.
   const [pinT, setPinT] = useState<string | null>(null)
+  // The candle the cursor last stopped on (~0.4 s). Leaving the chart to scroll the Data panel
+  // keeps it there -- the way to the panel crosses other candles (user, 2026-11-30). Esc clears.
+  const [restT, setRestT] = useState<string | null>(null)
+  const restTimer = useRef<{ t: string | null; id: number }>({ t: null, id: 0 })
   // Shift + drag measures; gone on release, so nothing is left on the chart.
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
@@ -154,7 +158,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const clear = () => { lastMove = null; setReading(null) }
+    const clear = () => { lastMove = null; clearTimeout(restTimer.current.id); restTimer.current.t = null; setReading(null) }
 
     /** The bar and row under a mouse event, or null off the plot area. */
     const locate = (e: MouseEvent) => {
@@ -212,6 +216,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
         dots,
       }
       setReading({ x, top, height: bottom - top, i, boxes, cross })
+      const t0 = bars[i].t
+      if (restTimer.current.t !== t0) {
+        clearTimeout(restTimer.current.id)
+        restTimer.current = { t: t0, id: window.setTimeout(() => setRestT(t0), 400) }
+      }
     }
 
     // A click (no drag) on the plot pins that candle; labels, buttons and the legend keep their own clicks.
@@ -253,7 +262,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       if (locate(e)) setPinT(null)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return setPinT(null)
+      if (e.key === "Escape") { setRestT(null); return setPinT(null) }
       // ← / → step the pinned candle one bar; with nothing pinned they start from the latest bar.
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], [role='slider'], [role='tablist'], [role='listbox'], [role='menu'], [role='radiogroup'], [role='dialog']")) return
@@ -314,6 +323,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   )
 
   const pinI = pinT ? bars.findIndex((b) => b.t === pinT) : -1
+  const restI = restT ? bars.findIndex((b) => b.t === restT) : -1
   const pinLayer = () => {
     if (pinI < 0) return null
     const gd = hostRef.current?.querySelector(".js-plotly-plot") as unknown as { _fullLayout?: PlotLayout } | null
@@ -376,9 +386,9 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
 
   if (panel) {
     // Fixed beside the chart: the cursor's bar while hovering, otherwise the latest bar.
-    const shown = pinI >= 0 ? buildBoxes(pinI)
-      : reading?.boxes ?? (bars.length && rows.length ? buildBoxes(bars.length - 1) : [])
-    const live = pinI >= 0 ? "pinned" : reading ? "cursor" : "latest"
+    const live = pinI >= 0 ? "pinned" : reading ? "cursor" : restI >= 0 ? "rested" : "latest"
+    const shown = pinI >= 0 ? buildBoxes(pinI) : reading ? reading.boxes
+      : restI >= 0 ? buildBoxes(restI) : bars.length && rows.length ? buildBoxes(bars.length - 1) : []
     return (
       <>
         {(reading || pinI >= 0 || measure) && (
@@ -391,7 +401,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
         {createPortal(
           <div data-testid="chart-data-window" className="cdp-list" data-live={live}>
             <div className="cdp-status">
-              {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor" : "Latest bar"}
+              {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor"
+                : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)} · Esc to clear` : "Latest bar"}
             </div>
             {shown.map(renderBox)}
           </div>,
@@ -406,7 +417,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   const gd = hostRef.current?.querySelector(".js-plotly-plot") as unknown as { _fullLayout?: PlotLayout } | null
   const full = gd?._fullLayout
   const xa = full?.xaxis
-  const idx = pinI >= 0 ? pinI : reading?.i ?? bars.length - 1
+  const idx = pinI >= 0 ? pinI : reading?.i ?? (restI >= 0 ? restI : bars.length - 1)
   const hostW = hostRef.current?.clientWidth ?? 0
   return (
     <div className="absolute inset-0 z-10 overflow-hidden" style={{ pointerEvents: "none" }} data-testid="chart-crosshair">

@@ -574,9 +574,13 @@ test("hovering any one row shows every row's values and one line through them al
   expect(line.y + line.height).toBeGreaterThanOrEqual(rows[1]!.y + rows[1]!.height - 1)
   if (process.env.VOL_SHOT) await own.screenshot({ path: process.env.VOL_SHOT })
 
-  // Off the chart the data panel stays, on the latest bar (2026-11-29), and the line goes.
+  // Off the chart the line goes and the panel keeps the candle the cursor stopped on (2026-11-30);
+  // Esc puts it back on the latest bar.
+  await own.waitForTimeout(600)                            // stopped on it, as a person would
   await own.mouse.move(2, 2)
   await expect(own.getByTestId("chart-crosshair-line")).toHaveCount(0)
+  await expect(own.getByTestId("chart-data-window")).toHaveAttribute("data-live", "rested")
+  await own.keyboard.press("Escape")
   await expect(own.getByTestId("chart-data-window")).toHaveAttribute("data-live", "latest")
   await expect(readouts).toHaveCount(6)
   await own.close()
@@ -1081,6 +1085,7 @@ test("a click never pins a candle, and lets a pinned one go", async ({ browser }
   await own.mouse.click(at.x, at.y)
   await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
   await own.mouse.move(2, 2)
+  await own.keyboard.press("Escape")
   await expect(win).toHaveAttribute("data-live", "latest")
   await own.keyboard.press("ArrowLeft")
   await expect(win).toHaveAttribute("data-live", "pinned")
@@ -1332,5 +1337,29 @@ test("the price row keeps at least 35% of the chart, whatever row sizes were sav
     return d("yaxis") / keys.reduce((n, k) => n + d(k), 0)
   })
   expect(share).toBeGreaterThan(0.33)
+  await own.close()
+})
+
+test("the data panel keeps the candle the cursor stopped on, while the mouse goes over to scroll it", async ({ browser }) => {
+  // User, 2026-11-30: on the way to the panel the cursor crossed other candles and left the chart,
+  // so the details changed before they could be scrolled to.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const win = own.getByTestId("chart-data-window")
+  const stamp = async () => /\d+\/\d+\/\d+ \d+:\d\d (AM|PM)/.exec(await own.getByTestId("chart-readout-y").innerText())?.[0]
+  const price = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  await own.mouse.move(price.x + price.width * 0.3, price.y + price.height * 0.5)
+  await own.waitForTimeout(700)                            // stopped on this candle
+  const stopped = await stamp()
+  // Straight across the later candles and into the panel, quickly.
+  const panel = (await own.getByLabel("Data panel", { exact: true }).boundingBox())!
+  await own.mouse.move(panel.x + panel.width / 2, price.y + price.height * 0.5, { steps: 8 })
+  await expect(win).toHaveAttribute("data-live", "rested")
+  expect(await stamp()).toBe(stopped)
+  await expect(win).toContainText("Stopped at")
+  await own.keyboard.press("Escape")
+  await expect(win).toHaveAttribute("data-live", "latest")
   await own.close()
 })
