@@ -71,7 +71,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   zone?: string
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
-  // A click pins its candle in the Data panel; Esc or a second click lets go (2026-11-30).
+  // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
   // Kept by time, not index: a new dataset drops a pin it no longer has.
   const [pinT, setPinT] = useState<string | null>(null)
   // Shift + drag measures; gone on release, so nothing is left on the chart.
@@ -248,10 +248,9 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       down = null
       // Plotly's drag cover takes the mouseup, so it is heard on the window; a move past 4px was a pan.
       if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return
-      const at = locate(e)
-      if (!at) return
-      const t = at.bars[at.i].t
-      setPinT((p) => (p === t ? null : t))
+      // A click only lets a pin go: pinning on every click left a stray line after ordinary
+      // clicks (user, 2026-11-30). Pins come from the ← / → keys.
+      if (locate(e)) setPinT(null)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") return setPinT(null)

@@ -1069,8 +1069,8 @@ test("the crosshair: a flat line and value tag on the row under the mouse, the t
   await own.close()
 })
 
-test("a click pins its candle in the data panel; a second click or Esc lets go", async ({ browser }) => {
-  // User, 2026-11-30: read a bar without holding the mouse on it.
+test("a click never pins a candle, and lets a pinned one go", async ({ browser }) => {
+  // User, 2026-11-30: a stray violet line after ordinary clicks -- click-to-pin is gone; ← / → pin.
   const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
   await openApp(own)
   await runBacktest(own)
@@ -1078,25 +1078,14 @@ test("a click pins its candle in the data panel; a second click or Esc lets go",
   const win = own.getByTestId("chart-data-window")
   const price = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
   const at = { x: price.x + price.width * 0.4, y: price.y + price.height * 0.5 }
-  await own.mouse.move(at.x, at.y)
-  const pinnedDate = await own.getByTestId("chart-readout-y").innerText()
   await own.mouse.click(at.x, at.y)
+  await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
+  await own.mouse.move(2, 2)
+  await expect(win).toHaveAttribute("data-live", "latest")
+  await own.keyboard.press("ArrowLeft")
   await expect(win).toHaveAttribute("data-live", "pinned")
   await expect(own.getByTestId("chart-pin-line")).toHaveCount(1)
-  // Moving elsewhere, or off the chart, keeps the pinned bar.
-  await own.mouse.move(price.x + price.width * 0.8, at.y)
-  await own.mouse.move(2, 2)
-  await expect(win).toHaveAttribute("data-live", "pinned")
-  expect((await own.getByTestId("chart-readout-y").innerText()).split("\n").slice(0, 3))
-    .toEqual(pinnedDate.split("\n").filter((l) => !l.startsWith("Y")).slice(0, 3))
-  await own.keyboard.press("Escape")
-  await expect(win).toHaveAttribute("data-live", "latest")
-  await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
-  // A drag is a pan, not a pin.
-  await own.mouse.move(at.x, at.y)
-  await own.mouse.down()
-  await own.mouse.move(at.x + 80, at.y, { steps: 5 })
-  await own.mouse.up()
+  await own.mouse.click(at.x, at.y)
   await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
   await own.close()
 })
