@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  compactReadout, cursorTimeLabel, formatReadoutDate, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
+  compactReadout, cursorTimeLabel, formatReadoutDate, measureLabel, formatReadoutNumber, nearestBarIndex, priceLines, readoutLines, seriesByAxis,
   volumeSplitLines, vwapBlock, type ReadoutRow,
 } from "./chartReadout"
 import type { OHLCVRecord } from "./types"
@@ -166,5 +166,20 @@ describe("cursorTimeLabel", () => {
   })
   it("gives a daily bar (stamped at midnight) its date only", () => {
     expect(cursorTimeLabel("2026-11-27T00:00:00", true)).toBe("11/27/26")
+  })
+})
+
+describe("measureLabel", () => {
+  it("gives the price move, the % move, the bars and the time between two points", () => {
+    expect(measureLabel({ from: 6000, to: 6012.5, bars: 14, fromT: "2026-11-27T10:00:00", toT: "2026-11-27T11:10:00", pct: true }))
+      .toEqual(["+12.50 (+0.21%)", "14 bars · 1h 10m"])
+  })
+  it("shows a fall with a minus sign and skips % off the price row", () => {
+    expect(measureLabel({ from: 250, to: -1000, bars: -3, fromT: "2026-11-27T10:03:00", toT: "2026-11-27T10:00:00", pct: false }))
+      .toEqual(["-1,250.00", "3 bars · 3m"])
+  })
+  it("counts days on long spans", () => {
+    expect(measureLabel({ from: 1, to: 1, bars: 1, fromT: "2026-11-25T00:00:00", toT: "2026-11-27T02:00:00", pct: true })[1])
+      .toBe("1 bar · 2d 2h")
   })
 })

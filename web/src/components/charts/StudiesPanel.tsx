@@ -9,6 +9,7 @@ import { createPortal } from "react-dom"
 import { ChevronDown, ChevronRight, Download, RotateCcw, Search, Upload, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { portalTarget } from "./portalTarget"
+import { StudySetsBar } from "./StudySetsBar"
 
 export interface StudyItem {
   key: string
@@ -198,7 +199,7 @@ function matching(items: StudyItem[], q: string): StudyItem[] {
 }
 
 export function SettingsWindow({ title, groups, selected, onSelect, onClose, descriptions = {},
-                                 onResetAll, exportData, onImport, fileName = "autotrader-settings.json" }: {
+                                 onResetAll, exportData, onImport, fileName = "autotrader-settings.json", sets = false }: {
   title: string
   groups: StudyGroup[]
   selected: string | null
@@ -210,6 +211,8 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
   exportData?: () => unknown
   onImport?: (data: unknown) => void
   fileName?: string
+  /** The study-sets strip under the header (chart Studies only). */
+  sets?: boolean
 }) {
   const [q, setQ] = useState("")
   const [note, setNote] = useState<string | null>(null)
@@ -237,6 +240,7 @@ export function SettingsWindow({ title, groups, selected, onSelect, onClose, des
             <X className="h-4 w-4" aria-hidden />
           </button>
         </header>
+        {sets && <StudySetsBar groups={groups} />}
         <div className="sw-body">
           <nav className="sw-list" aria-label={`${title} list`}>
             <label className="sw-search">

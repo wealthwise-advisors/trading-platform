@@ -71,6 +71,7 @@ import { SettingsWindow, StudiesButton, studiesOn, type CvdStyle, type StudyGrou
 import { useLayoutStore } from "@/store/layoutStore"
 import { ALL_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
 import { ChartCrosshair } from "@/components/charts/ChartCrosshair"
+import { RowResizeHandles } from "@/components/charts/RowResizeHandles"
 import { fibShapes, lastDrawingSize } from "@/lib/fibonacci"
 import { dominantTitle, swingBreakeven, swingLevelMarks, type SwingSpan } from "@/lib/swingStrength"
 import { swingName, titleLevel, titleWidthPx, type PlacedTitle } from "@/lib/swingHeaders"
@@ -224,7 +225,8 @@ function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) 
  */
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
-const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows"
+const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
+  ROW_WEIGHTS_KEY = "autotrader.chart.rowweights"
 // CVD bars: cyan above zero, pink below; the divergence ("confluence") bars in gold.
 function readFlag(key: string): boolean {
   try { return localStorage.getItem(key) === "1" } catch { return false }
@@ -336,6 +338,14 @@ export function CandlestickChart({
     try { const v = JSON.parse(localStorage.getItem(FOLDED_ROWS_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [] } catch { return [] }
   })
   useEffect(() => { try { localStorage.setItem(FOLDED_ROWS_KEY, JSON.stringify(foldedRows)) } catch { /* still works */ } }, [foldedRows])
+  // Row sizes set by dragging the gaps between rows (2026-11-30), by row name, remembered.
+  const [rowWeights, setRowWeights] = useState<Record<string, number>>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(ROW_WEIGHTS_KEY) ?? "{}")
+      return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, w]) => typeof w === "number" && w > 0)) as Record<string, number> : {}
+    } catch { return {} }
+  })
+  useEffect(() => { try { localStorage.setItem(ROW_WEIGHTS_KEY, JSON.stringify(rowWeights)) } catch { /* still works */ } }, [rowWeights])
   const toggleFold = (name: string) => setFoldedRows((f) => f.includes(name) ? f.filter((x) => x !== name) : [...f, name])
 
   /* ── Drawing rail state ───────────────────────────────────────────────
@@ -508,6 +518,19 @@ export function CandlestickChart({
     if (document.fullscreenElement === el) void document.exitFullscreen().catch(() => {})
     else void el.requestFullscreen?.().catch(() => {})
   }
+  // F toggles fullscreen (2026-11-30); not while typing in a box.
+  const toggleRef = useRef(toggleFullscreen)
+  toggleRef.current = toggleFullscreen
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return
+      if (!containerRef.current?.isConnected) return
+      toggleRef.current()
+    }
+    window.addEventListener("keydown", key)
+    return () => window.removeEventListener("keydown", key)
+  }, [])
 
   /** The toolbar's camera: Plotly's PNG export. It used to click Plotly's own
    *  download button, which went with the modebar, so it did nothing (2026-11-14). */
@@ -1097,8 +1120,10 @@ export function CandlestickChart({
   // A folded row keeps a slim bar for its label; the space it gives up goes to the others.
   const isFolded = (name: string) => foldedRows.includes(name)
   const FOLDED_WEIGHT = 0.035
-  const domains = rowDomains(oscillatorRowHeights(indicatorRows.length, PRICE_WEIGHT)
-    .map((h, k) => (k > 0 && isFolded(indicatorRows[k - 1]) ? FOLDED_WEIGHT : h)), ROW_SPACING)
+  // A dragged size wins over the default; weights are relative, so the rest share what is left.
+  const rowWeightList = oscillatorRowHeights(indicatorRows.length, PRICE_WEIGHT)
+    .map((h, k) => (k === 0 ? rowWeights.price ?? h : isFolded(indicatorRows[k - 1]) ? FOLDED_WEIGHT : rowWeights[indicatorRows[k - 1]] ?? h))
+  const domains = rowDomains(rowWeightList, ROW_SPACING)
 
   // The x-axis only shows a date label where the visible range crosses a day
   // boundary (Plotly's default date-axis behavior) -- when zoomed into a
@@ -3402,7 +3427,7 @@ export function CandlestickChart({
                           onResetAll={() => useStudySettings.getState().resetAll()}
                           exportData={() => ({ app: "AutoTrader", kind: "study settings", saved: new Date().toISOString(), settings: useStudySettings.getState().s })}
                           onImport={(d) => useStudySettings.getState().importAll((d as { settings?: unknown })?.settings ?? d)}
-                          fileName="autotrader-study-settings.json" />
+                          fileName="autotrader-study-settings.json" sets />
         )}
         {stylePanel && (
           <ChartStylePanel style={chartStyle} onChange={setChartStyle} onClose={() => setStylePanel(false)}
@@ -3484,6 +3509,10 @@ export function CandlestickChart({
             if (n.startsWith("row:")) toggleFold(n.slice(4))
           }}
         />
+        <RowResizeHandles hostRef={plotHostRef}
+                          rows={[{ name: "price", axis: "y", weight: rowWeightList[0], folded: false },
+                                 ...indicatorRows.map((r, k) => ({ name: r, axis: `y${suffixOf(r)}`, weight: rowWeightList[k + 1], folded: isFolded(r) }))]}
+                          onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
                         swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)}

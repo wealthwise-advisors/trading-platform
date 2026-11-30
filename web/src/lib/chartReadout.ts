@@ -177,3 +177,19 @@ export function cursorTimeLabel(t: string, daily = false): string {
   const hour = Number(m[4])
   return `${Number(m[2])}/${Number(m[3])} ${hour % 12 || 12}:${m[5]} ${hour < 12 ? "AM" : "PM"}`
 }
+
+/** The measure tool's two lines (2026-11-30): "+12.50 (+0.21%)" and "14 bars · 1h 10m".
+ *  `pct` only on the price row: a % of an oscillator's value means nothing. */
+export function measureLabel({ from, to, bars, fromT, toT, pct }:
+  { from: number; to: number; bars: number; fromT: string; toT: string; pct: boolean }): [string, string] {
+  const d = to - from
+  const sign = d > 0 ? "+" : d < 0 ? "-" : ""
+  const num = (v: number) => Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const move = `${sign}${num(d)}${pct && from ? ` (${sign}${num((d / from) * 100)}%)` : ""}`
+  let min = Math.round(Math.abs(Date.parse(toT) - Date.parse(fromT)) / 60000)
+  const days = Math.floor(min / 1440); min -= days * 1440
+  const hours = Math.floor(min / 60); min -= hours * 60
+  const span = [days && `${days}d`, hours && `${hours}h`, (min || (!days && !hours)) && `${min}m`].filter(Boolean).join(" ")
+  const n = Math.abs(bars)
+  return [move, `${n} bar${n === 1 ? "" : "s"} · ${span}`]
+}

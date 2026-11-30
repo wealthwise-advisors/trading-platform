@@ -3151,3 +3151,40 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
 .chart-cross-tag { transform: translateY(-50%); }
 .chart-cross-time { transform: translateX(-50%); }
 .chart-cross-dot { width: 7px; height: 7px; border-radius: 50%; transform: translate(-50%, -50%); border: 1px solid #04131a; }
+
+/* ---------- PIN + MEASURE (2026-11-30) ---------- */
+/* Pinned candle: a solid violet line, clearly not the cyan dashed cursor. */
+.chart-pin-v { width: 0; border-left: 2px solid #a78bfa; filter: drop-shadow(0 0 3px rgba(167, 139, 250, 0.7)); }
+.cdp-list[data-live="pinned"] .cdp-status { color: #c4b5fd; }
+/* Measure: green box going up, red going down. */
+.chart-measure { border: 1px dashed #00e676; background: rgba(0, 230, 118, 0.1); }
+.chart-measure[data-up="false"] { border-color: #ff5252; background: rgba(255, 82, 82, 0.1); }
+.chart-measure-tag {
+  transform: translateY(-50%); white-space: nowrap; font-family: var(--mono); font-size: 12px; line-height: 15px;
+  padding: 4px 7px; border-radius: 4px; background: #04131a; border: 1px solid #00e676; color: #00e676;
+}
+.chart-measure-tag[data-up="false"] { border-color: #ff5252; color: #ff5252; }
+.chart-measure-tag div + div { color: #e5e7eb; }
+
+/* ---------- STUDY SETS (2026-11-30) ---------- */
+.study-sets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 18px;
+  border-bottom: 1px solid var(--hairline-soft); }
+.study-sets-k { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-foreground); margin-right: 4px; }
+.set-chip { display: inline-flex; align-items: center; border: 1px solid var(--hairline-soft); border-radius: 999px;
+  font-size: 12.5px; color: var(--foreground); background: var(--raise-2, transparent); }
+.set-chip > button:first-child { padding: 3px 11px; }
+.set-chip:hover { border-color: #67e8f9; }
+.set-chip-on { border-color: #22d3ee; background: rgba(34, 211, 238, 0.14); color: #a5f3fc; }
+.set-chip-x { padding: 3px 8px 3px 0; color: var(--muted-foreground); }
+.set-chip-x:hover { color: #ff5252; }
+.study-sets-new { display: inline-flex; gap: 6px; margin-left: auto; }
+.study-sets-new input { width: 130px; font-size: 12.5px; padding: 3px 8px; border-radius: 6px;
+  border: 1px solid var(--hairline-soft); background: transparent; color: var(--foreground); }
+.study-sets-new button { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #22d3ee; color: #a5f3fc; }
+.study-sets-new button:disabled { opacity: 0.4; border-color: var(--hairline-soft); color: var(--muted-foreground); }
+
+/* ---------- ROW RESIZE (2026-11-30) ---------- */
+/* An invisible 10px grab strip in the gap; a thin cyan line shows on hover and while dragging. */
+.row-resize { position: absolute; height: 10px; transform: translateY(-50%); cursor: row-resize; z-index: 11; pointer-events: auto; }
+.row-resize::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px solid transparent; }
+.row-resize:hover::after, .row-resize-live::after { border-top-color: #22d3ee; box-shadow: 0 0 6px rgba(34, 211, 238, 0.6); }

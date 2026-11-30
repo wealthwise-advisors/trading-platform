@@ -520,7 +520,10 @@ test("VolumeAvg (20) is the bottom row by default, with buyers and sellers in th
   await waitForChartSettled(own)
   await openStudies(own)
   await expect(own.getByRole("checkbox", { name: "Show VolumeAvg" }).first()).not.toBeChecked()
+  // Settings are shared through the server: wait for "on" to be saved, or every later test loses the row.
+  const saved = own.waitForResponse((r) => r.url().includes("/api/account/settings") && r.request().method() === "PUT")
   await own.getByRole("checkbox", { name: "Show VolumeAvg" }).first().check()
+  await saved
   await own.close()
 })
 
@@ -1059,5 +1062,158 @@ test("the crosshair: a flat line and value tag on the row under the mouse, the t
   // Off the chart, the crosshair goes.
   await own.mouse.move(2, 2)
   await expect(own.getByTestId("chart-crosshair-h")).toHaveCount(0)
+  await own.close()
+})
+
+test("a click pins its candle in the data panel; a second click or Esc lets go", async ({ browser }) => {
+  // User, 2026-11-30: read a bar without holding the mouse on it.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const win = own.getByTestId("chart-data-window")
+  const price = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const at = { x: price.x + price.width * 0.4, y: price.y + price.height * 0.5 }
+  await own.mouse.move(at.x, at.y)
+  const pinnedDate = await own.getByTestId("chart-readout-y").innerText()
+  await own.mouse.click(at.x, at.y)
+  await expect(win).toHaveAttribute("data-live", "pinned")
+  await expect(own.getByTestId("chart-pin-line")).toHaveCount(1)
+  // Moving elsewhere, or off the chart, keeps the pinned bar.
+  await own.mouse.move(price.x + price.width * 0.8, at.y)
+  await own.mouse.move(2, 2)
+  await expect(win).toHaveAttribute("data-live", "pinned")
+  expect((await own.getByTestId("chart-readout-y").innerText()).split("\n").slice(0, 3))
+    .toEqual(pinnedDate.split("\n").filter((l) => !l.startsWith("Y")).slice(0, 3))
+  await own.keyboard.press("Escape")
+  await expect(win).toHaveAttribute("data-live", "latest")
+  await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
+  // A drag is a pan, not a pin.
+  await own.mouse.move(at.x, at.y)
+  await own.mouse.down()
+  await own.mouse.move(at.x + 80, at.y, { steps: 5 })
+  await own.mouse.up()
+  await expect(own.getByTestId("chart-pin-line")).toHaveCount(0)
+  await own.close()
+})
+
+test("shift + drag measures the move, the bars and the time, and leaves nothing behind", async ({ browser }) => {
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const price = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
+  const before = await own.evaluate(() => JSON.stringify((document.querySelector(".js-plotly-plot") as unknown as
+    { _fullLayout: { xaxis: { range: unknown } } })._fullLayout.xaxis.range))
+  await own.mouse.move(price.x + price.width * 0.3, price.y + price.height * 0.7)
+  await own.keyboard.down("Shift")
+  await own.mouse.down()
+  await own.mouse.move(price.x + price.width * 0.5, price.y + price.height * 0.3, { steps: 6 })
+  await expect(own.getByTestId("chart-measure")).toHaveAttribute("data-up", "true")
+  await expect(own.getByTestId("chart-measure-tag")).toHaveText(/^\+[\d,]+\.\d\d \(\+\d+\.\d\d%\)\d+ bars · /)
+  await own.mouse.up()
+  await own.keyboard.up("Shift")
+  await expect(own.getByTestId("chart-measure")).toHaveCount(0)
+  // Plotly never saw the drag: no zoom.
+  const after = await own.evaluate(() => JSON.stringify((document.querySelector(".js-plotly-plot") as unknown as
+    { _fullLayout: { xaxis: { range: unknown } } })._fullLayout.xaxis.range))
+  expect(after).toBe(before)
+  await own.close()
+})
+
+test("study sets: one click shows exactly a set, and your own sets are saved and deleted", async ({ browser }) => {
+  // User, 2026-11-30: turn a whole group on instead of ticking each study.
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await openStudies(own)
+  const sets = own.getByRole("group", { name: "Study sets" })
+  const box = (name: string) => own.getByRole("checkbox", { name, exact: true })
+  await sets.getByRole("button", { name: "Order flow" }).click()
+  await expect(sets.getByRole("button", { name: "Order flow" })).toHaveAttribute("aria-pressed", "true")
+  for (const n of ["Show Volume Delta", "Show Cumulative Volume Delta", "Show CVD Divergence"]) await expect(box(n)).toBeChecked()
+  for (const n of ["Show VWAP", "Show MFI"]) await expect(box(n)).not.toBeChecked()
+  await sets.getByRole("button", { name: "Momentum" }).click()
+  await expect(box("Show MFI")).toBeChecked()
+  await expect(box("Show Volume Delta")).not.toBeChecked()
+  // Your own set: VWAP alone.
+  await sets.getByRole("button", { name: "Candles only" }).click()
+  await expect(box("Show MFI")).not.toBeChecked()
+  await box("Show VWAP").check()
+  await sets.getByLabel("New set name").fill("Just VWAP")
+  await sets.getByRole("button", { name: "Save set" }).click()
+  await sets.getByRole("button", { name: "Momentum" }).click()
+  await expect(box("Show VWAP")).not.toBeChecked()
+  await sets.getByRole("button", { name: "Just VWAP", exact: true }).click()
+  await expect(box("Show VWAP")).toBeChecked()
+  await expect(box("Show MFI")).not.toBeChecked()
+  // Remembered after a reload, then deleted.
+  await own.reload()
+  await openApp(own)
+  await runBacktest(own)
+  await openStudies(own)
+  await expect(sets.getByRole("button", { name: "Just VWAP", exact: true })).toBeVisible()
+  await sets.getByRole("button", { name: "Delete set Just VWAP" }).click()
+  await expect(sets.getByRole("button", { name: "Just VWAP", exact: true })).toHaveCount(0)
+  // VolumeAvg's on/off is shared through the server: put it back, saved, for the tests after this one.
+  if (!(await box("Show VolumeAvg").isChecked())) {
+    const saved = own.waitForResponse((r) => r.url().includes("/api/account/settings") && r.request().method() === "PUT")
+    await box("Show VolumeAvg").check()
+    await saved
+  }
+  await own.close()
+})
+
+test("keys: arrows step the pinned candle, Esc lets go, F toggles fullscreen", async ({ browser }) => {
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const win = own.getByTestId("chart-data-window")
+  const stamp = async () => /\d+\/\d+\/\d+ \d+:\d\d (AM|PM)/.exec(await own.getByTestId("chart-readout-y").innerText())?.[0]
+  await own.locator("body").click({ position: { x: 5, y: 5 } })
+  const latest = await stamp()
+  await own.keyboard.press("ArrowLeft")
+  await expect(win).toHaveAttribute("data-live", "pinned")
+  const first = await stamp()   // nothing pinned: starts on the latest bar
+  expect(first).toBe(latest)
+  await own.keyboard.press("ArrowLeft")
+  await own.keyboard.press("ArrowLeft")
+  const back2 = await stamp()
+  expect(back2).not.toBe(latest)
+  await own.keyboard.press("ArrowRight")
+  await own.keyboard.press("ArrowRight")
+  expect(await stamp()).toBe(latest)
+  await own.keyboard.press("Escape")
+  await expect(win).toHaveAttribute("data-live", "latest")
+  await own.keyboard.press("f")
+  await expect.poll(() => own.evaluate(() => !!document.fullscreenElement)).toBe(true)
+  await own.keyboard.press("f")
+  await expect.poll(() => own.evaluate(() => !!document.fullscreenElement)).toBe(false)
+  await own.close()
+})
+
+test("drag the gap between two rows to resize them; remembered; double-click resets", async ({ browser }) => {
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const priceH = async () => (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!.height
+  const before = await priceH()
+  const gap = (await own.getByTestId("row-resize-0").boundingBox())!
+  await own.mouse.move(gap.x + gap.width / 2, gap.y + gap.height / 2)
+  await own.mouse.down()
+  await own.mouse.move(gap.x + gap.width / 2, gap.y + gap.height / 2 - 60, { steps: 6 })
+  await own.mouse.up()
+  await expect.poll(priceH).toBeLessThan(before - 40)
+  const shrunk = await priceH()
+  await own.reload()
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await expect.poll(priceH).toBeLessThan(before - 40)
+  await own.getByTestId("row-resize-0").dblclick()
+  await expect.poll(priceH).toBeGreaterThan(shrunk + 40)
   await own.close()
 })

@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
-import { compactReadout, cursorTimeLabel, nearestBarIndex, readoutLines, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
+import { compactReadout, cursorTimeLabel, measureLabel, nearestBarIndex, readoutLines, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import { swingName } from "@/lib/swingHeaders"
 import { legsEndingAt, pointLines, pointsAt, type SwingPointInfo } from "@/lib/swingPoints"
 import { strengthLines, swingAt, swingBreakeven, swingStrength, type SwingSpan } from "@/lib/swingStrength"
@@ -71,6 +71,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   zone?: string
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
+  // A click pins its candle in the Data panel; Esc or a second click lets go (2026-11-30).
+  // Kept by time, not index: a new dataset drops a pin it no longer has.
+  const [pinT, setPinT] = useState<string | null>(null)
+  // Shift + drag measures; gone on release, so nothing is left on the chart.
+  const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
   const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone })
   useEffect(() => { latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone } })
@@ -137,49 +142,55 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // Folded panel: the one-line values sit on the rows as Plotly last laid them out.
   const [, setDrawn] = useState(0)
   useEffect(() => {
-    if (panel) return
+    if (panel && !pinT) return   // the pin line must follow zoom and pan
     const bump = () => setDrawn((n) => n + 1)
     const id = requestAnimationFrame(bump)
     const gd = hostRef.current?.querySelector(".js-plotly-plot") as unknown as
       { on?: (e: string, f: () => void) => void; removeListener?: (e: string, f: () => void) => void } | null
     gd?.on?.("plotly_afterplot", bump)
     return () => { cancelAnimationFrame(id); gd?.removeListener?.("plotly_afterplot", bump) }
-  }, [hostRef, panel, bars, rows])
+  }, [hostRef, panel, bars, rows, pinT])
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
     const clear = () => setReading(null)
 
-    const move = (e: MouseEvent) => {
-      // A held button is a pan or a zoom box; the boxes would ride along.
-      if (e.buttons) return clear()
+    /** The bar and row under a mouse event, or null off the plot area. */
+    const locate = (e: MouseEvent) => {
       const gd = host.querySelector(".js-plotly-plot") as unknown as { _fullLayout?: PlotLayout } | null
       const full = gd?._fullLayout
       const xa = full?.xaxis
       const { bars, rows } = latest.current
-      if (!full || !xa || !bars.length || !rows.length) return clear()
-
+      if (!full || !xa || !bars.length || !rows.length) return null
       const rect = host.getBoundingClientRect()
       const px = e.clientX - rect.left
       const py = e.clientY - rect.top
       const axes = rows.map((r) => full[layoutKey(r.axis)])
-      if (axes.some((a) => !a)) return clear()
+      if (axes.some((a) => !a)) return null
       const first = axes[0]!
       const last = axes[axes.length - 1]!
       const top = first._offset
       const bottom = last._offset + last._length
-      if (px < xa._offset || px > xa._offset + xa._length || py < top || py > bottom) return clear()
-
+      if (px < xa._offset || px > xa._offset + xa._length || py < top || py > bottom) return null
       if (times.current.bars !== bars) times.current = { bars, ms: bars.map((b) => xa.d2c(b.t)) }
       const i = nearestBarIndex(times.current.ms, xa.p2c(px - xa._offset))
       const x = xa.c2p(times.current.ms[i]) + xa._offset
+      const hr = axes.findIndex((a) => py >= a!._offset && py <= a!._offset + a!._length)
+      return { xa, bars, rows, px, py, axes, first, top, bottom, i, x, hr }
+    }
+
+    const move = (e: MouseEvent) => {
+      // A held button is a pan or a zoom box; the boxes would ride along.
+      if (e.buttons) return clear()
+      const at = locate(e)
+      if (!at) return clear()
+      const { xa, bars, rows, py, axes, first, top, bottom, i, x, hr } = at
 
       const yOnPrice = py <= first._offset + first._length ? first.p2d(py - first._offset).toFixed(2) : undefined
       const boxes = buildBoxes(i, yOnPrice)
       // The crosshair's parts: the row under the mouse gets the flat line and its value
       // tag; every unfolded row gets a dot on each of its lines at this bar.
-      const hr = axes.findIndex((a) => py >= a!._offset && py <= a!._offset + a!._length)
       const hAx = hr >= 0 ? axes[hr]! : null
       const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       const dots: Reading["cross"]["dots"] = []
@@ -203,11 +214,74 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       setReading({ x, top, height: bottom - top, i, boxes, cross })
     }
 
+    // A click (no drag) on the plot pins that candle; labels, buttons and the legend keep their own clicks.
+    let down: { x: number; y: number } | null = null
+    let measuring: { r: number; i: number; v: number; x: number; y: number } | null = null
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0) return
+      if ((e.target as Element | null)?.closest?.(".annotation, .modebar, .legend, button")) return
+      const at = locate(e)
+      if (!at) return
+      if (e.shiftKey && at.hr >= 0) {
+        // Keep the press from Plotly: Shift + drag would otherwise zoom or pan.
+        e.stopPropagation(); e.preventDefault()
+        const ax = at.axes[at.hr]!
+        measuring = { r: at.hr, i: at.i, v: ax.p2d(at.py - ax._offset), x: at.px, y: at.py }
+        return
+      }
+      down = { x: e.clientX, y: e.clientY }
+    }
+    const onWinMove = (e: MouseEvent) => {
+      if (!measuring) return
+      const at = locate(e)
+      if (!at) return
+      const ax = at.axes[measuring.r]!
+      const y = Math.min(Math.max(at.py, ax._offset), ax._offset + ax._length)
+      const v = ax.p2d(y - ax._offset)
+      const b = at.bars
+      setMeasure({ x0: measuring.x, y0: measuring.y, x1: at.px, y1: y, up: v >= measuring.v,
+        lines: measureLabel({ from: measuring.v, to: v, bars: at.i - measuring.i, fromT: b[measuring.i].t, toT: b[at.i].t, pct: measuring.r === 0 }) })
+    }
+    const onUp = (e: MouseEvent) => {
+      if (measuring) { measuring = null; setMeasure(null); return }
+      const d = down
+      down = null
+      // Plotly's drag cover takes the mouseup, so it is heard on the window; a move past 4px was a pan.
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return
+      const at = locate(e)
+      if (!at) return
+      const t = at.bars[at.i].t
+      setPinT((p) => (p === t ? null : t))
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return setPinT(null)
+      // ← / → step the pinned candle one bar; with nothing pinned they start from the latest bar.
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], [role='slider'], [role='tablist'], [role='listbox'], [role='menu'], [role='radiogroup'], [role='dialog']")) return
+      const { bars } = latest.current
+      if (!bars.length) return
+      e.preventDefault()
+      const step = e.key === "ArrowLeft" ? -1 : 1
+      setPinT((p) => {
+        const at = p ? bars.findIndex((b) => b.t === p) : -1
+        const i = at < 0 ? bars.length - 1 : Math.min(Math.max(at + step, 0), bars.length - 1)
+        return bars[i].t
+      })
+    }
+
     host.addEventListener("mousemove", move)
     host.addEventListener("mouseleave", clear)
+    host.addEventListener("mousedown", onDown, true)
+    window.addEventListener("mousemove", onWinMove)
+    window.addEventListener("mouseup", onUp)
+    window.addEventListener("keydown", onKey)
     return () => {
       host.removeEventListener("mousemove", move)
       host.removeEventListener("mouseleave", clear)
+      host.removeEventListener("mousedown", onDown, true)
+      window.removeEventListener("mousemove", onWinMove)
+      window.removeEventListener("mouseup", onUp)
+      window.removeEventListener("keydown", onKey)
     }
   }, [hostRef, interval])
 
@@ -232,7 +306,37 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
     </>
   )
 
-  const renderBox = (box: Reading["boxes"][number]) => (
+  const pinI = pinT ? bars.findIndex((b) => b.t === pinT) : -1
+  const pinLayer = () => {
+    if (pinI < 0) return null
+    const gd = hostRef.current?.querySelector(".js-plotly-plot") as unknown as { _fullLayout?: PlotLayout } | null
+    const full = gd?._fullLayout
+    const xa = full?.xaxis
+    const axes = rows.map((r) => full?.[layoutKey(r.axis)])
+    if (!xa || !axes.length || axes.some((a) => !a)) return null
+    const x = xa.c2p(xa.d2c(bars[pinI].t)) + xa._offset
+    if (x < xa._offset || x > xa._offset + xa._length) return null
+    const top = axes[0]!._offset
+    const last = axes[axes.length - 1]!
+    return <div className="absolute chart-pin-v" data-testid="chart-pin-line"
+                style={{ left: x, top, height: last._offset + last._length - top }} />
+  }
+  const measureLayer = () => measure && (
+    <>
+      <div className="absolute chart-measure" data-testid="chart-measure" data-up={measure.up}
+           style={{ left: Math.min(measure.x0, measure.x1), top: Math.min(measure.y0, measure.y1),
+                    width: Math.abs(measure.x1 - measure.x0), height: Math.abs(measure.y1 - measure.y0) }} />
+      <div className="absolute chart-measure-tag" data-testid="chart-measure-tag" data-up={measure.up}
+           // Flipped left of the end point when it would run past the chart's right edge.
+           style={measure.x1 > (hostRef.current?.clientWidth ?? 0) - 260
+             ? { left: measure.x1 - 10, top: measure.y1, transform: "translate(-100%, -50%)" }
+             : { left: measure.x1 + 10, top: measure.y1 }}>
+        <div>{measure.lines[0]}</div><div>{measure.lines[1]}</div>
+      </div>
+    </>
+  )
+
+  const renderBox =(box: Reading["boxes"][number]) => (
         <div key={box.axis} data-testid={`chart-readout-${box.axis}`}
              className="cdp-box rounded-md"
              style={panel ? undefined : {
@@ -265,17 +369,23 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
 
   if (panel) {
     // Fixed beside the chart: the cursor's bar while hovering, otherwise the latest bar.
-    const shown = reading?.boxes ?? (bars.length && rows.length ? buildBoxes(bars.length - 1) : [])
+    const shown = pinI >= 0 ? buildBoxes(pinI)
+      : reading?.boxes ?? (bars.length && rows.length ? buildBoxes(bars.length - 1) : [])
+    const live = pinI >= 0 ? "pinned" : reading ? "cursor" : "latest"
     return (
       <>
-        {reading && (
+        {(reading || pinI >= 0 || measure) && (
           <div className="absolute inset-0 z-10 overflow-hidden" style={{ pointerEvents: "none" }} data-testid="chart-crosshair">
-            {cursorLayer(reading)}
+            {pinLayer()}
+            {reading && cursorLayer(reading)}
+            {measureLayer()}
           </div>
         )}
         {createPortal(
-          <div data-testid="chart-data-window" className="cdp-list" data-live={reading ? "cursor" : "latest"}>
-            <div className="cdp-status">{reading ? "At the cursor" : "Latest bar"}</div>
+          <div data-testid="chart-data-window" className="cdp-list" data-live={live}>
+            <div className="cdp-status">
+              {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor" : "Latest bar"}
+            </div>
             {shown.map(renderBox)}
           </div>,
           panel,
@@ -289,11 +399,13 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   const gd = hostRef.current?.querySelector(".js-plotly-plot") as unknown as { _fullLayout?: PlotLayout } | null
   const full = gd?._fullLayout
   const xa = full?.xaxis
-  const idx = reading?.i ?? bars.length - 1
+  const idx = pinI >= 0 ? pinI : reading?.i ?? bars.length - 1
   const hostW = hostRef.current?.clientWidth ?? 0
   return (
     <div className="absolute inset-0 z-10 overflow-hidden" style={{ pointerEvents: "none" }} data-testid="chart-crosshair">
+      {pinLayer()}
       {reading && cursorLayer(reading)}
+      {measureLayer()}
       {full && xa && idx >= 0 && bars[idx] && rows.map((row) => {
         const ax = full[layoutKey(row.axis)]
         if (!ax) return null

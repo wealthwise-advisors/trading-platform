@@ -133,13 +133,15 @@ export async function pullSettings(): Promise<void> {
   }
 }
 
-async function pushSettings(): Promise<void> {
+async function pushSettings(leaving = false): Promise<void> {
   const current = snapshot()
   const json = JSON.stringify(current)
   if (json === lastPushed || !Object.keys(current).length) return
+  const body = JSON.stringify({ settings: current, version })
   const res = await fetch("/api/account/settings", {
-    method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-    body: JSON.stringify({ settings: current, version }),
+    method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body,
+    // Leaving the page: keepalive lets the save outlive it (browsers cap keepalive bodies at 64 KB).
+    keepalive: leaving && body.length < 60_000,
   })
   if (res.status === 409) {
     // Saved elsewhere in between: take that copy rather than overwrite it, and say so.
@@ -168,7 +170,15 @@ export function startSync(everyMs = 2000): () => void {
     busy = true
     pushSettings().catch(() => {}).finally(() => { busy = false })
   }, everyMs)
-  return () => clearInterval(timer)
+  // A change made in the last 2 s before the tab closes was lost (2026-11-30): save on the way out too.
+  const leave = (e: Event) => { if (e.type === "pagehide" || document.visibilityState === "hidden") void pushSettings(true).catch(() => {}) }
+  document.addEventListener("visibilitychange", leave)
+  window.addEventListener("pagehide", leave)
+  return () => {
+    clearInterval(timer)
+    document.removeEventListener("visibilitychange", leave)
+    window.removeEventListener("pagehide", leave)
+  }
 }
 
 /** A one-line notice the app shows when another device's settings were loaded. */
