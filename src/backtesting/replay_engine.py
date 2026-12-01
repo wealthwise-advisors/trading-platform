@@ -41,6 +41,9 @@ class FrameState:
     vwap: Optional[float] = None
     vwap_upper: Optional[float] = None
     vwap_lower: Optional[float] = None
+    #: Volume Delta added up from the 1-minute candles (2026-12-01), or None when the
+    #: source frame carries none and the client estimates it from the candle.
+    delta: Optional[float] = None
     #: The most recent signal this engine has fired, on this bar or any
     #: earlier one. `signal` alone is lost whenever the client does not see
     #: every bar -- a seek sends only the final frame -- which blanked Market
@@ -106,6 +109,7 @@ class ReplayEngine:
         self._df = df.copy()
         self._last_signal = None
         self._bars = DataProvider.df_to_bars(df, self.symbol, self.timeframe)
+        self._delta = df["delta"].to_numpy(dtype=float) if "delta" in df else None
 
         # VWAP is CUMULATIVE within a session, so the value at bar i depends
         # only on bars 0..i. Computing the whole series once and indexing it by
@@ -206,16 +210,17 @@ class ReplayEngine:
         return self._vwap_at(i)
 
     def _vwap_at(self, i: int) -> dict:
-        """VWAP/band values at bar `i`, as plain floats (NaN -> None)."""
-        if self._vwap is None or i < 0 or i >= len(self._vwap):
-            return {"vwap": None, "vwap_upper": None, "vwap_lower": None}
+        """VWAP/band values at bar `i`, and its minute-built Delta, as plain floats (NaN -> None)."""
         import math
         def clean(a):
+            if a is None or i < 0 or i >= len(a):
+                return None
             x = float(a[i])
             return None if math.isnan(x) else x
         return {"vwap": clean(self._vwap),
                 "vwap_upper": clean(self._vwap_u),
-                "vwap_lower": clean(self._vwap_l)}
+                "vwap_lower": clean(self._vwap_l),
+                "delta": clean(getattr(self, "_delta", None))}
 
     def get_results(self) -> BacktestResults:
         """Build a full BacktestResults from current engine state."""

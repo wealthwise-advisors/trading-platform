@@ -153,6 +153,9 @@ def build_timeframe(df: pd.DataFrame, timeframe: str, symbol: str | None = None)
 class SchwabDataProvider(DataProvider):
     """Fetch OHLCV bars from Schwab market data API (price_history endpoint)."""
 
+    #: Real 1-minute candles: the engine adds their Delta up into larger candles.
+    real_minutes = True
+
     _REFRESH_TTL = 7 * 24 * 3600   # seconds
     _ACCESS_TTL  = 1800             # seconds
     _BASE_URL    = "https://api.schwabapi.com"

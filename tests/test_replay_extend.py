@@ -277,7 +277,9 @@ class TestTheSeamOnCoarsePanes:
 
         # Bar for bar what the pane would be had all 130 bars been loaded at
         # once. This is the statement that the seam leaves no trace.
-        oneshot = resample_ohlcv(_bars(0, 130), "1h", with_vwap_price=True)
+        # with_minute_delta: a 1m source carries its Delta, which the hour adds up (2026-12-01).
+        from src.analysis.indicators import with_minute_delta
+        oneshot = resample_ohlcv(with_minute_delta(_bars(0, 130)), "1h", with_vwap_price=True)
         pd.testing.assert_frame_equal(
             session.panes["1h"].df, oneshot, check_freq=False,
         )

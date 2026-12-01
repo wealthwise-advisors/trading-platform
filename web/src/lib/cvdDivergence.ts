@@ -83,12 +83,13 @@ export function cvdDivergences<P extends SwingPt>(
 
 /** Delta per bar (buyers - sellers, sir's split) and CVD, restarting each session --
  *  the same numbers as src/analysis/indicators.py calc_volume_delta / calc_cvd. */
-export function deltaAndCvd(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "h" | "l" | "c" | "v">>, zoneOffset = 0) {
+export function deltaAndCvd(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "h" | "l" | "c" | "v" | "delta">>, zoneOffset = 0) {
   const delta: (number | null)[] = [], pct: (number | null)[] = [], cvd: (number | null)[] = []
   let run = 0, session = ""
   for (const b of bars) {
     const s = buyerSellerSplit(b)
-    const d = s ? s.buyers - s.sellers : 0
+    // The server's Delta, added up from the 1-minute candles, when it sent one (2026-12-01).
+    const d = typeof b.delta === "number" ? b.delta : s ? s.buyers - s.sellers : 0
     const key = cvdSession(b.t, zoneOffset)
     if (key !== session) { session = key; run = 0 }
     run += d

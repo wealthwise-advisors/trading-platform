@@ -57,6 +57,9 @@ class ExternalCSVProvider(DataProvider):
                   Falls back to settings.yaml → data.external_dir if not given.
     """
 
+    #: Real 1-minute candles: the engine adds their Delta up into larger candles.
+    real_minutes = True
+
     def __init__(self, data_dir: Optional[str] = None, session_start=None):
         #: Session open, used only to anchor resample bins -- see _resample.
         #: None keeps pandas' calendar-day default, correct for a 24h chart.

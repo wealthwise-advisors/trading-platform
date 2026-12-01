@@ -94,6 +94,17 @@ def calc_volume_delta(high: pd.Series, low: pd.Series, close: pd.Series,
     return delta, (delta / volume.where(volume > 0) * 100).fillna(0.0)
 
 
+def with_minute_delta(minutes: pd.DataFrame) -> pd.DataFrame:
+    """1-minute bars with a `delta` column, which resample_ohlcv adds up into every
+    larger candle (sir, 2026-12-01: the order flow is built on the lower timeframe and
+    matches on 5m, 1h and Daily). Unchanged when there is no volume."""
+    if minutes.empty or "volume" not in minutes:
+        return minutes
+    delta, _ = calc_volume_delta(minutes["high"], minutes["low"], minutes["close"],
+                                 minutes["volume"].fillna(0))
+    return minutes.assign(delta=delta)
+
+
 def calc_cvd(delta: pd.Series) -> pd.Series:
     """Cumulative Volume Delta: the running total of delta, restarting each of sir's
     three sessions (Eastern): 6 PM - midnight, midnight - 8 AM, 8 AM to the next 6 PM

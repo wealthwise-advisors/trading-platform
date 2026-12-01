@@ -197,6 +197,11 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
     # Volume Delta and CVD (sir, 2026-11-26). Nothing to measure without volume.
     if "volume" in df:
         delta, delta_pct = calc_volume_delta(df["high"], df["low"], df["close"], df["volume"].fillna(0))
+        # Built from the 1-minute candles where the engine had them (2026-12-01): the
+        # candle's own estimate only fills bars the minutes did not cover.
+        if "delta" in df:
+            delta = df["delta"].where(df["delta"].notna(), delta)
+            delta_pct = (delta / df["volume"].where(df["volume"] > 0) * 100).fillna(0.0)
         cvd = calc_cvd(delta)
     else:
         delta = delta_pct = cvd = pd.Series(np.nan, index=df.index)
@@ -418,7 +423,7 @@ def frame_to_dict(frame: FrameState) -> dict:
     return {
         "bar": {
             "t": b.timestamp.isoformat(), "o": b.open, "h": b.high,
-            "l": b.low, "c": b.close, "v": _safe(b.volume),
+            "l": b.low, "c": b.close, "v": _safe(b.volume), "delta": _safe(frame.delta),
         },
         "signal": {
             "type": frame.signal.signal_type.value,

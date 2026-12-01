@@ -67,6 +67,30 @@ class BacktestEngine:
         self._seen_fill_ids: set[str] = set()
 
     # ------------------------------------------------------------------
+    def _attach_minute_delta(self, df: pd.DataFrame, start: datetime, end: datetime) -> pd.DataFrame:
+        """Candles loaded at their own timeframe (no session hours, or Daily): load the
+        1-minute candles too and add their Delta up onto each candle. Candles the minutes
+        do not reach keep the candle's own estimate (api/serializers.py)."""
+        from src.analysis.indicators import with_minute_delta
+        from src.data.resample import bar_anchor, day_session_anchor, is_daily_or_longer, resample_ohlcv
+        if df.empty or "volume" not in df:
+            return df
+        # shortcut: minutes only for the last 90 days (Schwab keeps about that much 1m
+        # history; years of minutes would be slow); older candles keep their own estimate.
+        m_start = max(start, end - timedelta(days=90))
+        try:
+            minutes = with_minute_delta(self.data_provider.load(self.symbol, m_start, end, "1m"))
+        except Exception as e:  # minutes are an improvement, never a reason to fail the run
+            logger.warning(f"1-minute Delta unavailable, using each candle's own: {e}")
+            return df
+        if minutes.empty or "delta" not in minutes:
+            return df
+        anchor = day_session_anchor(self.symbol) if is_daily_or_longer(self.timeframe) else bar_anchor(self.symbol)
+        summed = resample_ohlcv(minutes, self.timeframe, anchor)["delta"]
+        # Daily candles are matched by their trading date: Schwab stamps them 01:00, the resample 00:00.
+        keys = df.index.normalize() if is_daily_or_longer(self.timeframe) else df.index
+        return df.assign(delta=summed.reindex(keys).to_numpy())
+
     # Public API
     # ------------------------------------------------------------------
 
@@ -85,6 +109,10 @@ class BacktestEngine:
                          and getattr(self.data_provider, "serves_minutes", True)
                          and not is_daily_or_longer(self.timeframe))
         df = self.data_provider.load(self.symbol, start, end, "1m" if minutes_first else self.timeframe)
+        if minutes_first:
+            # Delta measured per minute rides through the resample and is added up per candle.
+            from src.analysis.indicators import with_minute_delta
+            df = with_minute_delta(df)
         minutes = df
         if minutes_first and not df.empty:
             df = resample_ohlcv(df, self.timeframe, bar_anchor(self.symbol))
@@ -174,6 +202,9 @@ class BacktestEngine:
                     "Try widening the session window, or choose a date/session "
                     "combination that contains data for this symbol."
                 )
+
+        if not minutes_first and self.timeframe != "1m" and getattr(self.data_provider, "real_minutes", False):
+            df = self._attach_minute_delta(df, start, end)
 
         if df.empty:
             raise ValueError(

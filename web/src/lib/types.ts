@@ -141,6 +141,8 @@ export interface OHLCVRecord {
   l: number
   c: number
   v: number | null
+  /** Volume Delta added up from the 1-minute candles (2026-12-01); absent = estimate from this candle. */
+  delta?: number | null
 }
 
 export interface IndicatorSeries {

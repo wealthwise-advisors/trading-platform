@@ -254,7 +254,7 @@ class MultiReplaySession:
         self.timeframes = sorted(set(timeframes), key=lambda t: TF_MINUTES[t])
         self.base_timeframe = self.timeframes[0]
         self.symbol = symbol
-        self._source_df = df
+        self._source_df = self._with_delta(df)
 
         # Kept so a pane added later is built exactly like the originals.
         self._strategy_factory = strategy_factory
@@ -387,6 +387,13 @@ class MultiReplaySession:
             last = pane.engine.step()
             pane.cursor += 1
         return last
+
+    def _with_delta(self, df: pd.DataFrame) -> pd.DataFrame:
+        """A 1-minute source gets its Delta, which every pane's resample adds up (2026-12-01)."""
+        if getattr(self, "source_timeframe", None) != "1m":
+            return df
+        from src.analysis.indicators import with_minute_delta
+        return with_minute_delta(df.drop(columns="delta", errors="ignore"))
 
     @property
     def data_timeframe(self) -> str:
@@ -536,7 +543,7 @@ class MultiReplaySession:
         # this guard exists to prevent.
         already_issued = self._base.df.iloc[:self._clock_index]
 
-        self._source_df = combined
+        self._source_df = self._with_delta(combined)
         try:
             rebuilt = {tf: self._build_pane(tf) for tf in self.panes}
         except Exception:

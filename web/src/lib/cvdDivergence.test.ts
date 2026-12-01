@@ -81,6 +81,14 @@ describe("deltaAndCvd / orderFlowNow — the Market Grid's numbers", () => {
     expect(cvd).toEqual([640, 240, 240])
   })
 
+  it("takes the server's minute-built Delta when a bar carries one (2026-12-01)", () => {
+    const bars = [{ ...bar("2026-11-24T09:30:00", 10, 0, 8.2, 1000), delta: -150 }, bar("2026-11-24T09:35:00", 10, 0, 8.2, 1000)]
+    const { delta, pct, cvd } = deltaAndCvd(bars)
+    expect(delta).toEqual([-150, 640])
+    expect(pct).toEqual([-15, 64])
+    expect(cvd).toEqual([-150, 490])
+  })
+
   it("CVD starts again at 8 AM Eastern", () => {
     const { cvd } = deltaAndCvd([bar("2026-11-24T07:59:00", 10, 0, 10, 100), bar("2026-11-24T08:00:00", 10, 0, 10, 50)])
     expect(cvd).toEqual([100, 50])

@@ -97,8 +97,11 @@ def bars_are_daily_or_longer(index: pd.DatetimeIndex) -> bool:
     gaps = gaps[gaps > 0]
     return not gaps.empty and float(gaps.median()) >= 20 * 3600
 
+# "delta" (2026-12-01, sir's meeting): Volume Delta measured on the 1-minute candles
+# is ADDED UP into every larger candle, so a 5m bar's Delta is its five 1m Deltas.
+# Only aggregated when the frame carries it (src/analysis/indicators.with_minute_delta).
 OHLCV_AGG = {"open": "first", "high": "max", "low": "min",
-             "close": "last", "volume": "sum"}
+             "close": "last", "volume": "sum", "delta": "sum"}
 
 
 def session_origin(first_ts, session_start):
