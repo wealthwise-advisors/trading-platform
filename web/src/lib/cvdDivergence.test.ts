@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cvdDivergences, cvdSession, deltaAndCvd, orderFlowNow } from "./cvdDivergence"
+import { cvdDivergences, cvdSession, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -108,3 +108,58 @@ describe("deltaAndCvd / orderFlowNow — the Market Grid's numbers", () => {
   })
 })
 
+
+describe("pickDeltaLabels — the strongest signal bars in view, spaced apart", () => {
+  const tMs = [0, 1, 2, 3, 4, 5, 6].map((m) => m * 60_000)
+  const delta = [900, 1200, -800, 300, -1500, 1000, 700]
+  const pct = [70, 90, -75, 20, -95, 65, 80]
+  it("takes the biggest first and skips any too close to one taken", () => {
+    // Buying side: 1 (1,200), then 5 (1,000); 0 and 6 are within two minutes of those.
+    // Selling side, spaced on its own: 4 (-1,500), then 2 (-800) two minutes away.
+    expect([...pickDeltaLabels(tMs, delta, pct, 60, 0, 6 * 60_000, 120_000)].sort()).toEqual([1, 2, 4, 5])
+  })
+  it("ignores bars under the filter and outside the view", () => {
+    expect([...pickDeltaLabels(tMs, delta, pct, 60, 2 * 60_000, 3 * 60_000, 1)]).toEqual([2])
+  })
+  it("stops at the maximum", () => {
+    expect(pickDeltaLabels(tMs, delta, pct, 60, 0, 6 * 60_000, 1, 2).size).toBe(2)
+  })
+})
+
+describe("deltaBarText — numbers only on bars past the filter", () => {
+  it("names the winning side and its share of the candle's contracts past ±60%", () => {
+    // Delta % +72 = buyers 86 %, sellers 14 % of the candle's contracts.
+    expect(deltaBarText(1240, 72, 60)).toBe("Buyers<br>86%")
+    expect(deltaBarText(-980, -100, 60)).toBe("Sellers<br>100%")
+    expect(deltaBarText(500, 61, 60)).toBe("Buyers<br>81%")
+  })
+  it("leaves bars at or under the filter blank", () => {
+    expect(deltaBarText(300, 60, 60)).toBe("")
+    expect(deltaBarText(-50, -12, 60)).toBe("")
+    expect(deltaBarText(null, null, 60)).toBe("")
+  })
+})
+
+describe("higherTrend / trendWords — the higher timeframe's say on a divergence", () => {
+  // 1-minute closes rising for 2 hours, then falling for 2 hours.
+  const bars = Array.from({ length: 240 }, (_, i) => ({
+    t: new Date(Date.UTC(2026, 10, 24, 14, i)).toISOString().slice(0, 19), c: i < 120 ? 100 + i : 220 - (i - 120),
+  }))
+  it("picks the next timeframe up", () => {
+    expect(higherTimeframeMinutes(1)).toBe(5)
+    expect(higherTimeframeMinutes(5)).toBe(15)
+    expect(higherTimeframeMinutes(60)).toBe(240)
+    expect(higherTimeframeMinutes(7)).toBeNull()
+  })
+  it("reads up in the rise and down well into the fall, from completed 5m candles only", () => {
+    const [early, rise, fall] = higherTrend(bars, 5, [bars[30].t, bars[115].t, bars[235].t])
+    expect(early).toBeNull()                               // fewer than 20 completed 5m candles
+    expect(rise).toBe("up")
+    expect(fall).toBe("down")
+  })
+  it("says whether the trend agrees", () => {
+    expect(trendWords("Regular Bearish", "down", 5)).toBe("5m trend down, agrees")
+    expect(trendWords("Regular Bullish", "down", 1440)).toBe("Daily trend down, against it")
+    expect(trendWords("Hidden Bullish", null, 15)).toBe("")
+  })
+})

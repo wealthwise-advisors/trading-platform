@@ -33,8 +33,8 @@ BUYERS, SELLERS = "26A69A", "EF5350"
 EMA9, EMA20, EMA50 = "FFAB40", "A3E635", "C4B5FD"
 VWAP = "E879F9"                                                # vwapStyle.vwap
 CVD = "22D3EE"                                                 # CandlestickChart.tsx CVD_LINE
-#: Volume Delta bars (CandlestickChart.tsx): green / red, blue / orange past ±60 %.
-DELTA_UP, DELTA_DOWN, DELTA_BIG_UP, DELTA_BIG_DOWN = "00C853", "FF5252", "2979FF", "FF9100"
+#: Volume Delta bars (CandlestickChart.tsx): grey under ±60 % (not a signal, 2026-12-02), blue / orange past it.
+DELTA_UP, DELTA_DOWN, DELTA_BIG_UP, DELTA_BIG_DOWN = "64748B", "64748B", "2979FF", "FF9100"
 #: Market Grid (ReplayPage.tsx, index.css): VAHigh / VALow text, Price Zone words, and the
 #: POC Match level palette (pocColumns.ts POC_LEVEL_PALETTE), coloured lowest level first.
 GRID_VAH, GRID_VAL = "FF3B30", "2F80FF"

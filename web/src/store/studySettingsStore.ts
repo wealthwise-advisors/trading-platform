@@ -15,7 +15,10 @@ export interface StudySettings {
               overbought: number; oversold: number; kColor: string; dColor: string; width: number; dash: Dash }
   /** RSI drawn over its lines past overbought / oversold. */
   zones: { above: string; below: string }
-  delta: { filter: number; up: string; down: string; bigUp: string; bigDown: string }
+  /** weakUp / weakDown (2026-12-02) replace up / down: bars under the filter are grey, not a
+   *  signal colour (sir asked why small green bars showed under 60%). numbers: the value on
+   *  each bar past the filter. */
+  delta: { filter: number; weakUp: string; weakDown: string; bigUp: string; bigDown: string; numbers: boolean }
   cvd: { up: string; down: string; confluence: string; line: string }
   div: { minStrength: number; strongAbove: number; swings: "10" | "3"
          regular: boolean; hidden: boolean; bull: string; bear: string }
@@ -30,7 +33,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   stochrsi: { rsiLength: 14, kPeriod: 14, dPeriod: 3, slowing: 1, overbought: 80, oversold: 20,
               kColor: "#ff6b6b", dColor: "#e040fb", width: 1.5, dash: "solid" },
   zones: { above: "#ff5252", below: "#00c853" },
-  delta: { filter: 60, up: "#00c853", down: "#ff5252", bigUp: "#2979ff", bigDown: "#ff9100" },
+  delta: { filter: 60, weakUp: "#64748b", weakDown: "#64748b", bigUp: "#2979ff", bigDown: "#ff9100", numbers: true },
   cvd: { up: "#22d3ee", down: "#f472b6", confluence: "#ffd54f", line: "#22d3ee" },
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,
          bull: "#22c55e", bear: "#ef4444" },

@@ -116,3 +116,79 @@ export function orderFlowNow<P extends SwingPt>(
     : []
   return { delta: delta[n], pct: pct[n], cvd: cvd[n], divergence: divs.at(-1) ?? null }
 }
+
+/** Which Volume Delta bars get words (2026-12-02): signal bars (past the filter) inside
+ *  [start, end], biggest first, skipping any within `minGapMs` of one already taken on its side, at
+ *  most `max`. So the strongest bars are named on any timeframe and zoom, never piled up. */
+export function pickDeltaLabels(tMs: readonly number[], delta: ReadonlyArray<number | null>, pct: ReadonlyArray<number | null>,
+                                filter: number, start: number, end: number, minGapMs: number, max = 14): Set<number> {
+  const cand = tMs.flatMap((x, i) => (x >= start && x <= end && Math.abs(pct[i] ?? 0) > filter && delta[i] != null ? [i] : []))
+    .sort((a, b) => Math.abs(delta[b]!) - Math.abs(delta[a]!))
+  const taken: number[] = []
+  for (const i of cand) {
+    if (taken.length >= max) break
+    // Buying words sit over their bars and selling words under theirs, so only the same side can collide.
+    if (taken.every((j) => Math.sign(delta[j]!) !== Math.sign(delta[i]!) || Math.abs(tMs[j] - tMs[i]) >= minGapMs)) taken.push(i)
+  }
+  return new Set(taken)
+}
+
+/** The words on a Volume Delta bar (2026-12-02): only past the ±filter, where the bar is
+ *  a signal, as the share of the candle's contracts on the winning side -- "Buyers<br>86%"
+ *  (Delta % +72 means buyers 86%, sellers 14%: sir's Buy / Sell share). Plain words, not
+ *  "+1.2K / 72%", which the user could not read. Bars under the filter carry nothing. */
+export function deltaBarText(delta: number | null, pct: number | null, filter: number): string {
+  if (delta == null || pct == null || Math.abs(pct) <= filter) return ""
+  const share = Math.round((100 + Math.abs(pct)) / 2)
+  return `${pct > 0 ? "Buyers" : "Sellers"}<br>${share}%`
+}
+
+/** A divergence in plain words: what price did, what order flow did, what it may mean. */
+export function divergenceWords(kind: DivergenceKind): string {
+  switch (kind) {
+    case "Regular Bearish": return "Higher high on weaker buying: rise may end"
+    case "Hidden Bearish": return "Lower high though buying grew: fall may continue"
+    case "Regular Bullish": return "Lower low on weaker selling: fall may end"
+    case "Hidden Bullish": return "Higher low though selling grew: rise may continue"
+  }
+}
+
+/** The next timeframe up, in minutes, whose trend a divergence is read against (2026-12-02). */
+const NEXT_UP: Record<number, number> = { 1: 5, 2: 10, 3: 15, 5: 15, 10: 60, 15: 60, 20: 60, 30: 240, 60: 240, 120: 1440, 240: 1440, 1440: 10080 }
+
+export function higherTimeframeMinutes(stepMinutes: number): number | null {
+  return NEXT_UP[Math.round(stepMinutes)] ?? null
+}
+
+/** The higher timeframe's trend at each of `times` (2026-12-02, the brief's "higher-timeframe
+ *  context"): the chart's own candles grouped into `htfMinutes` candles, and the last
+ *  COMPLETED one's close against its 20-candle EMA -- above "up", below "down", null
+ *  while fewer than 20 exist. Never the candle still forming, so nothing looks ahead.
+ *  shortcut: groups by clock time, not the exchange session, so Daily groups start at
+ *  midnight; upgrade to src/data/resample.py's session anchor if Daily context matters. */
+export function higherTrend(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "c">>, htfMinutes: number, times: readonly string[]): ("up" | "down" | null)[] {
+  const size = htfMinutes * 60_000
+  const keys: number[] = [], closes: number[] = []
+  for (const b of bars) {
+    const k = Math.floor(new Date(b.t).getTime() / size)
+    if (keys.at(-1) === k) closes[closes.length - 1] = b.c
+    else { keys.push(k); closes.push(b.c) }
+  }
+  const ema: number[] = []
+  closes.forEach((c, i) => ema.push(i === 0 ? c : ema[i - 1] + (2 / 21) * (c - ema[i - 1])))
+  return times.map((x) => {
+    const k = Math.floor(new Date(x).getTime() / size)
+    let j = keys.length - 1
+    while (j >= 0 && keys[j] >= k) j--                       // last completed group before x's own
+    if (j < 19) return null
+    return closes[j] > ema[j] ? "up" : closes[j] < ema[j] ? "down" : null
+  })
+}
+
+/** "5m trend down, agrees" -- a bearish divergence agrees with a falling higher timeframe. */
+export function trendWords(kind: DivergenceKind, trend: "up" | "down" | null, htfMinutes: number): string {
+  if (!trend) return ""
+  const name = htfMinutes >= 10080 ? "Weekly" : htfMinutes >= 1440 ? "Daily" : htfMinutes >= 60 ? `${htfMinutes / 60}h` : `${htfMinutes}m`
+  const agrees = (kind.endsWith("Bearish") && trend === "down") || (kind.endsWith("Bullish") && trend === "up")
+  return `${name} trend ${trend}, ${agrees ? "agrees" : "against it"}`
+}

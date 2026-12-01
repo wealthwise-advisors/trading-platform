@@ -16,13 +16,17 @@ export function DeltaSettings() {
                      onChange={(n) => set({ filter: n })}
                      help="Delta % is Delta / Volume x 100. A bar beyond this either way is one-sided, and is drawn in the strong colour. Default: 60." />
       </FieldGroup>
+      <FieldGroup title="Display">
+        <ToggleField label="numbers on strong bars" checked={v.numbers} onChange={(on) => set({ numbers: on })}
+                     help={`The strongest blue / orange bars on screen say who took over the candle and their share of its contracts, e.g. Buyers 86%. Spaced apart so they never overlap; every bar's figures are in the Data panel.`} />
+      </FieldGroup>
       <FieldGroup title="Colours">
-        <ColorField label="buyers ahead" value={v.up} onChange={(c) => set({ up: c })} />
-        <ColorField label="sellers ahead" value={v.down} onChange={(c) => set({ down: c })} />
+        <ColorField label={`buyers under +${v.filter}%`} value={v.weakUp} onChange={(c) => set({ weakUp: c })} aria="buyers under filter colour" />
+        <ColorField label={`sellers under -${v.filter}%`} value={v.weakDown} onChange={(c) => set({ weakDown: c })} aria="sellers under filter colour" />
         <ColorField label={`buyers past +${v.filter}%`} value={v.bigUp} onChange={(c) => set({ bigUp: c })} aria="strong buyers colour" />
         <ColorField label={`sellers past -${v.filter}%`} value={v.bigDown} onChange={(c) => set({ bigDown: c })} aria="strong sellers colour" />
       </FieldGroup>
-      <ResetRow onReset={() => reset("delta")} note="Buyers − sellers, estimated per candle" />
+      <ResetRow onReset={() => reset("delta")} />
     </div>
   )
 }

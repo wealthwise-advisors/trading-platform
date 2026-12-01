@@ -3026,9 +3026,9 @@ export function ReplayPage() {
                           {(() => {
                             const of = orderFlow.get(tf) ?? null
                             const p = of?.pct ?? 0
-                            // The chart's Delta bar colours: green / red, blue / orange past ±60 %.
+                            // The chart's Delta bar colours: grey under ±60 %, blue / orange past it.
                             const dc = of?.delta == null ? undefined
-                              : of.delta >= 0 ? (p > deltaSet.filter ? deltaSet.bigUp : deltaSet.up) : (p < -deltaSet.filter ? deltaSet.bigDown : deltaSet.down)
+                              : of.delta >= 0 ? (p > deltaSet.filter ? deltaSet.bigUp : deltaSet.weakUp) : (p < -deltaSet.filter ? deltaSet.bigDown : deltaSet.weakDown)
                             const dv = of?.divergence ?? null
                             const sign = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n).toLocaleString()}`
                             return (
