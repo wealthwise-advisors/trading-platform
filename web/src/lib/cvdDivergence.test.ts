@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cvdDivergences, cvdSession, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { compactSigned, cvdDivergences, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -161,5 +161,43 @@ describe("higherTrend / trendWords — the higher timeframe's say on a divergenc
     expect(trendWords("Regular Bearish", "down", 5)).toBe("5m trend down, agrees")
     expect(trendWords("Regular Bullish", "down", 1440)).toBe("Daily trend down, against it")
     expect(trendWords("Hidden Bullish", null, 15)).toBe("")
+  })
+})
+
+describe("cvdMarks — the CVD row in words", () => {
+  const tMs = Array.from({ length: 14 }, (_, i) => i * 60_000)
+  //            0    1     2     3     4    5   6    7    8    9   10   11   12  13
+  const cvd = [-50, -900, -1800, -700, -100, 5, -20, 300, 900, 2000, 45100, 3000, 800, 600]
+  it("names the peak and the low, and where buyers took over for good", () => {
+    expect(cvdMarks(tMs, cvd, 0, 13 * 60_000, 60_000).map((m) => [m.i, m.text])).toEqual([
+      [10, "Peak +45.1K"], [2, "Low −1.8K"], [7, "Buyers took over"],
+    ])
+  })
+  it("ignores a cross that does not hold (5 then -20)", () => {
+    expect(cvdMarks(tMs, cvd, 0, 13 * 60_000, 60_000).some((m) => m.i === 5)).toBe(false)
+  })
+  it("no peak while CVD stays below zero, no low while above", () => {
+    expect(cvdMarks(tMs, [-5, -10, -3], 0, 2 * 60_000, 1).map((m) => m.kind)).toEqual(["low"])
+    expect(cvdMarks(tMs, [5, 10, 3], 0, 2 * 60_000, 1).map((m) => m.kind)).toEqual(["peak"])
+  })
+  it("short figures", () => {
+    expect([compactSigned(45120), compactSigned(-18430), compactSigned(640), compactSigned(2000)]).toEqual(["+45.1K", "−18.4K", "+640", "+2K"])
+  })
+})
+
+describe("the row summaries and session starts", () => {
+  it("Delta: buyers' and sellers' share and the net", () => {
+    // 1,000 contracts at +600 (800 buyers), 1,000 at -200 (400 buyers): 1,200 / 2,000 = 60 %.
+    expect(deltaSummary([0, 1], [600, -200], [1000, 1000])).toBe("On screen: Buyers 60% · Sellers 40% · Net +400")
+    expect(deltaSummary([], [], [])).toBe("")
+  })
+  it("CVD: where it stands since its session began", () => {
+    expect(cvdSummary(["2026-11-24T10:00:00", "2026-11-24T10:01:00"], [100, 27_300])).toBe("Since 8 AM: +27.3K · buyers in control")
+    expect(cvdSummary(["2026-11-24T19:00:00"], [-640])).toBe("Since 6 PM: −640 · sellers in control")
+  })
+  it("finds where CVD starts again", () => {
+    const t = ["2026-11-24T07:58:00", "2026-11-24T07:59:00", "2026-11-24T08:00:00", "2026-11-24T08:01:00"]
+    const ms = t.map((x) => Date.parse(`${x}Z`))
+    expect(cvdSessionStarts(t, ms, ms[0], ms[3])).toEqual([{ i: 2, name: "8 AM" }])
   })
 })

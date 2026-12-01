@@ -34,7 +34,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, deltaBarText, divergenceWords, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, divergenceWords, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -223,6 +223,12 @@ function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) 
  * offset (2026-11-20: sir's thinkorswim reads Central, the chart read Eastern).
  * Daily and longer candles are stamped at midnight and keep their date.
  */
+/** CVD word labels: each its own hue, apart from the cyan / pink bars and from each other. */
+const MARK_COLORS = { peak: "#f59e0b", low: "#a78bfa", buyers: "#22c55e", sellers: "#ef4444" } as const
+/** The one-line summary box in a row's top-right corner. */
+const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yanchor: "top", showarrow: false,
+                      font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
+                      borderwidth: 1, borderpad: 4 }
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -1961,6 +1967,22 @@ export function CandlestickChart({
       { type: "scatter", mode: "none", x: t, y: deltaPct, name: "Delta %", showlegend: false,
         hoverinfo: "skip", xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data,
     )
+    // Extras (2026-12-02: "something extra, but no fuzz"): the 20-candle average of Delta
+    // -- is pressure building on the buying or selling side -- and the bars on screen in one line.
+    if (ss.delta.extras) {
+      const dv = indicators.delta ?? []
+      const avg = dv.map((_, i) => {
+        if (i < 19) return null
+        let sum = 0
+        for (let k = i - 19; k <= i; k++) sum += dv[k] ?? 0
+        return sum / 20
+      })
+      data.push({ type: "scatter", mode: "lines", x: t, y: avg, name: "Delta Avg (20)", showlegend: false,
+                  line: { color: "#e5e7eb", width: 1.2, dash: "dot" }, xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
+      const onScreen = t.flatMap((x, i) => { const ms = new Date(x).getTime(); return ms >= vStartMs && ms <= vEndMs ? [i] : [] })
+      const line = deltaSummary(onScreen, dv, bars.map((b) => b.v))
+      if (line) annotations.push({ ...ROW_SUMMARY, text: line, yref: `y${s} domain` } as Partial<Annotations>)
+    }
     shapes.push({ type: "line", xref: "paper", yref: `y${s}` as Shape["yref"], x0: 0, x1: 1, y0: 0, y1: 0,
                   line: { color: LEVEL_LINE, width: 1 } })
   }
@@ -1969,6 +1991,7 @@ export function CandlestickChart({
   // highs / lows (lib/cvdDivergence.ts). Drawn on the CVD row when that row is on, and
   // only then on price -- one place, not two (user, 2026-11-27: "keep it clean").
   // From the swing points themselves, so hiding the swing count does not hide them.
+  const cvdMarksOn = cvdRow && ss.cvd.marks
   const divergences = divOn && (indicators.cvd ?? []).some((v) => v != null)
     ? cvdDivergences(showZigzagProp ? (ss.div.swings === "3" ? zigzag.zigzag_3 : zigzag.zigzag_10) : [], t,
                      indicators.cvd ?? [], volAvg, zoneOffset, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove })
@@ -1990,6 +2013,37 @@ export function CandlestickChart({
     }
     shapes.push({ type: "line", xref: "paper", yref: `y${s}` as Shape["yref"], x0: 0, x1: 1, y0: 0, y1: 0,
                   line: { color: LEVEL_LINE, width: 1, dash: "dot" } })
+    // The CVD row in words (2026-12-02: "nothing is there, blank"): the peak and the low on
+    // screen, and where buyers or sellers took over (CVD crossed zero and stayed). A few
+    // labels, never one per bar.
+    if (cvdRow && ss.cvd.extras) {
+      // Where CVD starts again (6 PM / 12 AM / 8 AM): a faint line, so a drop to zero reads as
+      // a new session, not a sell-off. Intraday only -- a daily bar is a session of its own.
+      if ((barStepMs(t) || 60_000) < 60 * 60_000) {
+        for (const g of cvdSessionStarts(t, t.map((x) => new Date(x).getTime()), vStartMs, vEndMs, zoneOffset)) {
+          shapes.push({ type: "line", xref: `x${s}` as Shape["xref"], yref: `y${s} domain` as Shape["yref"], x0: t[g.i], x1: t[g.i],
+                        y0: 0, y1: 1, line: { color: "#64748b", width: 1, dash: "dot" } })
+          annotations.push({ x: t[g.i], xref: `x${s}`, y: 0, yref: `y${s} domain`, yanchor: "bottom", xanchor: "left",
+                             text: `${g.name} start`, showarrow: false, font: { size: 9, color: "#94a3b8" } } as Partial<Annotations>)
+        }
+      }
+      const line = cvdSummary(t, indicators.cvd ?? [], zoneOffset)
+      if (line) annotations.push({ ...ROW_SUMMARY, text: line, yref: `y${s} domain` } as Partial<Annotations>)
+    }
+    if (cvdMarksOn) {
+      const pxMs = (vEndMs - vStartMs) / Math.max(200, plotWidthPx - 90)
+      for (const m of cvdMarks(t.map((x) => new Date(x).getTime()), indicators.cvd ?? [], vStartMs + 40 * pxMs, vEndMs - 40 * pxMs, 160 * pxMs)) {
+        const above = m.kind === "peak" || m.kind === "buyers"
+        // Each its own hue, apart from the cyan / pink bars (2026-12-02: "same colour").
+        const color = MARK_COLORS[m.kind]
+        const turn = m.kind === "buyers" || m.kind === "sellers"
+        annotations.push({
+          x: t[m.i], y: turn ? 0 : indicators.cvd![m.i], xref: `x${s}`, yref: `y${s}`,
+          text: m.text, showarrow: true, arrowhead: 0, arrowwidth: 1, arrowcolor: color, ax: 0, ay: above ? -22 : 22,
+          font: { size: 10, color }, bgcolor: "rgba(11,12,16,0.9)", bordercolor: color, borderwidth: 1, borderpad: 3,
+        } as Partial<Annotations>)
+      }
+    }
   }
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
@@ -2069,7 +2123,9 @@ export function CandlestickChart({
   // Room above and below for the numbers on the strong bars, so they stay inside the row.
   const deltaP98 = Math.max(visibleAbs[Math.floor((visibleAbs.length - 1) * 0.98)] ?? 0, 1)
   // With numbers on, the tallest bar's number must fit too (it was cut at the row's edge).
-  const deltaTop = labelledDelta.size ? Math.max(deltaP98 * 1.45, (visibleAbs.at(-1) ?? 0) * 1.5) : deltaP98 * 1.15
+  // The summary box takes the row's top corner too.
+  const deltaTop = (labelledDelta.size ? Math.max(deltaP98 * 1.45, (visibleAbs.at(-1) ?? 0) * 1.5) : deltaP98 * 1.15)
+    * (deltaRow && ss.delta.extras ? 1.3 : 1)
   const cvdFit = visibleExtent(indicators.cvd)
   // Bars rise from 0, so their scale has to show 0; the line is fitted to itself.
   const cvdExt: [number, number] = cvdStyle === "bars" ? [Math.min(0, cvdFit[0]), Math.max(0, cvdFit[1])] : cvdFit
@@ -2077,7 +2133,10 @@ export function CandlestickChart({
   /** Each indicator row's y range. */
   const rowRange = (name: string): [number, number] =>
     name === "vol" ? [0, volAxisTop] : name === "delta" ? [-deltaTop, deltaTop]
-      : name === "cvd" ? [cvdExt[0] - cvdPad, cvdExt[1] + cvdPad] : name === "rsi13" ? rsi13Range : [0, 100]
+      // Room above and below the bars for the Peak / Low words.
+      // (and the summary box in the top-right corner, clear of the bars and the Peak word).
+      : name === "cvd" ? [cvdExt[0] - cvdPad * (cvdMarksOn ? 2.5 : 1),
+                          cvdExt[1] + cvdPad * (cvdRow && ss.cvd.extras ? 4.5 : cvdMarksOn ? 2.5 : 1)] : name === "rsi13" ? rsi13Range : [0, 100]
   const freeScale = (name: string) => name === "vol" || name === "delta" || name === "cvd"
   // How many divergences, and where the newest is -- in the Order Flow panel, not on the
   // chart: a note over the candles was clutter (user, 2026-11-27: "keep it clean").
@@ -2686,7 +2745,7 @@ export function CandlestickChart({
     const axis = `y${suffixOf(name)}`
     const range = rowRange(name)
     for (const s of drawnSeries.get(axis) ?? []) {
-      if (s.label === "Delta %") continue                 // a percentage, not on this row's scale
+      if (s.label === "Delta %" || s.label === "Delta Avg (20)") continue  // not this row's latest Delta
       const lastDelta = (indicators.delta ?? []).at(-1) ?? 0
       const color = s.color ?? (name === "vol" ? volumeBarColors(bars.map((b) => b.c)).at(-1)!
         : name === "delta" ? (lastDelta >= 0 ? ss.delta.bigUp : ss.delta.bigDown) : "#e5e7eb")

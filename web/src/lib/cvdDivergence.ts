@@ -192,3 +192,76 @@ export function trendWords(kind: DivergenceKind, trend: "up" | "down" | null, ht
   const agrees = (kind.endsWith("Bearish") && trend === "down") || (kind.endsWith("Bullish") && trend === "up")
   return `${name} trend ${trend}, ${agrees ? "agrees" : "against it"}`
 }
+
+/** "+45.1K", "−18.4K", "+640": a CVD figure short enough for a label. */
+export function compactSigned(v: number): string {
+  const a = Math.abs(Math.round(v))
+  const n = a >= 1_000_000 ? `${(a / 1_000_000).toFixed(1)}M` : a >= 1000 ? `${(a / 1000).toFixed(1)}K` : `${a}`
+  return `${v > 0 ? "+" : v < 0 ? "−" : ""}${n.replace(".0", "")}`
+}
+
+export interface CvdMark { i: number; kind: "peak" | "low" | "buyers" | "sellers"; text: string }
+
+/** What the CVD row says in words (2026-12-02: "nothing is there, blank"): within
+ *  [start, end], the highest and lowest CVD ("Peak +45.1K" / "Low −18.4K", only when
+ *  above / below zero), and each place CVD crosses zero and stays across for `hold` bars
+ *  -- "Buyers took over" / "Sellers took over" -- none within `minGapMs` of another. */
+export function cvdMarks(tMs: readonly number[], cvd: ReadonlyArray<number | null>, start: number, end: number,
+                         minGapMs: number, hold = 5): CvdMark[] {
+  const idx = tMs.flatMap((x, i) => (x >= start && x <= end && cvd[i] != null ? [i] : []))
+  if (!idx.length) return []
+  const out: CvdMark[] = []
+  const hi = idx.reduce((a, b) => (cvd[b]! > cvd[a]! ? b : a))
+  const lo = idx.reduce((a, b) => (cvd[b]! < cvd[a]! ? b : a))
+  if (cvd[hi]! > 0) out.push({ i: hi, kind: "peak", text: `Peak ${compactSigned(cvd[hi]!)}` })
+  if (cvd[lo]! < 0) out.push({ i: lo, kind: "low", text: `Low ${compactSigned(cvd[lo]!)}` })
+  const taken: number[] = []
+  for (let k = 1; k < idx.length; k++) {
+    const a = cvd[idx[k - 1]]!, b = cvd[idx[k]]!
+    if (Math.sign(a) === Math.sign(b) || b === 0) continue
+    const stays = idx.slice(k, k + hold)
+    if (stays.length < hold || stays.some((j) => Math.sign(cvd[j]!) !== Math.sign(b))) continue
+    if (taken.some((j) => Math.abs(tMs[j] - tMs[idx[k]]) < minGapMs)) continue
+    taken.push(idx[k])
+    out.push({ i: idx[k], kind: b > 0 ? "buyers" : "sellers", text: b > 0 ? "Buyers took over" : "Sellers took over" })
+  }
+  return out
+}
+
+/** The bars on screen in one line (2026-12-02, the Delta row's summary): buyers' and
+ *  sellers' share of all their contracts and the net Delta -- buyers = (volume + delta) / 2. */
+export function deltaSummary(idx: readonly number[], delta: ReadonlyArray<number | null>, volume: ReadonlyArray<number | null>): string {
+  let buy = 0, vol = 0, net = 0
+  for (const i of idx) {
+    const d = delta[i], v = volume[i]
+    if (d == null || v == null || !(v > 0)) continue
+    buy += (v + d) / 2; vol += v; net += d
+  }
+  if (!(vol > 0)) return ""
+  const b = Math.round((buy / vol) * 100)
+  return `On screen: Buyers ${b}% · Sellers ${100 - b}% · Net ${compactSigned(net)}`
+}
+
+/** Where CVD starts again inside [start, end] (2026-12-02): the first bar of each session,
+ *  named by its Eastern start -- "6 PM", "12 AM", "8 AM". */
+export function cvdSessionStarts(t: readonly string[], tMs: readonly number[], start: number, end: number, zoneOffset = 0): { i: number; name: string }[] {
+  const out: { i: number; name: string }[] = []
+  for (let i = 1; i < t.length; i++) {
+    if (tMs[i] < start || tMs[i] > end) continue
+    const k = cvdSession(t[i], zoneOffset)
+    if (k === cvdSession(t[i - 1], zoneOffset)) continue
+    const h = Number(k.slice(11))
+    out.push({ i, name: h === 18 ? "6 PM" : h === 0 ? "12 AM" : "8 AM" })
+  }
+  return out
+}
+
+/** The CVD row's summary: where CVD stands now, since its session began. */
+export function cvdSummary(t: readonly string[], cvd: ReadonlyArray<number | null>, zoneOffset = 0): string {
+  const n = cvd.length - 1
+  const v = cvd[n]
+  if (n < 0 || v == null) return ""
+  const h = Number(cvdSession(t[n], zoneOffset).slice(11))
+  const since = h === 18 ? "6 PM" : h === 0 ? "12 AM" : "8 AM"
+  return `Since ${since}: ${compactSigned(v)} · ${v > 0 ? "buyers in control" : v < 0 ? "sellers in control" : "even"}`
+}

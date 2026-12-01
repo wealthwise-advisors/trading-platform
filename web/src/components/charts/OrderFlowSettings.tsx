@@ -19,6 +19,8 @@ export function DeltaSettings() {
       <FieldGroup title="Display">
         <ToggleField label="numbers on strong bars" checked={v.numbers} onChange={(on) => set({ numbers: on })}
                      help={`The strongest blue / orange bars on screen say who took over the candle and their share of its contracts, e.g. Buyers 86%. Spaced apart so they never overlap; every bar's figures are in the Data panel.`} />
+        <ToggleField label="average line and summary" checked={v.extras} onChange={(on) => set({ extras: on })}
+                     help="A dotted line: the average Delta of the last 20 candles, above zero while buying pressure leads, below while selling does. Top right: buyers' and sellers' share of all contracts on screen, and their net." />
       </FieldGroup>
       <FieldGroup title="Colours">
         <ColorField label={`buyers under +${v.filter}%`} value={v.weakUp} onChange={(c) => set({ weakUp: c })} aria="buyers under filter colour" />
@@ -42,6 +44,10 @@ export function CvdSettings({ style, onStyle }: { style: CvdStyle; onStyle: (s: 
         <ChoiceField label="CVD shown as" value={style} options={[["bars", "Bars"], ["line", "Line"]]} onChange={onStyle} />
         <div className="sf-row"><span className="sf-label">restarts</span>
           <span className="text-[12px]">6 PM · 12 AM · 8 AM ET</span></div>
+        <ToggleField label="peak, low and take-overs" checked={v.marks} onChange={(on) => set({ marks: on })}
+                     help="Peak: the highest CVD on screen, buying at its strongest. Low: the lowest, selling at its strongest. Buyers took over / Sellers took over: where CVD crossed zero and stayed there for 5 candles, so control changed hands." />
+        <ToggleField label="session lines and summary" checked={v.extras} onChange={(on) => set({ extras: on })}
+                     help="A faint dotted line where CVD starts again (6 PM, 12 AM, 8 AM), so a drop to zero reads as a new session. Top right: CVD since the session began, and who is in control." />
       </FieldGroup>
       <FieldGroup title="Colours">
         {style === "bars" ? (
