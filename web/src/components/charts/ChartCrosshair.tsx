@@ -382,7 +382,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
           </div>
           {box.lines.map((l, n) =>
             l.kind === "divider" ? (
-              <div key={n} style={{ borderTop: "1px dotted rgba(163,163,194,0.6)", margin: "5px 0" }} />
+              <div key={n} className="cdp-rule" style={{ borderTop: "1px dotted rgba(163,163,194,0.6)", margin: "5px 0" }} />
             ) : l.cells ? (
               <div key={n} className="grid whitespace-nowrap" data-testid={l.header ? "readout-table-head" : "readout-table-row"}
                    style={{ gridTemplateColumns: `1.3fr repeat(${l.cells.length - 1}, 1fr)`,
@@ -393,10 +393,10 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
                 ))}
               </div>
             ) : l.kind === "heading" ? (
-              <div key={n} className="font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE }}>{l.label}</div>
+              <div key={n} className="cdp-head font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE }}>{l.label}</div>
             ) : (
               // A line with no value (a sentence) wraps instead of being cut off.
-              <div key={n} className={`flex justify-between gap-2 ${l.value ? "whitespace-nowrap" : "whitespace-normal"}`} style={{ color: l.color }}>
+              <div key={n} className={`cdp-row flex justify-between gap-2 ${l.value ? "whitespace-nowrap" : "whitespace-normal"}`} data-tinted={l.color ? "" : undefined} style={{ color: l.color }}>
                 <span className="overflow-hidden">{l.bullet ? <span style={{ color: "#9ca3af" }}>• </span> : null}{l.label}</span>
                 <span style={l.valueColor ? { color: l.valueColor, fontWeight: 600 } : undefined}>{l.value}</span>
               </div>
@@ -420,7 +420,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
         )}
         {createPortal(
           <div data-testid="chart-data-window" className="cdp-list" data-live={live}>
-            <div className="cdp-status">
+            <div className="cdp-status"><i aria-hidden />
               {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor"
                 : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)} · Esc to clear` : "Latest bar"}
             </div>

@@ -1401,8 +1401,8 @@ test("the CVD Divergences tab lists every timeframe's divergences in a table", a
   const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
   await openApp(own)
   await runBacktest(own)
-  await own.getByRole("button", { name: "More analyses" }).click()
-  await own.getByRole("menuitem", { name: /CVD Divergences/ }).click()
+  // Second on the strip, so always visible -- never behind "More analyses".
+  await own.getByRole("tab", { name: /CVD Divergences/ }).click()
   // The summary tiles, the filters and either the table or its empty line.
   await expect(own.getByText("Bullish", { exact: true }).first()).toBeVisible({ timeout: 120_000 })
   await expect(own.getByRole("group", { name: "Timeframe" })).toBeVisible()

@@ -606,6 +606,8 @@ export function ResultsPage() {
                 the fixed ten-plus-four split it replaced got wrong. */}
             <ResultsTabStrip value={resultsTab} onSelect={setResultsTab} tabs={[
               { value: "price", label: "Chart", icon: <CandlestickIcon className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
+              // Second, so it is always on the strip, never behind "..." (user, 2026-12-03).
+              { value: "divergences", label: "CVD Divergences", icon: <GitCompareArrows className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "equity", label: "Equity Curve", icon: <LineChart className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "positions", label: `Positions${openCount > 0 ? ` (${openCount})` : ""}`, icon: <Wallet className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "orders", label: "Orders", icon: <Inbox className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
@@ -616,7 +618,6 @@ export function ResultsPage() {
               { value: "balance", label: "Balance History", icon: <Landmark className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "journal", label: "Trading Journal", icon: <NotebookPen className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "candles", label: "Candlestick Patterns", icon: <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
-              { value: "divergences", label: "CVD Divergences", icon: <GitCompareArrows className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "chartpatterns", label: "Chart Patterns", icon: <Shapes className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "optimizer", label: "Strategy Optimizer", icon: <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "elliottwave", label: "Elliott Wave", icon: <Waves className="h-3.5 w-3.5 shrink-0" aria-hidden /> },

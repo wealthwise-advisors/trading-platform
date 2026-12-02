@@ -44,6 +44,24 @@ export interface StripTab {
 /** The "..." button's width plus the gap before it, reserved when it shows. */
 const MORE_RESERVE = 44
 
+/**
+ * Which tabs go on the strip: all of them if they fit; otherwise in order while they fit, and then
+ * (2026-12-03, user: "there is space after the dots -- take one out and put it there") any later
+ * tab narrow enough for the space still left, so the strip is never left with a gap a tab fits.
+ * The first tab (Chart) is always on.
+ */
+export function stripFit(widths: readonly number[], gap: number, pad: number, avail: number, reserve: number): boolean[] {
+  const total = widths.reduce((a, w, i) => a + w + (i ? gap : 0), pad)
+  if (total <= avail) return widths.map(() => true)
+  const budget = avail - reserve
+  let used = pad
+  return widths.map((w, i) => {
+    const need = w + (used > pad ? gap : 0)
+    if (i === 0 || used + need <= budget) { used += need; return true }
+    return false
+  })
+}
+
 export function ResultsTabStrip({
   tabs, value, onSelect,
 }: {
@@ -56,7 +74,8 @@ export function ResultsTabStrip({
   // Natural width of each trigger, by value. Measured while it is visible and
   // kept while it is folded, because a hidden element measures as zero.
   const widths = useRef(new Map<string, number>())
-  const [fit, setFit] = useState(tabs.length)
+  // The tabs on the strip, by value; the rest are behind "...".
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set(tabs.map((t) => t.value)))
 
   const measure = useCallback(() => {
     const row = rowRef.current
@@ -76,16 +95,8 @@ export function ResultsTabStrip({
     const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
     const avail = row.clientWidth
 
-    const span = (k: number) => {
-      let w = pad
-      for (let i = 0; i < k; i++) w += widths.current.get(tabs[i].value)! + (i ? gap : 0)
-      return w
-    }
-
-    if (span(tabs.length) <= avail) { setFit(tabs.length); return }
-    let k = tabs.length - 1
-    while (k > 1 && span(k) + MORE_RESERVE > avail) k--
-    setFit(Math.max(1, k))
+    setShown(stripFit(tabs.map((t) => widths.current.get(t.value)!), gap, pad, avail, MORE_RESERVE)
+      .reduce((set, on, i) => (on ? set.add(tabs[i].value) : set), new Set<string>()))
   }, [tabs])
 
   // Measure before paint so the first frame is already split correctly, then
@@ -99,14 +110,14 @@ export function ResultsTabStrip({
     return () => ro.disconnect()
   }, [measure])
 
-  const folded = tabs.slice(fit)
+  const folded = tabs.filter((t) => !shown.has(t.value))
 
   return (
     <div ref={rowRef} className="flex flex-1 min-w-0 items-center gap-2">
       <TabsList ref={listRef} className="tabs-scroll">
-        {tabs.map((t, i) => (
+        {tabs.map((t) => (
           <TabsTrigger key={t.value} value={t.value} data-strip-value={t.value}
-                       hidden={i >= fit}>
+                       hidden={!shown.has(t.value)}>
             {t.content}
           </TabsTrigger>
         ))}
