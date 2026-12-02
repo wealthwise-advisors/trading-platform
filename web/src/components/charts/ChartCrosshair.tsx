@@ -52,7 +52,7 @@ function layoutKey(axis: string) {
   return axis === "y" ? "yaxis" : `yaxis${axis.slice(1)}`
 }
 
-export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox }: {
+export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras }: {
   hostRef: RefObject<HTMLDivElement | null>
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
    *  show the latest bar when the mouse is off the chart; absent, they float over the chart. */
@@ -71,6 +71,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   zone?: string
   /** CVD Divergence on: its box for the bar at time t. */
   divergenceBox?: (t: string) => { title: string; color?: string; lines: ReadoutLine[] }
+  /** Lines in words added under a row's own numbers (Volume Delta, CVD). */
+  boxExtras?: (axis: string, i: number) => ReadoutLine[]
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
   // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
@@ -83,11 +85,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // Shift + drag measures; gone on release, so nothing is left on the chart.
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
-  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox })
+  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras })
   // Set during render, not after it: the Data panel builds its sections in this render, and a
   // timeframe switch keeps this component mounted -- an index from the new bars into the old
   // ones crashed the page (2026-11-30).
-  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox }
+  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras }
   // A swing's box lines, worked out once per swing per dataset, not per pixel.
   const swingCache = useRef<{ bars: OHLCVRecord[] | null; byKey: Map<string, ReadoutLine[]> }>({ bars: null, byKey: new Map() })
   // Bar times in the axis's own units, worked out once per dataset.
@@ -102,6 +104,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       const date = lines.find((l) => l.label === "Date")
       if (date && latest.current.zone) date.value = `${date.value} ${latest.current.zone}`
       if (r === 0 && y !== undefined) lines.splice(1, 0, { label: "Y", value: y })
+      lines.push(...(latest.current.boxExtras?.(row.axis, i) ?? []))
       return { axis: row.axis, title: row.title, top: 0, lines, onRight: false }
     })
     const div = latest.current.divergenceBox?.(bar.t)
@@ -380,6 +383,15 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
           {box.lines.map((l, n) =>
             l.kind === "divider" ? (
               <div key={n} style={{ borderTop: "1px dotted rgba(163,163,194,0.6)", margin: "5px 0" }} />
+            ) : l.cells ? (
+              <div key={n} className="grid whitespace-nowrap" data-testid={l.header ? "readout-table-head" : "readout-table-row"}
+                   style={{ gridTemplateColumns: `1.3fr repeat(${l.cells.length - 1}, 1fr)`,
+                            ...(l.header ? { color: "#9ca3af", borderBottom: "1px solid rgba(148,163,184,0.28)", paddingBottom: 2, marginBottom: 2 } : {}) }}>
+                {l.cells.map((c, k) => (
+                  <span key={k} style={{ textAlign: k ? "right" : "left",
+                                         ...(!l.header && k ? (c === "0" ? { color: "#64748b" } : { color: "#22c55e", fontWeight: 600 }) : {}) }}>{c}</span>
+                ))}
+              </div>
             ) : l.kind === "heading" ? (
               <div key={n} className="font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE }}>{l.label}</div>
             ) : (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { alsoOnTimeframes, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceDetailLines, pointPlace, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -262,7 +262,7 @@ describe("divergences on every timeframe, for 10, 3 and 1 Leg (2026-12-02)", () 
     expect(out["10"].count).toBe(1)
     expect(out["10"].newest?.kind).toBe("Regular Bearish")
     expect(out["3"].count).toBe(0)
-    expect(out["1"].count).toBe(1)
+    expect(out["1"].count).toBe(0)   // the same one as 10 Leg: listed once, under 10 Leg
     const noRegular = divergencesByLevel(bars, cvd, { zigzag_10: highs, zigzag_3: [], zigzag_1: [] },
                                          { weakBelow: 0, strongAbove: 3, regular: false, hidden: true }, 2)
     expect(noRegular["10"].count).toBe(0)
@@ -284,5 +284,59 @@ describe("the same divergence on other timeframes (2026-12-03)", () => {
     ]
     expect(alsoOnTimeframes(span, rows, "1m")).toEqual(["5m"])
     expect(alsoOnTimeframes({ ...span, bullish: true }, rows, "1m")).toEqual(["15m"])
+  })
+})
+
+describe("every divergence in words: which count, which points, inside what, when (2026-12-03)", () => {
+  const P = (t: string, price: number, type: "H" | "L", label: string, swing = 2): ZigZagPoint => ({ t, price, type, swing, sub: 0, label })
+  const zz = {
+    zigzag_10: [P("2026-12-01T10:00:00", 100, "L", "4"), P("2026-12-01T12:00:00", 120, "H", "5")],
+    zigzag_3: [P("2026-12-01T10:30:00", 110, "H", "ii"), P("2026-12-01T11:00:00", 104, "L", "iii")],
+    zigzag_1: [P("2026-12-01T10:40:00", 108, "L", "c")],
+  }
+  it("names a point by its count and the bigger points it sits between", () => {
+    expect(pointPlace(zz.zigzag_10[1], "10 Leg", zz)).toBe("Swing B · 10 Leg 5 (high) 120.00")
+    expect(pointPlace(zz.zigzag_3[0], "3 Leg", zz)).toBe("Swing B · 3 Leg ii (high) 110.00, inside 10 Leg 4 – 5")
+    expect(pointPlace(zz.zigzag_1[0], "1 Leg", zz)).toBe("Swing B · 1 Leg c (low) 108.00, inside 3 Leg ii – iii")
+  })
+  it("lists each divergence with count, kind, both points, times and what price and CVD did", () => {
+    const d = { kind: "Regular Bearish" as const, from: zz.zigzag_3[0], to: { ...zz.zigzag_3[0], t: "2026-12-01T11:40:00", price: 115, label: "iv" },
+                cvdFrom: 900, cvdTo: 400, dPrice: 5, dCvd: -500, strength: 2.4, strong: false }
+    const lines = divergenceDetailLines("5m", { "10": [], "3": [d], "1": [] }, zz, (t) => t.slice(11, 16), { bull: "#0f0", bear: "#f00" })
+    const text = lines.map((l) => `${l.label}|${l.value}`)
+    expect(text[0]).toBe("5m · 1 divergence|")
+    expect(text).toContain("3 Leg · Bearish (Regular)|Strength 2.4")
+    expect(text).toContain("From: Swing B · 3 Leg ii (high) 110.00, inside 10 Leg 4 – 5|")
+    expect(text).toContain("To: Swing B · 3 Leg iv (high) 115.00, inside 10 Leg 4 – 5|")
+    expect(text).toContain("Time: 10:30 → 11:40|")
+    expect(text).toContain("Price higher high, CVD lower high|")
+    expect(lines.find((l) => l.label.startsWith("3 Leg"))!.color).toBe("#f00")
+  })
+  it("a timeframe with none says so in one line", () => {
+    expect(divergenceDetailLines("15m", { "10": [], "3": [], "1": [] }, zz, (t) => t, { bull: "", bear: "" })
+      .map((l) => `${l.label}|${l.value}`)).toEqual(["15m|no divergence"])
+  })
+})
+
+describe("Volume Delta and CVD boxes in words (2026-12-03)", () => {
+  it("Volume Delta: each side's share and contracts, and whether the candle is a signal", () => {
+    const text = deltaBoxLines(400, 40, 1000, 60).map((l) => `${l.label}|${l.value}`)
+    expect(text).toEqual(["Buyers|700 (70%)", "Sellers|300 (30%)", "Strength|not strong (under ±60%)"])
+    expect(deltaBoxLines(-900, -90, 1000, 60).map((l) => `${l.label}|${l.value}`).at(-1)).toBe("Strength|strong selling (past −60%)")
+    expect(deltaBoxLines(null, null, 1000, 60)).toEqual([])
+  })
+  it("CVD: since when, who is in control, the last 5 candles, the session's high and low so far", () => {
+    const t = ["07:58", "08:00", "08:01", "08:02", "08:03", "08:04", "08:05"].map((x) => `2026-11-24T${x}:00`)
+    const cvd = [500, 100, 300, -200, 50, 400, 900]
+    const text = cvdBoxLines(t, cvd, 6).map((l) => `${l.label}|${l.value}`)
+    expect(text).toEqual(["Counting since|8 AM", "In control|buyers", "Last 5 candles|rising +800", "Session high / low|+900 / −200"])
+  })
+})
+
+describe("cvdMarks never calls the runner-up the Peak (2026-12-03)", () => {
+  it("skips Peak when the real highest bar is in the edge margin", () => {
+    const tMs = [0, 1, 2, 3], cvd = [-100, 513, 300, 921]
+    expect(cvdMarks(tMs, cvd, 0, 2, 0, 5, [0, 3]).map((m) => m.text)).toEqual(["Low −100"])
+    expect(cvdMarks(tMs, cvd, 0, 3, 0, 5, [0, 3]).map((m) => m.text)).toEqual(["Peak +921", "Low −100"])
   })
 })

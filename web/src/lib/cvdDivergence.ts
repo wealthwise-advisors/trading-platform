@@ -209,14 +209,18 @@ export interface CvdMark { i: number; kind: "peak" | "low" | "buyers" | "sellers
  *  above / below zero), and each place CVD crosses zero and stays across for `hold` bars
  *  -- "Buyers took over" / "Sellers took over" -- none within `minGapMs` of another. */
 export function cvdMarks(tMs: readonly number[], cvd: ReadonlyArray<number | null>, start: number, end: number,
-                         minGapMs: number, hold = 5): CvdMark[] {
+                         minGapMs: number, hold = 5, view: [number, number] = [start, end]): CvdMark[] {
   const idx = tMs.flatMap((x, i) => (x >= start && x <= end && cvd[i] != null ? [i] : []))
   if (!idx.length) return []
   const out: CvdMark[] = []
-  const hi = idx.reduce((a, b) => (cvd[b]! > cvd[a]! ? b : a))
-  const lo = idx.reduce((a, b) => (cvd[b]! < cvd[a]! ? b : a))
-  if (cvd[hi]! > 0) out.push({ i: hi, kind: "peak", text: `Peak ${compactSigned(cvd[hi]!)}` })
-  if (cvd[lo]! < 0) out.push({ i: lo, kind: "low", text: `Low ${compactSigned(cvd[lo]!)}` })
+  // Peak / Low over everything on screen (`view`), named only when that bar is inside [start, end]:
+  // a bar in the edge margin made the runner-up read as "Peak" (2026-12-03, 1h).
+  const all = tMs.flatMap((x, i) => (x >= view[0] && x <= view[1] && cvd[i] != null ? [i] : []))
+  const hi = all.reduce((a, b) => (cvd[b]! > cvd[a]! ? b : a))
+  const lo = all.reduce((a, b) => (cvd[b]! < cvd[a]! ? b : a))
+  const inside = (i: number) => tMs[i] >= start && tMs[i] <= end
+  if (cvd[hi]! > 0 && inside(hi)) out.push({ i: hi, kind: "peak", text: `Peak ${compactSigned(cvd[hi]!)}` })
+  if (cvd[lo]! < 0 && inside(lo)) out.push({ i: lo, kind: "low", text: `Low ${compactSigned(cvd[lo]!)}` })
   const taken: number[] = []
   for (let k = 1; k < idx.length; k++) {
     const a = cvd[idx[k - 1]]!, b = cvd[idx[k]]!
@@ -328,7 +332,11 @@ export function divergencesByLevel(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "
       .filter((d) => (d.kind.startsWith("Regular") ? opts.regular : opts.hidden))
     return { count: divs.length, newest: divs.at(-1) ?? null, all: divs }
   }
-  return { "10": one("10"), "3": one("3"), "1": one("1") }
+  const ten = one("10"), three = one("3"), fine = one("1")
+  // 1 Leg uses every turn, so it finds the 10 / 3 Leg divergences again: listed once, under the bigger count.
+  const seen = new Set([...ten.all, ...three.all].map((d) => `${d.from.t}|${d.to.t}`))
+  const own = fine.all.filter((d) => !seen.has(`${d.from.t}|${d.to.t}`))
+  return { "10": ten, "3": three, "1": { count: own.length, newest: own.at(-1) ?? null, all: own } }
 }
 
 /** The other timeframes with a divergence the same way (bullish / bearish) over the same time
@@ -340,4 +348,80 @@ export function alsoOnTimeframes(span: { fromMs: number; toMs: number; bullish: 
   return rows.filter((r) => r.tf !== own && r.divs.some((d) =>
     d.kind.endsWith("Bullish") === span.bullish && d.fromMs <= span.toMs && d.toMs + r.minutes * 60_000 >= span.fromMs))
     .map((r) => r.tf)
+}
+
+/** A swing point in words (2026-12-03): its swing, count, label, high / low and price, and for a
+ *  3 Leg or 1 Leg point the bigger points it sits between -- "inside 10 Leg 4 – 5". */
+export function pointPlace(p: SwingPt & { label?: string; swing?: number; level?: string }, level: string, zz: LevelPoints): string {
+  const own = p.level ?? level
+  const name = `${p.swing ? `Swing ${swingName(p.swing)} · ` : ""}${own} ${p.label ?? ""} (${p.type === "H" ? "high" : "low"}) ${
+    p.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const bigger = own === "1 Leg" ? everyTurn({ zigzag_10: zz.zigzag_10, zigzag_3: zz.zigzag_3 }) as (ZigZagPoint & { level?: string })[]
+    : own === "3 Leg" ? zz.zigzag_10.map((q) => ({ ...q, level: "10 Leg" })) : []
+  if (!bigger.length) return name
+  const before = bigger.filter((q) => q.t < p.t).at(-1), after = bigger.find((q) => q.t > p.t)
+  const nm = (q: { level?: string; label: string }) => `${q.level} ${q.label}`
+  const inside = before && after ? (before.level === after.level ? `${before.level} ${before.label} – ${after.label}` : `${nm(before)} – ${nm(after)}`)
+    : before ? `after ${nm(before)}` : after ? `before ${nm(after)}` : ""
+  return inside ? `${name}, inside ${inside}` : name
+}
+
+/** Every divergence one timeframe has, newest first, each in five plain lines: count and kind
+ *  (and strength), from point, to point, the times, what price and CVD did. `time` puts a bar's
+ *  time in the chart's zone. At most `perLevel` per count, the rest summed up. */
+export function divergenceDetailLines(tf: string, by: Record<DivLevel, ReadonlyArray<CvdDivergence<SwingPt & { label?: string; swing?: number; level?: string }>>>,
+                                      zz: LevelPoints, time: (t: string) => string, colors: { bull: string; bear: string }, perLevel = 3): ReadoutLine[] {
+  const total = by["10"].length + by["3"].length + by["1"].length
+  const out: ReadoutLine[] = [total ? { label: `${tf} · ${total} divergence${total > 1 ? "s" : ""}`, value: "", kind: "heading" }
+                                    : { label: tf, value: "no divergence", color: "#64748b" }]
+  for (const k of ["10", "3", "1"] as const) {
+    const level = `${k} Leg`
+    const list = [...by[k]].reverse()
+    for (const d of list.slice(0, perLevel)) {
+      const bull = d.kind.endsWith("Bullish"), side = d.to.type === "H" ? "high" : "low"
+      out.push(
+        { label: `${level} · ${bull ? "Bullish" : "Bearish"} (${d.kind.split(" ")[0]})`, value: `Strength ${d.strength.toFixed(1)}`, color: bull ? colors.bull : colors.bear },
+        { label: `From: ${pointPlace(d.from, level, zz)}`, value: "", bullet: true },
+        { label: `To: ${pointPlace(d.to, level, zz)}`, value: "", bullet: true },
+        { label: `Time: ${time(d.from.t)} → ${time(d.to.t)}`, value: "", bullet: true },
+        { label: `Price ${d.dPrice > 0 ? "higher" : "lower"} ${side}, CVD ${d.dCvd > 0 ? "higher" : "lower"} ${side}`, value: "", bullet: true },
+      )
+    }
+    if (list.length > perLevel) out.push({ label: `… and ${list.length - perLevel} older on ${level}`, value: "", color: "#64748b" })
+  }
+  return out
+}
+
+/** The Volume Delta box in words (2026-12-03): buyers' and sellers' contracts and share of the
+ *  candle, and whether it is a signal candle (past the ±filter). */
+export function deltaBoxLines(delta: number | null, pct: number | null, volume: number | null, filter: number): ReadoutLine[] {
+  if (delta == null || pct == null || !volume) return []
+  const buyers = Math.round((volume + delta) / 2), sellers = Math.round(volume - buyers)
+  const share = (n: number) => `${n.toLocaleString("en-US")} (${Math.round((n / volume) * 100)}%)`
+  return [
+    { label: "Buyers", value: share(buyers) },
+    { label: "Sellers", value: share(sellers) },
+    { label: "Strength", value: Math.abs(pct) > filter ? `strong ${pct > 0 ? "buying (past +" : "selling (past −"}${filter}%)` : `not strong (under ±${filter}%)` },
+  ]
+}
+
+const SESSION_NAMES: Record<string, string> = { "18": "6 PM", "0": "12 AM", "8": "8 AM" }
+
+/** The CVD box in words (2026-12-03): when this count began, who is ahead, the last 5 candles'
+ *  change, and the session's highest and lowest CVD up to this candle. */
+export function cvdBoxLines(times: readonly string[], cvd: readonly (number | null)[], i: number, zoneOffset = 0): ReadoutLine[] {
+  const v = cvd[i]
+  if (v == null) return []
+  const key = cvdSession(times[i], zoneOffset)
+  let start = i
+  while (start > 0 && cvdSession(times[start - 1], zoneOffset) === key) start--
+  const run = cvd.slice(start, i + 1).filter((x): x is number => x != null)
+  const back = cvd[Math.max(start, i - 5)] ?? v
+  const change = v - back
+  return [
+    { label: "Counting since", value: SESSION_NAMES[key.split(" ")[1]] ?? "" },
+    { label: "In control", value: v > 0 ? "buyers" : v < 0 ? "sellers" : "even" },
+    { label: "Last 5 candles", value: change > 0 ? `rising ${compactSigned(change)}` : change < 0 ? `falling ${compactSigned(change)}` : "flat" },
+    { label: "Session high / low", value: `${compactSigned(Math.max(...run))} / ${compactSigned(Math.min(...run))}` },
+  ]
 }

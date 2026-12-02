@@ -25,6 +25,9 @@ export interface ReadoutLine {
   kind?: "heading" | "divider"
   /** Drawn as a bullet point under a heading. */
   bullet?: boolean
+  /** A table row: these cells in fixed columns instead of label / value; `header` for the column names. */
+  cells?: string[]
+  header?: boolean
 }
 
 export interface ReadoutSeries {

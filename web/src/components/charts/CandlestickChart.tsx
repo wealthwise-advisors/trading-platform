@@ -34,7 +34,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, divergenceAt, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceDetailLines, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -82,7 +82,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { useQuery } from "@tanstack/react-query"
-import { formatReadoutNumber, seriesByAxis, type ReadoutRow } from "@/lib/chartReadout"
+import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
   VOLUME_AVG_COLOR, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageWithContext,
   volumeAxisMax, volumeBarColors, type VolumeContext,
@@ -1501,7 +1501,7 @@ export function CandlestickChart({
           marker: { symbol: "circle", size: 6, color: "white", line: { color: BG, width: 1 } },
           text: pts.map((p) => p.label),
           showlegend: false,
-          hovertemplate: `<b>${ptype === "H" ? "High" : "Low"} (3L) %{text}</b><br>%{x}<br>@ %{customdata:.2f}<extra></extra>`,
+          hovertemplate: `<b>3 Leg ${ptype === "H" ? "high" : "low"} %{text}</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>`,
           xaxis: "x", yaxis: "y",
         } as unknown as Data)
       }
@@ -1528,7 +1528,7 @@ export function CandlestickChart({
       type: "scatter", mode: "markers", x: xs, y: zz1.map((p) => p.price),
       marker: { symbol: "circle", size: 4, color: FINE_PINK },
       text: zz1.map((p) => p.label), showlegend: false,
-      hovertemplate: "<b>%{text} (1L)</b><br>%{x}<br>@ %{y:.2f}<extra></extra>",
+      hovertemplate: "<b>1 Leg point %{text}</b><br>%{x}<br>Price %{y:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -1789,7 +1789,7 @@ export function CandlestickChart({
         name: ptype === "H" ? "Swing High" : "Swing Low",
         marker: { symbol: "circle", size: 7, color: "white", line: { color: BG, width: 1 } },
         text: pts.map((p) => p.label),
-        hovertemplate: "<b>Swing %{text}</b><br>%{x}<br>@ %{customdata:.2f}<extra></extra>",
+        hovertemplate: `<b>10 Leg ${ptype === "H" ? "high" : "low"} %{text}</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>`,
         xaxis: "x", yaxis: "y",
       } as unknown as Data)
     }
@@ -1834,7 +1834,7 @@ export function CandlestickChart({
       x: longs.map((tr) => tr.entry_time), y: longs.map((tr) => tr.entry_price * 0.9985),
       name: "Long Entry",
       marker: { symbol: "triangle-up", size: 13, color: GREEN, line: { color: "white", width: 1 } },
-      hovertemplate: "<b>LONG ENTRY</b><br>%{x}<br>@ %{y:.2f}<extra></extra>",
+      hovertemplate: "<b>LONG ENTRY</b><br>%{x}<br>Price %{y:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -1844,7 +1844,7 @@ export function CandlestickChart({
       x: shorts.map((tr) => tr.entry_time), y: shorts.map((tr) => tr.entry_price * 1.0015),
       name: "Short Entry",
       marker: { symbol: "triangle-down", size: 13, color: RED, line: { color: "white", width: 1 } },
-      hovertemplate: "<b>SHORT ENTRY</b><br>%{x}<br>@ %{y:.2f}<extra></extra>",
+      hovertemplate: "<b>SHORT ENTRY</b><br>%{x}<br>Price %{y:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -1862,7 +1862,7 @@ export function CandlestickChart({
       textfont: { color: INK, size: 11, family: "Arial Black, Arial" },
       marker: { symbol: "diamond", size: 14, color: INK, line: { color: ring, width: 3 } },
       customdata: liveShown.map((s) => s.reason || "-"),
-      hovertemplate: "<b>%{text}</b><br>%{x}<br>@ %{y:.2f}<br>%{customdata}<extra></extra>",
+      hovertemplate: "<b>%{text}</b><br>%{x}<br>Price %{y:.2f}<br>%{customdata}<extra></extra>",
       xaxis: "x", yaxis: "y", cliponaxis: false,
     } as unknown as Data)
   }
@@ -1874,7 +1874,7 @@ export function CandlestickChart({
       name: "Exit",
       marker: { symbol: "x", size: 12, color: exitColors, line: { color: exitColors, width: 2 } },
       customdata: exits.map((tr) => [`$${tr.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, tr.direction]),
-      hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>@ %{y:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
+      hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>Price %{y:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -1966,8 +1966,9 @@ export function CandlestickChart({
   const vStartMs = visibleRange ? visibleRange.start : vEndMs - displayWindowMs
   const labelledDelta = deltaRow && ss.delta.numbers
     ? pickDeltaLabels(t.map((x) => new Date(x).getTime()), indicators.delta ?? [], deltaPct, ss.delta.filter,
-                      // ~40 px in from each edge, so a label is never cut in half.
-                      vStartMs + ((vEndMs - vStartMs) * 40) / Math.max(200, plotWidthPx - 90),
+                      // ~40 px in from the right edge, so a label is never cut in half; ~130 px from the
+                      // left, clear of the "Volume Delta" row title (2026-12-03: a label hid behind it).
+                      vStartMs + ((vEndMs - vStartMs) * 130) / Math.max(200, plotWidthPx - 90),
                       vEndMs - ((vEndMs - vStartMs) * 40) / Math.max(200, plotWidthPx - 90),
                       ((vEndMs - vStartMs) * 70) / Math.max(200, plotWidthPx - 90))
     : new Set<number>()
@@ -2032,19 +2033,33 @@ export function CandlestickChart({
     const by = divergencesByLevel(r.bars, r.cvd, r.zz, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove,
                                                          regular: ss.div.regular, hidden: ss.div.hidden })
     const ems = (x: string) => Date.parse(`${x.slice(0, 19)}Z`)
-    return { tf: r.tf, minutes: r.minutes, by,
+    return { tf: r.tf, minutes: r.minutes, by, zz: r.zz,
              divs: (["10", "3", "1"] as const).flatMap((k) => by[k].all.map((d) => ({ kind: d.kind, fromMs: ems(d.from.t), toMs: ems(d.to.t) }))) }
   }) ?? null, [tfData, ss.div])
-  const tfLines = useMemo(() => !tfDivs ? [{ label: "On each timeframe: loading…", value: "", kind: "heading" as const }] : [
-    { label: "On each timeframe (10 · 3 · 1 Leg)", value: "", kind: "heading" as const },
-    ...tfDivs.map((r) => {
-      const counts = (["10", "3", "1"] as const).map((k) => r.by[k].count)
-      return { label: r.tf, value: counts.some((c) => c > 0) ? counts.map((c) => (c ? String(c) : "–")).join(" · ") : "none",
-               valueColor: counts.some((c) => c > 0) ? "#e5e7eb" : "#64748b" }
-    }),
-  ], [tfDivs])
+  // A real table (2026-12-03: "– · 4 · 2" could not be read): how many divergences each
+  // timeframe has on each count, with column names.
+  const tfLines = useMemo((): ReadoutLine[] => !tfDivs ? [{ label: "Divergences per timeframe: loading…", value: "", kind: "heading" }] : [
+    { label: "Divergences per timeframe", value: "", kind: "heading" },
+    { label: "", value: "", header: true, cells: ["Timeframe", "10 Leg", "3 Leg", "1 Leg"] },
+    ...tfDivs.map((r): ReadoutLine => ({ label: "", value: "", cells: [r.tf, ...(["10", "3", "1"] as const).map((k) => String(r.by[k].count))] })),
+    // The chart draws one count's divergences; the table counts all three (2026-12-03: "3 Leg 1, 1 Leg 1 but I can't find them").
+    { label: "Drawn on the chart", value: `${ss.div.swings} Leg only` },
+    { label: "", value: "", kind: "divider" },
+    // Each one in words (2026-12-03): which count, which points (inside which bigger ones), when.
+    { label: "Where they are", value: "newest first", kind: "heading" },
+    // Timeframes with none are already 0 in the table: not repeated here.
+    ...(tfDivs.some((r) => r.by["10"].count + r.by["3"].count + r.by["1"].count) ? [] : [{ label: "None on any timeframe", value: "", color: "#64748b" }]),
+    ...tfDivs.filter((r) => r.by["10"].count + r.by["3"].count + r.by["1"].count).flatMap((r) => divergenceDetailLines(r.tf, { "10": r.by["10"].all, "3": r.by["3"].all, "1": r.by["1"].all }, r.zz,
+      (x) => cursorTimeLabel(new Date(Date.parse(`${x.slice(0, 19)}Z`) + zoneOffset * 60_000).toISOString().slice(0, 19)),
+      { bull: ss.div.bull, bear: ss.div.bear })),
+  ], [tfDivs, ss.div.swings, ss.div.bull, ss.div.bear, zoneOffset])
   // The Data panel's CVD Divergence box (2026-12-02): the divergence the hovered candle sits in,
   // else the last one before it -- which swing points, when, price and CVD at both ends.
+  // The Volume Delta and CVD boxes in words (2026-12-03), under their numbers.
+  const deltaAxis = deltaRow ? `y${suffixOf("delta")}` : null, cvdAxis = cvdRow ? `y${suffixOf("cvd")}` : null
+  const boxExtras = (axis: string, i: number): ReadoutLine[] =>
+    axis === deltaAxis ? deltaBoxLines(indicators.delta?.[i] ?? null, indicators.delta_pct?.[i] ?? null, bars[i]?.v ?? null, ss.delta.filter)
+    : axis === cvdAxis ? cvdBoxLines(t, indicators.cvd ?? [], i, zoneOffset) : []
   // The same divergence on other timeframes (2026-12-03): one backed by another timeframe reads stronger.
   const alsoLine = (d: (typeof divergences)[number]) => {
     const chartMs = (x: string) => Date.parse(`${x.slice(0, 19)}Z`) - zoneOffset * 60_000
@@ -2106,7 +2121,7 @@ export function CandlestickChart({
     }
     if (cvdMarksOn) {
       const pxMs = (vEndMs - vStartMs) / Math.max(200, plotWidthPx - 90)
-      for (const m of cvdMarks(t.map((x) => new Date(x).getTime()), indicators.cvd ?? [], vStartMs + 40 * pxMs, vEndMs - 40 * pxMs, 160 * pxMs)) {
+      for (const m of cvdMarks(t.map((x) => new Date(x).getTime()), indicators.cvd ?? [], vStartMs + 240 * pxMs, vEndMs - 40 * pxMs, 160 * pxMs, 5, [vStartMs, vEndMs])) {   // 240 px: clear of the row title
         const above = m.kind === "peak" || m.kind === "buyers"
         // Each its own hue, apart from the cyan / pink bars (2026-12-02: "same colour").
         const color = MARK_COLORS[m.kind]
@@ -2887,6 +2902,8 @@ export function CandlestickChart({
     // Driven by the drawing rail. "pan" until a tool is picked, which is the
     // behaviour the chart had before the rail existed.
     dragmode: dragMode, hovermode: "closest",
+    // Dark, like the Data panel: a point's own colour (white for swing dots) made a glaring white box (2026-12-03).
+    hoverlabel: { bgcolor: "#0f1112", bordercolor: "#334155", font: { color: "#e5e7eb", size: 12 } },
     // Style for shapes drawn from here on, so a user's trend line reads as
     // theirs rather than as one of the chart's own study lines.
     //
@@ -3784,7 +3801,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox}
+                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
