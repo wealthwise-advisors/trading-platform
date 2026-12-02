@@ -52,7 +52,7 @@ function layoutKey(axis: string) {
   return axis === "y" ? "yaxis" : `yaxis${axis.slice(1)}`
 }
 
-export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel }: {
+export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox }: {
   hostRef: RefObject<HTMLDivElement | null>
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
    *  show the latest bar when the mouse is off the chart; absent, they float over the chart. */
@@ -69,6 +69,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   candleTimes?: string[]
   /** The zone the times are shown in, when not Eastern, named after the Date ("7:40 AM CT"). */
   zone?: string
+  /** CVD Divergence on: its box for the bar at time t. */
+  divergenceBox?: (t: string) => { title: string; color?: string; lines: ReadoutLine[] }
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
   // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
@@ -81,11 +83,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // Shift + drag measures; gone on release, so nothing is left on the chart.
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
-  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone })
+  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox })
   // Set during render, not after it: the Data panel builds its sections in this render, and a
   // timeframe switch keeps this component mounted -- an index from the new bars into the old
   // ones crashed the page (2026-11-30).
-  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone }
+  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox }
   // A swing's box lines, worked out once per swing per dataset, not per pixel.
   const swingCache = useRef<{ bars: OHLCVRecord[] | null; byKey: Map<string, ReadoutLine[]> }>({ bars: null, byKey: new Map() })
   // Bar times in the axis's own units, worked out once per dataset.
@@ -102,6 +104,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
       if (r === 0 && y !== undefined) lines.splice(1, 0, { label: "Y", value: y })
       return { axis: row.axis, title: row.title, top: 0, lines, onRight: false }
     })
+    const div = latest.current.divergenceBox?.(bar.t)
+    if (div) boxes.push({ axis: "div", title: div.title, top: 0, lines: div.lines, onRight: false, titleColor: div.color, width: SWING_BOX_WIDTH })
     const sw = swingAt(swingSpans, bar.t)
     // A swing point on this candle is named first: which count, its number, high or low (2026-11-12).
     const onPoint = pointLines(pointsAt(swingPoints, bar.t, candleTimes))
@@ -379,7 +383,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
             ) : l.kind === "heading" ? (
               <div key={n} className="font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE }}>{l.label}</div>
             ) : (
-              <div key={n} className="flex justify-between gap-2 whitespace-nowrap" style={{ color: l.color }}>
+              // A line with no value (a sentence) wraps instead of being cut off.
+              <div key={n} className={`flex justify-between gap-2 ${l.value ? "whitespace-nowrap" : "whitespace-normal"}`} style={{ color: l.color }}>
                 <span className="overflow-hidden">{l.bullet ? <span style={{ color: "#9ca3af" }}>• </span> : null}{l.label}</span>
                 <span style={l.valueColor ? { color: l.valueColor, fontWeight: 600 } : undefined}>{l.value}</span>
               </div>

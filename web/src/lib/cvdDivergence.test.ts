@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compactSigned, cvdDivergences, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -199,5 +199,72 @@ describe("the row summaries and session starts", () => {
     const t = ["2026-11-24T07:58:00", "2026-11-24T07:59:00", "2026-11-24T08:00:00", "2026-11-24T08:01:00"]
     const ms = t.map((x) => Date.parse(`${x}Z`))
     expect(cvdSessionStarts(t, ms, ms[0], ms[3])).toEqual([{ i: 2, name: "8 AM" }])
+  })
+})
+
+describe("divergence box (2026-12-02: which swing, which time, in the Data panel)", () => {
+  const mk = (from: string, to: string) => ({
+    kind: "Regular Bearish" as const, strength: 3.4, strong: true, dPrice: 12.5, dCvd: -2700,
+    from: { t: from, price: 6850, type: "H" as const, label: "2", swing: 1 }, to: { t: to, price: 6862.5, type: "H" as const, label: "3", swing: 2 },
+    cvdFrom: 4800, cvdTo: 2100,
+  })
+  const a = mk("2026-11-24T09:35:00", "2026-11-24T10:20:00")
+  const b = mk("2026-11-24T11:00:00", "2026-11-24T11:40:00")
+
+  it("picks the divergence the bar sits in, else the last one before it", () => {
+    expect(divergenceAt([a, b], "2026-11-24T10:00:00")).toEqual({ d: a, inside: true })
+    expect(divergenceAt([a, b], "2026-11-24T10:40:00")).toEqual({ d: a, inside: false })
+    expect(divergenceAt([a, b], "2026-11-24T11:40:00")).toEqual({ d: b, inside: true })
+    expect(divergenceAt([a, b], "2026-11-24T09:00:00")).toBeNull()
+  })
+
+  it("a point carrying its own count is named by it (1 Leg uses every turn)", () => {
+    const d = { ...a, from: { ...a.from, level: "3 Leg", label: "ii" }, to: { ...a.to, level: "1 Leg", label: "b" } }
+    const text = divergenceLines(d, "1 Leg", { bars: 9, context: "" }).map((l) => `${l.label}|${l.value}`)
+    expect(text).toContain("From point|Swing A · 3 Leg ii (high)")
+    expect(text).toContain("To point|Swing B · 1 Leg b (high)")
+    expect(text.some((l) => l.startsWith("Higher timeframe"))).toBe(false)
+  })
+
+  it("names the swings, the times, price and CVD at both ends, in plain words", () => {
+    const lines = divergenceLines(a, "10 Leg", { bars: 9, context: "1h trend down: agrees" })
+    const text = lines.map((l) => `${l.label}|${l.value}`)
+    expect(text).toContain("From point|Swing A · 10 Leg 2 (high)")
+    expect(text).toContain("From time|11/24 9:35 AM")
+    expect(text).toContain("To point|Swing B · 10 Leg 3 (high)")
+    expect(text).toContain("To time|11/24 10:20 AM")
+    expect(text).toContain("Price|6,850.00 → 6,862.50 · higher high")
+    expect(text).toContain("CVD|+4.8K → +2.1K · lower high")
+    expect(text).toContain("Strength|3.4 · strong")
+    expect(text).toContain("Length|9 candles")
+    expect(text).toContain("Higher timeframe|1h trend down: agrees")
+  })
+})
+
+describe("divergences on every timeframe, for 10, 3 and 1 Leg (2026-12-02)", () => {
+  it("1 Leg is every turn of the three counts, named by its own count, one per candle", () => {
+    const zz = {
+      zigzag_10: [pt("2026-11-24T09:35:00", 10, "H")],
+      zigzag_3: [pt("2026-11-24T09:35:00", 10, "H"), pt("2026-11-24T09:45:00", 8, "L")],
+      zigzag_1: [pt("2026-11-24T09:40:00", 9, "L")],
+    }
+    const all = everyTurn(zz)
+    expect(all.map((p) => `${p.t.slice(11, 16)} ${p.level}`)).toEqual(["09:35 10 Leg", "09:40 1 Leg", "09:45 3 Leg"])
+  })
+
+  it("counts each level's divergences and keeps the newest", () => {
+    const t = ["2026-11-24T09:30:00", "2026-11-24T09:31:00", "2026-11-24T09:32:00", "2026-11-24T09:33:00"]
+    const bars = t.map((x) => ({ t: x, o: 1, h: 1, l: 1, c: 1, v: 10 }))
+    const cvd = [0, 50, 0, 20]
+    const highs = [pt(t[1], 10, "H"), pt(t[3], 12, "H")]   // higher high, lower CVD: Regular Bearish
+    const out = divergencesByLevel(bars, cvd, { zigzag_10: highs, zigzag_3: [], zigzag_1: [] },
+                                   { weakBelow: 0, strongAbove: 3, regular: true, hidden: true }, 2)
+    expect(out["10"].count).toBe(1)
+    expect(out["10"].newest?.kind).toBe("Regular Bearish")
+    expect(out["3"].count).toBe(0)
+    expect(out["1"].count).toBe(1)
+    const noRegular = divergencesByLevel(bars, cvd, { zigzag_10: highs, zigzag_3: [], zigzag_1: [] },
+                                         { weakBelow: 0, strongAbove: 3, regular: false, hidden: true }, 2)
+    expect(noRegular["10"].count).toBe(0)
   })
 })

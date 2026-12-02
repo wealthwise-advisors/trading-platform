@@ -1,5 +1,5 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -182,6 +182,10 @@ export function ResultsPage() {
     // Keep the old swings on screen while new ones load, so a slider drag does not blank the chart.
     placeholderData: (prev) => prev,
   })
+  // The run on a larger timeframe, for CVD Divergence on every timeframe (2026-12-02).
+  const fetchTimeframe = useCallback((tf: string) => Promise.all([
+    api.getPriceData(backtestId!, tf), api.getZigZag(backtestId!, dev3 / 100, dev10 / 100, dev1 / 100, tf),
+  ]), [backtestId, dev3, dev10, dev1])
   // Elliott Wave: its own top-level tab with its own chart -- never an overlay
   // on Price & Trades. Params are omitted so the server's own D-13 defaults
   // apply and client/server cannot drift (SRS FR-1e.4).
@@ -450,6 +454,7 @@ export function ResultsPage() {
                         indicators={priceDataQ.data.indicators}
                         volumeContext={priceDataQ.data.volume_context}
                         fetchCompare={(sym) => api.compareSymbol(backtestId!, sym)}
+                        fetchTimeframe={fetchTimeframe}
                         zigzag={zigzagQ.data}
                         trades={tradesQ.data ?? []}
                       />

@@ -115,7 +115,7 @@ export function ChartLegendMenu({
       </button>
       {open && (
         <div role="menu"
-             className="absolute right-0 top-7 z-30 w-72 max-h-[60vh] overflow-y-auto rounded-lg
+             className="absolute left-0 top-7 z-30 w-72 max-h-[60vh] overflow-y-auto rounded-lg
                         border border-[color:var(--hairline-mid)] bg-[var(--surface-1)]
                         p-2 shadow-xl">
           <p className="px-1 pb-1 text-[10.5px] uppercase tracking-wide text-muted-foreground">

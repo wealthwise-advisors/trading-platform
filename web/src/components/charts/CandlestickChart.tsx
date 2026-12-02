@@ -20,7 +20,7 @@ type DragMode =
   | "drawline" | "drawrect" | "drawcircle" | "drawopenpath"
 import { useThemeStore } from "@/store/themeStore"
 import type { Data, Layout, Shape, Annotations, PlotRelayoutEvent } from "plotly.js"
-import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal } from "@/lib/types"
+import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal, PriceDataResponse } from "@/lib/types"
 import { chartMarks, type EconEvent } from "@/lib/econCalendar"
 import { computeRangebreaks } from "@/lib/rangebreaks"
 import { ALL_CHART_TIMEFRAMES, rangeLabel } from "@/lib/chartSetup"
@@ -34,7 +34,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, divergenceWords, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, divergenceAt, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -114,6 +114,8 @@ interface CandlestickChartProps {
   volumeContext?: VolumeContext
   /** Another symbol's closes over this run, for the Compare overlay. */
   fetchCompare?: (symbol: string) => Promise<{ symbol: string; t: string[]; c: number[] }>
+  /** This run on a larger timeframe ("" = as run), for CVD Divergence on every timeframe. */
+  fetchTimeframe?: (timeframe: string) => Promise<[PriceDataResponse, ZigZagResponse]>
   zigzag: ZigZagResponse
   trades: TradeRecord[]
   showZigzag?: boolean
@@ -229,6 +231,12 @@ const MARK_COLORS = { peak: "#f59e0b", low: "#a78bfa", buyers: "#22c55e", seller
 const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yanchor: "top", showarrow: false,
                       font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
                       borderwidth: 1, borderpad: 4 }
+/** The timeframes CVD Divergence is checked on, from the run's own up. */
+const DIV_TIMEFRAMES = [["1m", 1], ["3m", 3], ["5m", 5], ["10m", 10], ["15m", 15], ["30m", 30], ["1h", 60], ["4h", 240], ["1d", 1440]] as const
+function timeframeMinutes(tf?: string): number | null {
+  const m = /^(\d+)(mo|m|h|d|w)$/i.exec(tf ?? "")
+  return m ? Number(m[1]) * { m: 1, h: 60, d: 1440, w: 10080, mo: 43200 }[m[2].toLowerCase() as "m"] : null
+}
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -273,7 +281,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], nextEvent = null, bars, indicators, volumeContext, fetchCompare, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], nextEvent = null, bars, indicators, volumeContext, fetchCompare, fetchTimeframe, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -444,6 +452,20 @@ export function CandlestickChart({
   const [deltaOn, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
   const [cvdOn, setCvdOn] = useState(() => readFlag(CVD_KEY))
   const [divOn, setDivOn] = useState(() => readFlag(DIV_KEY))
+  // CVD Divergence on every timeframe from this run up (2026-12-02: "in which timeframe is it
+  // showing"), fetched once per run while the study is on.
+  // shortcut: not refreshed by live polling; re-run or toggle the study to update.
+  const [tfData, setTfData] = useState<{ tf: string; bars: OHLCVRecord[]; cvd: (number | null)[]; zz: ZigZagResponse }[] | null>(null)
+  useEffect(() => {
+    const base = timeframeMinutes(interval)
+    if (!divOn || !fetchTimeframe || base == null) return
+    let live = true
+    const tfs = [[interval!, base] as const, ...DIV_TIMEFRAMES.filter(([, m]) => m > base)]
+    Promise.all(tfs.map(([tf, m]) => fetchTimeframe(m === base ? "" : tf)
+      .then(([p, zz]) => ({ tf, bars: p.bars, cvd: p.indicators.cvd ?? [], zz })).catch(() => null)))
+      .then((rows) => { if (live) setTfData(rows.filter((r) => r !== null)) })
+    return () => { live = false }
+  }, [divOn, fetchTimeframe, interval])
   // Which study's settings are open inside the Studies panel (one at a time).
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
   // Studies ▾ lists the settings by name; each opens on its own (user, 2026-11-30).
@@ -1992,11 +2014,48 @@ export function CandlestickChart({
   // only then on price -- one place, not two (user, 2026-11-27: "keep it clean").
   // From the swing points themselves, so hiding the swing count does not hide them.
   const cvdMarksOn = cvdRow && ss.cvd.marks
+  // 1 Leg: every turn -- the 1 Leg points only sit between the 10 / 3 Leg ones, so alone they
+  // rarely pair up. Each keeps its own count's name for the Data panel.
+  const divPoints = levelPoints(zigzag, ss.div.swings)
   const divergences = divOn && (indicators.cvd ?? []).some((v) => v != null)
-    ? cvdDivergences(showZigzagProp ? (ss.div.swings === "3" ? zigzag.zigzag_3 : zigzag.zigzag_10) : [], t,
+    ? cvdDivergences(showZigzagProp ? divPoints : [], t,
                      indicators.cvd ?? [], volAvg, zoneOffset, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove })
         .filter((d) => (d.kind.startsWith("Regular") ? ss.div.regular : ss.div.hidden))
     : []
+  // The next timeframe up's trend at each divergence (the brief's higher-timeframe
+  // context): shown, never used to hide one -- every divergence stays on the chart.
+  const htf = higherTimeframeMinutes((barStepMs(bars.map((b) => b.t)) || 60_000) / 60_000)
+  const trends = divOn && htf ? higherTrend(bars, htf, divergences.map((d) => d.to.t)) : []
+  const divLevel = `${ss.div.swings} Leg`
+  const tfLines = useMemo(() => !tfData ? [{ label: "On each timeframe: loading…", value: "", kind: "heading" as const }] : [
+    { label: "On each timeframe (10 · 3 · 1 Leg)", value: "", kind: "heading" as const },
+    ...tfData.map((r) => {
+      const by = divergencesByLevel(r.bars, r.cvd, r.zz, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove,
+                                                           regular: ss.div.regular, hidden: ss.div.hidden })
+      const counts = (["10", "3", "1"] as const).map((k) => by[k].count)
+      return { label: r.tf, value: counts.some((c) => c > 0) ? counts.map((c) => (c ? String(c) : "–")).join(" · ") : "none",
+               valueColor: counts.some((c) => c > 0) ? "#e5e7eb" : "#64748b" }
+    }),
+  ], [tfData, ss.div])
+  // The Data panel's CVD Divergence box (2026-12-02): the divergence the hovered candle sits in,
+  // else the last one before it -- which swing points, when, price and CVD at both ends.
+  const divergenceBox = divOn ? (bt: string) => {
+    const hit = divergenceAt(divergences, bt)
+    const more = fetchTimeframe ? [{ label: "", value: "", kind: "divider" as const }, ...tfLines] : []
+    if (!hit) return { title: "CVD Divergence", lines: [{ label: "None up to this candle", value: "" }, ...more] }
+    const { d, inside } = hit
+    const n = divergences.indexOf(d)
+    const name = `${d.kind.endsWith("Bearish") ? "Bearish" : "Bullish"} divergence${d.strong ? " · strong" : ""}`
+    return {
+      title: inside ? "CVD Divergence" : "CVD Divergence · last before this candle",
+      color: d.kind.endsWith("Bullish") ? ss.div.bull : ss.div.bear,
+      lines: [{ label: name, value: "", kind: "heading" as const },
+              { label: "Kind", value: d.kind },
+              ...divergenceLines(d, divLevel, { bars: t.indexOf(d.to.t) - t.indexOf(d.from.t),
+                                                context: htf ? trendWords(d.kind, trends[n] ?? null, htf) : "" }),
+              { label: divergenceWords(d.kind), value: "", bullet: true }, ...more],
+    }
+  } : undefined
   if (cvdRow) {
     const s = suffixOf("cvd")
     if (cvdStyle === "bars") {
@@ -2047,10 +2106,6 @@ export function CandlestickChart({
   }
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
-    // The next timeframe up's trend at each divergence (the brief's higher-timeframe
-    // context): shown, never used to hide one -- every divergence stays on the chart.
-    const htf = higherTimeframeMinutes((barStepMs(bars.map((b) => b.t)) || 60_000) / 60_000)
-    const trends = htf ? higherTrend(bars, htf, divergences.map((d) => d.to.t)) : []
     // Labels open toward the middle, so one near either edge is not cut off.
     const vEnd = visibleRange ? visibleRange.end : (bars.length ? new Date(bars[bars.length - 1].t).getTime() : 0)
     const vMid = vEnd - (visibleRange ? vEnd - visibleRange.start : defaultWindow) / 2
@@ -3002,6 +3057,60 @@ export function CandlestickChart({
         note: "green when the trade won, red when it lost" },
     )
   }
+  // Every other line on the chart, dotted or dashed, and the order-flow rows (2026-12-02:
+  // "each and every line ... whether it is dotted ... in the legend or not?").
+  if (nowStatus) {
+    legendEntries.push({ label: "Swing ends here", color: "#ef4444", kind: "dash",
+                         note: "dashed flat line: a close through it ends the current swing; red in an up swing, green in a down swing" })
+  }
+  if (showZigzag) {
+    legendEntries.push({ label: "Swing box", color: "#a78bfa", kind: "dot", note: "dotted outline around each swing, in its swing's colour" })
+  }
+  if (alerts.some((a) => !symbol || a.symbol === symbol)) {
+    legendEntries.push({ label: "Price alert", color: "#f59e0b", kind: "dash", note: "dashed flat line at an alert's price" })
+  }
+  if (eventsOn) {
+    legendEntries.push({ label: "Economic event", color: "#f59e0b", kind: "dot", note: "dotted upright line; amber = high impact, blue = medium" })
+  }
+  if (userShapes.some((u) => u.type === "line")) {
+    legendEntries.push({ label: "Your drawn line", color: "#38bdf8", kind: "dot", note: "lines drawn with the drawing tools" })
+  }
+  if (oscillatorRows.length) {
+    legendEntries.push({ label: "OverBought / OverSold", color: LEVEL_LINE, kind: "line", note: "flat lines on the RSI(2), StochRSI, RSI(13) and MFI rows" })
+  }
+  if (deltaRow) {
+    legendEntries.push(
+      { label: `Volume Delta under ±${ss.delta.filter}%`, color: ss.delta.weakUp, kind: "band", note: "grey bars: neither side strong enough to count" },
+      { label: `Volume Delta, buyers past +${ss.delta.filter}%`, color: ss.delta.bigUp, kind: "band", note: "strong buying candle" },
+      { label: `Volume Delta, sellers past −${ss.delta.filter}%`, color: ss.delta.bigDown, kind: "band", note: "strong selling candle" },
+      ...(ss.delta.extras ? [{ label: "Delta Avg (20)", color: "#e5e7eb", kind: "dot" as const, note: "dotted line: average Delta of the last 20 candles" }] : []),
+    )
+  }
+  if (cvdRow) {
+    legendEntries.push(
+      ...(cvdStyle === "bars"
+        ? [{ label: "CVD above 0", color: ss.cvd.up, kind: "band" as const, note: "buyers ahead since the session began" },
+           { label: "CVD below 0", color: ss.cvd.down, kind: "band" as const, note: "sellers ahead since the session began" }]
+        : [{ label: "CVD", color: ss.cvd.line, kind: "line" as const, note: "running total of Volume Delta" }]),
+      ...(ss.cvd.marks ? [
+        { label: "Peak", color: MARK_COLORS.peak, kind: "band" as const, note: "highest CVD on screen" },
+        { label: "Low", color: MARK_COLORS.low, kind: "band" as const, note: "lowest CVD on screen" },
+        { label: "Buyers took over", color: MARK_COLORS.buyers, kind: "band" as const, note: "CVD crossed above zero and stayed 5 candles" },
+        { label: "Sellers took over", color: MARK_COLORS.sellers, kind: "band" as const, note: "CVD crossed below zero and stayed 5 candles" },
+      ] : []),
+      ...(ss.cvd.extras ? [{ label: "Session start", color: "#64748b", kind: "dot" as const, note: "dotted upright line where CVD starts again (6 PM, 12 AM, 8 AM)" }] : []),
+    )
+  }
+  if (deltaRow || cvdRow) {
+    legendEntries.push({ label: "Zero line", color: LEVEL_LINE, kind: "dot", note: "dotted flat line at 0 on the Volume Delta and CVD rows" })
+  }
+  if (divOn) {
+    legendEntries.push(
+      { label: "Bullish divergence", color: ss.div.bull, kind: "dot", note: "dotted line joining two swing lows; thicker = strong" },
+      { label: "Bearish divergence", color: ss.div.bear, kind: "dot", note: "dotted line joining two swing highs; thicker = strong" },
+      ...(cvdRow && cvdStyle === "bars" ? [{ label: "Confluence", color: ss.cvd.confluence, kind: "band" as const, note: "gold CVD bar at a divergence's swing point" }] : []),
+    )
+  }
 
   // The chart's own controls, handed to ChartHeader so they land on the
   // instrument line instead of on a row of their own. Same buttons, same
@@ -3660,7 +3769,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)}
+                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>

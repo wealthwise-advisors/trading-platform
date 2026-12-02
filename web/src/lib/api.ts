@@ -178,7 +178,8 @@ export const api = {
     }),
   getBacktest: (id: string) => request<BacktestSummary>(`/backtests/${id}`),
   getTrades: (id: string) => request<TradeRecord[]>(`/backtests/${id}/trades`),
-  getPriceData: (id: string) => request<PriceDataResponse>(`/backtests/${id}/price-data`),
+  getPriceData: (id: string, timeframe = "") =>
+    request<PriceDataResponse>(`/backtests/${id}/price-data${timeframe ? `?timeframe=${timeframe}` : ""}`),
   /** Another symbol's closes over a run's dates, timeframe and session. */
   compareSymbol: (id: string, symbol: string) =>
     request<{ symbol: string; t: string[]; c: number[] }>(`/backtests/${id}/compare?symbol=${encodeURIComponent(symbol)}`),
@@ -186,8 +187,8 @@ export const api = {
   refreshPriceData: (id: string) =>
     request<PriceDataResponse & { live: boolean }>(`/backtests/${id}/live-refresh`, { method: "POST" }),
   getEquityCurve: (id: string) => request<EquityPoint[]>(`/backtests/${id}/equity-curve`),
-  getZigZag: (id: string, dev3: number, dev10: number, dev1 = 0) =>
-    request<ZigZagResponse>(`/backtests/${id}/zigzag?dev_3=${dev3}&dev_10=${dev10}&dev_1=${dev1}`),
+  getZigZag: (id: string, dev3: number, dev10: number, dev1 = 0, timeframe = "") =>
+    request<ZigZagResponse>(`/backtests/${id}/zigzag?dev_3=${dev3}&dev_10=${dev10}&dev_1=${dev1}${timeframe ? `&timeframe=${timeframe}` : ""}`),
   // Elliott Wave. The three params are the pivot ladder's D-13 values -- the
   // only knobs the backend actually exposes. Defaults intentionally omitted so
   // the server's own defaults apply and the two cannot drift (SRS FR-1e.4).

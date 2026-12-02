@@ -71,8 +71,8 @@ export function DivergenceSettings() {
   return (
     <div className="space-y-2">
       <FieldGroup title="Inputs">
-        <ChoiceField label="swings" value={v.swings} options={[["10", "10 Leg"], ["3", "3 Leg"]]} onChange={(s) => set({ swings: s })}
-                     help="Which swing points are compared: the big 10 Leg swings (default), or the smaller 3 Leg moves, which find more, smaller divergences." />
+        <ChoiceField label="swings" value={v.swings} options={[["10", "10 Leg"], ["3", "3 Leg"], ["1", "1 Leg"]]} onChange={(s) => set({ swings: s })}
+                     help="Which swing points are compared: the big 10 Leg swings (default), the smaller 3 Leg moves, or 1 Leg: every turn of all three counts -- each finer count finds more, smaller divergences. Hover any candle: the Data panel's CVD Divergence box names the swing points, times, price and CVD of the divergence it sits in." />
         <NumberField label="minimum strength" value={v.minStrength} min={0} max={20} step={0.1}
                      onChange={(n) => set({ minStrength: n })}
                      help="Strength = |CVD change| / VolumeAvg. Divergences weaker than this are not shown. Default: 1.5." />

@@ -21,7 +21,7 @@ export interface StudySettings {
   delta: { filter: number; weakUp: string; weakDown: string; bigUp: string; bigDown: string; numbers: boolean; extras: boolean }
   /** marks: Peak / Low and "Buyers took over" / "Sellers took over" on the CVD row. */
   cvd: { up: string; down: string; confluence: string; line: string; marks: boolean; extras: boolean }
-  div: { minStrength: number; strongAbove: number; swings: "10" | "3"
+  div: { minStrength: number; strongAbove: number; swings: "10" | "3" | "1"
          regular: boolean; hidden: boolean; bull: string; bear: string }
   /** Economic events on the chart: high always, medium if this is on. */
   events: { medium: boolean }

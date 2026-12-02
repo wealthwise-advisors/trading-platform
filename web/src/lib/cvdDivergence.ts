@@ -14,6 +14,8 @@
  * skipped; above 3.0 is strong. CVD restarts every session, so two points in
  * different sessions are never compared.
  */
+import { cursorTimeLabel, type ReadoutLine } from "./chartReadout"
+import { swingName } from "./swingHeaders"
 import type { OHLCVRecord, ZigZagPoint } from "./types"
 import { buyerSellerSplit, volumeAverageWithContext } from "./volumeAverage"
 
@@ -264,4 +266,67 @@ export function cvdSummary(t: readonly string[], cvd: ReadonlyArray<number | nul
   const h = Number(cvdSession(t[n], zoneOffset).slice(11))
   const since = h === 18 ? "6 PM" : h === 0 ? "12 AM" : "8 AM"
   return `Since ${since}: ${compactSigned(v)} · ${v > 0 ? "buyers in control" : v < 0 ? "sellers in control" : "even"}`
+}
+
+/** The divergence for the Data panel's box at bar time `t`: the one whose span holds the bar
+ *  (the latest-ending, if several), else the last one finished before it. */
+export function divergenceAt<D extends { from: { t: string }; to: { t: string } }>(divs: readonly D[], t: string): { d: D; inside: boolean } | null {
+  let inside: D | null = null, before: D | null = null
+  for (const d of divs) {
+    if (d.from.t <= t && t <= d.to.t) inside = d
+    else if (d.to.t < t) before = d
+  }
+  return inside ? { d: inside, inside: true } : before ? { d: before, inside: false } : null
+}
+
+/** The CVD Divergence box (2026-12-02): which swing points, from when to when, what price and
+ *  CVD did between them, how strong, and the higher timeframe -- plain words, no shorthand. */
+export function divergenceLines(d: CvdDivergence<SwingPt & { label?: string; swing?: number; level?: string }>, level: string,
+                                extra: { bars: number; context: string }): ReadoutLine[] {
+  const high = d.to.type === "H", side = high ? "high" : "low"
+  const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  // The small counts restart every swing, so the swing is named too ("ii" then "i" is not a typo).
+  const point = (p: typeof d.from) => `${p.swing ? `Swing ${swingName(p.swing)} · ` : ""}${p.level ?? level} ${p.label ?? ""} (${side})`
+  const lines: ReadoutLine[] = [
+    { label: "From point", value: point(d.from) },
+    { label: "From time", value: cursorTimeLabel(d.from.t) },
+    { label: "To point", value: point(d.to) },
+    { label: "To time", value: cursorTimeLabel(d.to.t) },
+    { label: "Price", value: `${fmt(d.from.price)} → ${fmt(d.to.price)} · ${d.dPrice > 0 ? "higher" : "lower"} ${side}` },
+    { label: "CVD", value: `${compactSigned(d.cvdFrom)} → ${compactSigned(d.cvdTo)} · ${d.dCvd > 0 ? "higher" : "lower"} ${side}` },
+    { label: "Strength", value: `${d.strength.toFixed(1)}${d.strong ? " · strong" : ""}` },
+    { label: "Length", value: `${extra.bars} candles` },
+  ]
+  if (extra.context) lines.push({ label: "Higher timeframe", value: extra.context })
+  return lines
+}
+
+type LevelPoints = { zigzag_10: ZigZagPoint[]; zigzag_3: ZigZagPoint[]; zigzag_1?: ZigZagPoint[] }
+export type DivLevel = "10" | "3" | "1"
+
+/** 1 Leg for divergences: every turn of the 10, 3 and 1 Leg counts in time order, one per
+ *  candle (the bigger count wins), each named by its own count. The 1 Leg points alone sit
+ *  only between the bigger ones, so they rarely pair up. */
+export function everyTurn(zz: LevelPoints): (ZigZagPoint & { level: string })[] {
+  return [...zz.zigzag_10.map((p) => ({ ...p, level: "10 Leg" })), ...zz.zigzag_3.map((p) => ({ ...p, level: "3 Leg" })),
+          ...(zz.zigzag_1 ?? []).map((p) => ({ ...p, level: "1 Leg" }))]
+    .sort((x, y) => x.t.localeCompare(y.t)).filter((p, i, all) => i === 0 || p.t !== all[i - 1].t)
+}
+
+export function levelPoints(zz: LevelPoints, level: DivLevel): ZigZagPoint[] {
+  return level === "1" ? everyTurn(zz) : level === "3" ? zz.zigzag_3 : zz.zigzag_10
+}
+
+/** How many divergences one timeframe has on each count, and the newest (2026-12-02: "in which
+ *  timeframe is CVD divergence showing ... for 10 Leg, 3 Leg and 1 Leg"). */
+export function divergencesByLevel(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "v">>, cvd: readonly (number | null)[], zz: LevelPoints,
+                                   opts: { weakBelow: number; strongAbove: number; regular: boolean; hidden: boolean }, volLength = 20) {
+  const times = bars.map((b) => b.t)
+  const volAvg = volumeAverageWithContext(bars, undefined, volLength)
+  const one = (level: DivLevel) => {
+    const divs = cvdDivergences(levelPoints(zz, level), times, cvd, volAvg, 0, opts)
+      .filter((d) => (d.kind.startsWith("Regular") ? opts.regular : opts.hidden))
+    return { count: divs.length, newest: divs.at(-1) ?? null }
+  }
+  return { "10": one("10"), "3": one("3"), "1": one("1") }
 }

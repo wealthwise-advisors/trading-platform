@@ -400,9 +400,22 @@ def get_trades(backtest_id: str, user=PROTECTED):
     return serializers.trades_to_records(stored.results, quality_by_index)
 
 
+def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
+    """The run's bars, or the run resampled to a larger `timeframe` (2026-12-02: the chart
+    checks CVD Divergence on every timeframe from one run). Empty means as run."""
+    df = stored.results.price_data
+    if not timeframe:
+        return df
+    if timeframe not in ALL_TIMEFRAMES:
+        raise HTTPException(422, f"Unknown timeframe {timeframe!r}")
+    return resample_ohlcv(df, timeframe, bar_anchor(stored.results.symbol))
+
+
 @router.get("/{backtest_id}/price-data")
-def get_price_data(backtest_id: str, user=PROTECTED):
+def get_price_data(backtest_id: str, timeframe: str = Query(""), user=PROTECTED):
     stored = _get_or_404(backtest_id, user)
+    if timeframe:
+        return serializers.price_data_to_response(_as_timeframe(stored, timeframe), stored.session_start)
     return serializers.price_data_to_response(stored.results.price_data, stored.session_start,
                                               stored.results.volume_context)
 
@@ -415,9 +428,9 @@ def get_equity_curve(backtest_id: str, user=PROTECTED):
 
 @router.get("/{backtest_id}/zigzag")
 def get_zigzag(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Query(0.0010),
-               dev_1: float = Query(0.0, ge=0.0), user=PROTECTED):
+               dev_1: float = Query(0.0, ge=0.0), timeframe: str = Query(""), user=PROTECTED):
     stored = _get_or_404(backtest_id, user)
-    return serializers.zigzag_to_records(stored.results.price_data, dev_3, dev_10, dev_1)
+    return serializers.zigzag_to_records(_as_timeframe(stored, timeframe), dev_3, dev_10, dev_1)
 
 
 @router.get("/{backtest_id}/elliott-wave", response_model=ElliottWaveResponse)
