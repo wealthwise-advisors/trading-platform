@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceDetailLines, pointPlace, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { alsoOnTimeframes, divergenceRows, cvdBoxLines, deltaBoxLines, pointPlace, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -299,23 +299,6 @@ describe("every divergence in words: which count, which points, inside what, whe
     expect(pointPlace(zz.zigzag_3[0], "3 Leg", zz)).toBe("Swing B · 3 Leg ii (high) 110.00, inside 10 Leg 4 – 5")
     expect(pointPlace(zz.zigzag_1[0], "1 Leg", zz)).toBe("Swing B · 1 Leg c (low) 108.00, inside 3 Leg ii – iii")
   })
-  it("lists each divergence with count, kind, both points, times and what price and CVD did", () => {
-    const d = { kind: "Regular Bearish" as const, from: zz.zigzag_3[0], to: { ...zz.zigzag_3[0], t: "2026-12-01T11:40:00", price: 115, label: "iv" },
-                cvdFrom: 900, cvdTo: 400, dPrice: 5, dCvd: -500, strength: 2.4, strong: false }
-    const lines = divergenceDetailLines("5m", { "10": [], "3": [d], "1": [] }, zz, (t) => t.slice(11, 16), { bull: "#0f0", bear: "#f00" })
-    const text = lines.map((l) => `${l.label}|${l.value}`)
-    expect(text[0]).toBe("5m · 1 divergence|")
-    expect(text).toContain("3 Leg · Bearish (Regular)|Strength 2.4")
-    expect(text).toContain("From: Swing B · 3 Leg ii (high) 110.00, inside 10 Leg 4 – 5|")
-    expect(text).toContain("To: Swing B · 3 Leg iv (high) 115.00, inside 10 Leg 4 – 5|")
-    expect(text).toContain("Time: 10:30 → 11:40|")
-    expect(text).toContain("Price higher high, CVD lower high|")
-    expect(lines.find((l) => l.label.startsWith("3 Leg"))!.color).toBe("#f00")
-  })
-  it("a timeframe with none says so in one line", () => {
-    expect(divergenceDetailLines("15m", { "10": [], "3": [], "1": [] }, zz, (t) => t, { bull: "", bear: "" })
-      .map((l) => `${l.label}|${l.value}`)).toEqual(["15m|no divergence"])
-  })
 })
 
 describe("Volume Delta and CVD boxes in words (2026-12-03)", () => {
@@ -338,5 +321,32 @@ describe("cvdMarks never calls the runner-up the Peak (2026-12-03)", () => {
     const tMs = [0, 1, 2, 3], cvd = [-100, 513, 300, 921]
     expect(cvdMarks(tMs, cvd, 0, 2, 0, 5, [0, 3]).map((m) => m.text)).toEqual(["Low −100"])
     expect(cvdMarks(tMs, cvd, 0, 3, 0, 5, [0, 3]).map((m) => m.text)).toEqual(["Peak +921", "Low −100"])
+  })
+})
+
+describe("divergenceRows -- the Divergences tab's table (2026-12-03)", () => {
+  const P = (t: string, price: number, type: "H" | "L", label: string, swing = 2): ZigZagPoint => ({ t, price, type, swing, sub: 0, label })
+  const zz = { zigzag_10: [P("2026-12-01T10:00:00", 100, "L", "4"), P("2026-12-01T12:00:00", 120, "H", "5")],
+               zigzag_3: [P("2026-12-01T10:30:00", 110, "H", "ii"), P("2026-12-01T11:40:00", 115, "H", "iv")], zigzag_1: [] }
+  const d = (from: ZigZagPoint, to: ZigZagPoint) => ({ kind: "Regular Bearish" as const, from, to, cvdFrom: 900, cvdTo: 400,
+                                                       dPrice: to.price - from.price, dCvd: -500, strength: 3.4, strong: true })
+  const none = { count: 0, newest: null, all: [] }
+  const rows = divergenceRows([
+    { tf: "5m", by: { "10": none, "3": { count: 1, newest: null, all: [d(zz.zigzag_3[0], zz.zigzag_3[1])] }, "1": none }, zz },
+    { tf: "15m", by: { "10": none, "3": none, "1": none }, zz },
+  ], (t) => t.slice(11, 16))
+  it("prints the date once when both ends share it", () => {
+    const two = divergenceRows([{ tf: "5m", by: { "10": none, "3": { count: 1, newest: null, all: [d(zz.zigzag_3[0], zz.zigzag_3[1])] }, "1": none }, zz }],
+                               (t) => (t.endsWith("10:30:00") ? "12/1 10:30 AM" : "12/1 11:40 AM"))
+    expect(two[0].time).toBe("12/1 10:30 AM → 11:40 AM")
+  })
+  it("one row per divergence, in columns", () => {
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      tf: "5m", level: "3 Leg", type: "Bearish", kind: "Regular",
+      from: "Swing B · 3 Leg ii (high)", to: "Swing B · 3 Leg iv (high)", inside: "10 Leg 4 – 5",
+      time: "10:30 → 11:40", price: "110.00 → 115.00", priceMove: "higher high",
+      cvd: "+900 → +400", cvdMove: "lower high", strength: "3.4 strong",
+    })
   })
 })

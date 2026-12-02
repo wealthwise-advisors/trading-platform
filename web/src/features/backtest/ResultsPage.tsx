@@ -1,5 +1,5 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -31,8 +31,10 @@ import { FlaskConical, FlaskRound,
   // The reference's trading dock.
   Wallet, Inbox, History, Landmark, NotebookPen,
   // The collapsible right rail.
-  ChevronsLeft, ChevronsRight, Star, Bell, Activity, LayoutGrid,
+  ChevronsLeft, ChevronsRight, Star, Bell, Activity, LayoutGrid, GitCompareArrows,
 } from "lucide-react"
+import { DivergencesTable } from "@/components/tables/DivergencesTable"
+import { useTimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
 import { MultiChartGrid } from "@/features/backtest/MultiChartGrid"
 import { useFollowLive } from "@/features/backtest/useFollowLive"
 import { useLiveSession } from "@/features/live/useLiveSession"
@@ -182,10 +184,11 @@ export function ResultsPage() {
     // Keep the old swings on screen while new ones load, so a slider drag does not blank the chart.
     placeholderData: (prev) => prev,
   })
-  // The run on a larger timeframe, for CVD Divergence on every timeframe (2026-12-02).
-  const fetchTimeframe = useCallback((tf: string) => Promise.all([
-    api.getPriceData(backtestId!, tf), api.getZigZag(backtestId!, dev3 / 100, dev10 / 100, dev1 / 100, tf),
-  ]), [backtestId, dev3, dev10, dev1])
+  // CVD Divergence on every timeframe (2026-12-02/03): loaded only while the chart shows the
+  // study or the CVD Divergences tab is open; the chart's count table and the tab share it.
+  const [divShown, setDivShown] = useState(false)
+  const tfDivergences = useTimeframeDivergences(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10, dev1 },
+                                                divShown || resultsTab === "divergences")
   // Elliott Wave: its own top-level tab with its own chart -- never an overlay
   // on Price & Trades. Params are omitted so the server's own D-13 defaults
   // apply and client/server cannot drift (SRS FR-1e.4).
@@ -454,7 +457,8 @@ export function ResultsPage() {
                         indicators={priceDataQ.data.indicators}
                         volumeContext={priceDataQ.data.volume_context}
                         fetchCompare={(sym) => api.compareSymbol(backtestId!, sym)}
-                        fetchTimeframe={fetchTimeframe}
+                        timeframeDivergences={tfDivergences}
+                        onDivergenceShown={setDivShown}
                         zigzag={zigzagQ.data}
                         trades={tradesQ.data ?? []}
                       />
@@ -520,6 +524,11 @@ export function ResultsPage() {
             <TabsContent value="candles" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
                 <CandlestickPatternsTable patterns={candlestickPatternsQ.data ?? []} />
+              </Card>
+            </TabsContent>
+            <TabsContent value="divergences" className="mt-0">
+              <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
+                <DivergencesTable data={tfDivergences} />
               </Card>
             </TabsContent>
             <TabsContent value="chartpatterns" className="mt-0">
@@ -607,6 +616,7 @@ export function ResultsPage() {
               { value: "balance", label: "Balance History", icon: <Landmark className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "journal", label: "Trading Journal", icon: <NotebookPen className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "candles", label: "Candlestick Patterns", icon: <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
+              { value: "divergences", label: "CVD Divergences", icon: <GitCompareArrows className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "chartpatterns", label: "Chart Patterns", icon: <Shapes className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "optimizer", label: "Strategy Optimizer", icon: <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> },
               { value: "elliottwave", label: "Elliott Wave", icon: <Waves className="h-3.5 w-3.5 shrink-0" aria-hidden /> },

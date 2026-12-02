@@ -20,7 +20,8 @@ type DragMode =
   | "drawline" | "drawrect" | "drawcircle" | "drawopenpath"
 import { useThemeStore } from "@/store/themeStore"
 import type { Data, Layout, Shape, Annotations, PlotRelayoutEvent } from "plotly.js"
-import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal, PriceDataResponse } from "@/lib/types"
+import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal } from "@/lib/types"
+import type { TimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
 import { chartMarks, type EconEvent } from "@/lib/econCalendar"
 import { computeRangebreaks } from "@/lib/rangebreaks"
 import { ALL_CHART_TIMEFRAMES, rangeLabel } from "@/lib/chartSetup"
@@ -34,7 +35,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceDetailLines, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -82,7 +83,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { useQuery } from "@tanstack/react-query"
-import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
+import { formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
   VOLUME_AVG_COLOR, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageWithContext,
   volumeAxisMax, volumeBarColors, type VolumeContext,
@@ -115,7 +116,10 @@ interface CandlestickChartProps {
   /** Another symbol's closes over this run, for the Compare overlay. */
   fetchCompare?: (symbol: string) => Promise<{ symbol: string; t: string[]; c: number[] }>
   /** This run on a larger timeframe ("" = as run), for CVD Divergence on every timeframe. */
-  fetchTimeframe?: (timeframe: string) => Promise<[PriceDataResponse, ZigZagResponse]>
+  /** CVD Divergence on every timeframe from this run up (null while loading); see useTimeframeDivergences. */
+  timeframeDivergences?: TimeframeDivergences | null
+  /** Told whenever CVD Divergence is switched on or off, so the page loads the timeframes only when needed. */
+  onDivergenceShown?: (on: boolean) => void
   zigzag: ZigZagResponse
   trades: TradeRecord[]
   showZigzag?: boolean
@@ -231,12 +235,6 @@ const MARK_COLORS = { peak: "#f59e0b", low: "#a78bfa", buyers: "#22c55e", seller
 const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yanchor: "top", showarrow: false,
                       font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
                       borderwidth: 1, borderpad: 4 }
-/** The timeframes CVD Divergence is checked on, from the run's own up. */
-const DIV_TIMEFRAMES = [["1m", 1], ["3m", 3], ["5m", 5], ["10m", 10], ["15m", 15], ["30m", 30], ["1h", 60], ["4h", 240], ["1d", 1440]] as const
-function timeframeMinutes(tf?: string): number | null {
-  const m = /^(\d+)(mo|m|h|d|w)$/i.exec(tf ?? "")
-  return m ? Number(m[1]) * { m: 1, h: 60, d: 1440, w: 10080, mo: 43200 }[m[2].toLowerCase() as "m"] : null
-}
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -281,7 +279,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], nextEvent = null, bars, indicators, volumeContext, fetchCompare, fetchTimeframe, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], nextEvent = null, bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -452,20 +450,7 @@ export function CandlestickChart({
   const [deltaOn, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
   const [cvdOn, setCvdOn] = useState(() => readFlag(CVD_KEY))
   const [divOn, setDivOn] = useState(() => readFlag(DIV_KEY))
-  // CVD Divergence on every timeframe from this run up (2026-12-02: "in which timeframe is it
-  // showing"), fetched once per run while the study is on.
-  // shortcut: not refreshed by live polling; re-run or toggle the study to update.
-  const [tfData, setTfData] = useState<{ tf: string; minutes: number; bars: OHLCVRecord[]; cvd: (number | null)[]; zz: ZigZagResponse }[] | null>(null)
-  useEffect(() => {
-    const base = timeframeMinutes(interval)
-    if (!divOn || !fetchTimeframe || base == null) return
-    let live = true
-    const tfs = [[interval!, base] as const, ...DIV_TIMEFRAMES.filter(([, m]) => m > base)]
-    Promise.all(tfs.map(([tf, m]) => fetchTimeframe(m === base ? "" : tf)
-      .then(([p, zz]) => ({ tf, minutes: m, bars: p.bars, cvd: p.indicators.cvd ?? [], zz })).catch(() => null)))
-      .then((rows) => { if (live) setTfData(rows.filter((r) => r !== null)) })
-    return () => { live = false }
-  }, [divOn, fetchTimeframe, interval])
+  useEffect(() => { onDivergenceShown?.(divOn) }, [divOn, onDivergenceShown])
   // Which study's settings are open inside the Studies panel (one at a time).
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
   // Studies ▾ lists the settings by name; each opens on its own (user, 2026-11-30).
@@ -2029,13 +2014,10 @@ export function CandlestickChart({
   const trends = divOn && htf ? higherTrend(bars, htf, divergences.map((d) => d.to.t)) : []
   const divLevel = `${ss.div.swings} Leg`
   // Every timeframe's divergences on all three counts, times in Eastern ms.
-  const tfDivs = useMemo(() => tfData?.map((r) => {
-    const by = divergencesByLevel(r.bars, r.cvd, r.zz, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove,
-                                                         regular: ss.div.regular, hidden: ss.div.hidden })
+  const tfDivs = useMemo(() => timeframeDivergences?.map((r) => {
     const ems = (x: string) => Date.parse(`${x.slice(0, 19)}Z`)
-    return { tf: r.tf, minutes: r.minutes, by, zz: r.zz,
-             divs: (["10", "3", "1"] as const).flatMap((k) => by[k].all.map((d) => ({ kind: d.kind, fromMs: ems(d.from.t), toMs: ems(d.to.t) }))) }
-  }) ?? null, [tfData, ss.div])
+    return { ...r, divs: (["10", "3", "1"] as const).flatMap((k) => r.by[k].all.map((d) => ({ kind: d.kind, fromMs: ems(d.from.t), toMs: ems(d.to.t) }))) }
+  }) ?? null, [timeframeDivergences])
   // A real table (2026-12-03: "– · 4 · 2" could not be read): how many divergences each
   // timeframe has on each count, with column names.
   const tfLines = useMemo((): ReadoutLine[] => !tfDivs ? [{ label: "Divergences per timeframe: loading…", value: "", kind: "heading" }] : [
@@ -2044,15 +2026,9 @@ export function CandlestickChart({
     ...tfDivs.map((r): ReadoutLine => ({ label: "", value: "", cells: [r.tf, ...(["10", "3", "1"] as const).map((k) => String(r.by[k].count))] })),
     // The chart draws one count's divergences; the table counts all three (2026-12-03: "3 Leg 1, 1 Leg 1 but I can't find them").
     { label: "Drawn on the chart", value: `${ss.div.swings} Leg only` },
-    { label: "", value: "", kind: "divider" },
-    // Each one in words (2026-12-03): which count, which points (inside which bigger ones), when.
-    { label: "Where they are", value: "newest first", kind: "heading" },
-    // Timeframes with none are already 0 in the table: not repeated here.
-    ...(tfDivs.some((r) => r.by["10"].count + r.by["3"].count + r.by["1"].count) ? [] : [{ label: "None on any timeframe", value: "", color: "#64748b" }]),
-    ...tfDivs.filter((r) => r.by["10"].count + r.by["3"].count + r.by["1"].count).flatMap((r) => divergenceDetailLines(r.tf, { "10": r.by["10"].all, "3": r.by["3"].all, "1": r.by["1"].all }, r.zz,
-      (x) => cursorTimeLabel(new Date(Date.parse(`${x.slice(0, 19)}Z`) + zoneOffset * 60_000).toISOString().slice(0, 19)),
-      { bull: ss.div.bull, bear: ss.div.bear })),
-  ], [tfDivs, ss.div.swings, ss.div.bull, ss.div.bear, zoneOffset])
+    // The full list is a table of its own (2026-12-03: in here it was too long).
+    { label: "Every divergence", value: "CVD Divergences tab" },
+  ], [tfDivs, ss.div.swings])
   // The Data panel's CVD Divergence box (2026-12-02): the divergence the hovered candle sits in,
   // else the last one before it -- which swing points, when, price and CVD at both ends.
   // The Volume Delta and CVD boxes in words (2026-12-03), under their numbers.
@@ -2070,7 +2046,7 @@ export function CandlestickChart({
   }
   const divergenceBox = divOn ? (bt: string) => {
     const hit = divergenceAt(divergences, bt)
-    const more = fetchTimeframe ? [{ label: "", value: "", kind: "divider" as const }, ...tfLines] : []
+    const more = onDivergenceShown ? [{ label: "", value: "", kind: "divider" as const }, ...tfLines] : []
     if (!hit) return { title: "CVD Divergence", lines: [{ label: "None up to this candle", value: "" }, ...more] }
     const { d, inside } = hit
     const n = divergences.indexOf(d)

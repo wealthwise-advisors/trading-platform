@@ -1395,3 +1395,23 @@ test("a timeframe switch redraws the chart in place: full screen stays, no big d
   await expect(own.locator(".js-plotly-plot[data-mark='same']")).toHaveCount(1)
   await own.close()
 })
+
+test("the CVD Divergences tab lists every timeframe's divergences in a table", async ({ browser }) => {
+  test.setTimeout(240_000)
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  await openApp(own)
+  await runBacktest(own)
+  await own.getByRole("button", { name: "More analyses" }).click()
+  await own.getByRole("menuitem", { name: /CVD Divergences/ }).click()
+  // The summary tiles, the filters and either the table or its empty line.
+  await expect(own.getByText("Bullish", { exact: true }).first()).toBeVisible({ timeout: 120_000 })
+  await expect(own.getByRole("group", { name: "Timeframe" })).toBeVisible()
+  await expect(own.getByTestId("divergences-table").or(own.getByText("No CVD divergence here."))).toBeVisible()
+  // The table fits its card: nothing scrolls sideways.
+  const table = own.getByTestId("divergences-table")
+  if (await table.count()) {
+    const [w, box] = await table.evaluate((el) => [el.scrollWidth, el.parentElement!.clientWidth])
+    expect(w).toBeLessThanOrEqual(box + 1)
+  }
+  await own.close()
+})

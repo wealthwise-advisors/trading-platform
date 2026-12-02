@@ -352,45 +352,63 @@ export function alsoOnTimeframes(span: { fromMs: number; toMs: number; bullish: 
 
 /** A swing point in words (2026-12-03): its swing, count, label, high / low and price, and for a
  *  3 Leg or 1 Leg point the bigger points it sits between -- "inside 10 Leg 4 – 5". */
-export function pointPlace(p: SwingPt & { label?: string; swing?: number; level?: string }, level: string, zz: LevelPoints): string {
-  const own = p.level ?? level
-  const name = `${p.swing ? `Swing ${swingName(p.swing)} · ` : ""}${own} ${p.label ?? ""} (${p.type === "H" ? "high" : "low"}) ${
-    p.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  const bigger = own === "1 Leg" ? everyTurn({ zigzag_10: zz.zigzag_10, zigzag_3: zz.zigzag_3 }) as (ZigZagPoint & { level?: string })[]
-    : own === "3 Leg" ? zz.zigzag_10.map((q) => ({ ...q, level: "10 Leg" })) : []
-  if (!bigger.length) return name
-  const before = bigger.filter((q) => q.t < p.t).at(-1), after = bigger.find((q) => q.t > p.t)
-  const nm = (q: { level?: string; label: string }) => `${q.level} ${q.label}`
-  const inside = before && after ? (before.level === after.level ? `${before.level} ${before.label} – ${after.label}` : `${nm(before)} – ${nm(after)}`)
-    : before ? `after ${nm(before)}` : after ? `before ${nm(after)}` : ""
+type NamedPt = SwingPt & { label?: string; swing?: number; level?: string }
+const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** "Swing B · 3 Leg ii (high)" */
+function pointName(p: NamedPt, level: string): string {
+  return `${p.swing ? `Swing ${swingName(p.swing)} · ` : ""}${p.level ?? level} ${p.label ?? ""} (${p.type === "H" ? "high" : "low"})`
+}
+
+export function pointPlace(p: NamedPt, level: string, zz: LevelPoints): string {
+  const inside = insideOf(p, level, zz)
+  const name = `${pointName(p, level)} ${money(p.price)}`
   return inside ? `${name}, inside ${inside}` : name
 }
 
-/** Every divergence one timeframe has, newest first, each in five plain lines: count and kind
- *  (and strength), from point, to point, the times, what price and CVD did. `time` puts a bar's
- *  time in the chart's zone. At most `perLevel` per count, the rest summed up. */
-export function divergenceDetailLines(tf: string, by: Record<DivLevel, ReadonlyArray<CvdDivergence<SwingPt & { label?: string; swing?: number; level?: string }>>>,
-                                      zz: LevelPoints, time: (t: string) => string, colors: { bull: string; bear: string }, perLevel = 3): ReadoutLine[] {
-  const total = by["10"].length + by["3"].length + by["1"].length
-  const out: ReadoutLine[] = [total ? { label: `${tf} · ${total} divergence${total > 1 ? "s" : ""}`, value: "", kind: "heading" }
-                                    : { label: tf, value: "no divergence", color: "#64748b" }]
-  for (const k of ["10", "3", "1"] as const) {
-    const level = `${k} Leg`
-    const list = [...by[k]].reverse()
-    for (const d of list.slice(0, perLevel)) {
-      const bull = d.kind.endsWith("Bullish"), side = d.to.type === "H" ? "high" : "low"
-      out.push(
-        { label: `${level} · ${bull ? "Bullish" : "Bearish"} (${d.kind.split(" ")[0]})`, value: `Strength ${d.strength.toFixed(1)}`, color: bull ? colors.bull : colors.bear },
-        { label: `From: ${pointPlace(d.from, level, zz)}`, value: "", bullet: true },
-        { label: `To: ${pointPlace(d.to, level, zz)}`, value: "", bullet: true },
-        { label: `Time: ${time(d.from.t)} → ${time(d.to.t)}`, value: "", bullet: true },
-        { label: `Price ${d.dPrice > 0 ? "higher" : "lower"} ${side}, CVD ${d.dCvd > 0 ? "higher" : "lower"} ${side}`, value: "", bullet: true },
-      )
-    }
-    if (list.length > perLevel) out.push({ label: `… and ${list.length - perLevel} older on ${level}`, value: "", color: "#64748b" })
-  }
-  return out
+/** The bigger points a 3 Leg / 1 Leg point sits between: "10 Leg 4 – 5". */
+function insideOf(p: NamedPt, level: string, zz: LevelPoints): string {
+  const own = p.level ?? level
+  const bigger = own === "1 Leg" ? everyTurn({ zigzag_10: zz.zigzag_10, zigzag_3: zz.zigzag_3 }) as (ZigZagPoint & { level?: string })[]
+    : own === "3 Leg" ? zz.zigzag_10.map((q) => ({ ...q, level: "10 Leg" })) : []
+  if (!bigger.length) return ""
+  const before = bigger.filter((q) => q.t < p.t).at(-1), after = bigger.find((q) => q.t > p.t)
+  const nm = (q: { level?: string; label: string }) => `${q.level} ${q.label}`
+  return before && after ? (before.level === after.level ? `${before.level} ${before.label} – ${after.label}` : `${nm(before)} – ${nm(after)}`)
+    : before ? `after ${nm(before)}` : after ? `before ${nm(after)}` : ""
 }
+
+/** "12/1 2:27 PM → 2:38 PM": the date once when both ends share it. */
+function timeSpan(a: string, b: string): string {
+  const [da, db] = [a.split(" ")[0], b.split(" ")[0]]
+  return da === db && a.includes(" ") ? `${a} → ${b.slice(b.indexOf(" ") + 1)}` : `${a} → ${b}`
+}
+
+export interface DivergenceRow {
+  tf: string; level: string; type: "Bullish" | "Bearish"; kind: string
+  from: string; to: string; inside: string; time: string
+  price: string; priceMove: string; cvd: string; cvdMove: string; strength: string; strong: boolean; toT: string
+}
+
+/** The Divergences tab (2026-12-03): every divergence on every timeframe as one table row,
+ *  timeframes in order, newest first within each. `time` puts a bar time in the chart's zone. */
+export function divergenceRows(tfs: ReadonlyArray<{ tf: string; zz: LevelPoints;
+                                 by: Record<DivLevel, { count?: number; newest?: unknown; all: ReadonlyArray<CvdDivergence<NamedPt>> }> }>,
+                               time: (t: string) => string): DivergenceRow[] {
+  return tfs.flatMap(({ tf, by, zz }) => (["10", "3", "1"] as const).flatMap((k) => by[k].all.map((d): DivergenceRow => {
+    const level = `${k} Leg`, side = d.to.type === "H" ? "high" : "low"
+    // One "inside" for the pair: the bigger points around both ends (they share them unless a bigger point falls between).
+    const a = insideOf(d.from, level, zz), b = insideOf(d.to, level, zz)
+    return {
+      tf, level, type: d.kind.endsWith("Bullish") ? "Bullish" : "Bearish", kind: d.kind.split(" ")[0],
+      from: pointName(d.from, level), to: pointName(d.to, level), inside: a === b ? a : [a, b].filter(Boolean).join(" / "),
+      time: timeSpan(time(d.from.t), time(d.to.t)),
+      price: `${money(d.from.price)} → ${money(d.to.price)}`, priceMove: `${d.dPrice > 0 ? "higher" : "lower"} ${side}`,
+      cvd: `${compactSigned(d.cvdFrom)} → ${compactSigned(d.cvdTo)}`, cvdMove: `${d.dCvd > 0 ? "higher" : "lower"} ${side}`,
+      strength: `${d.strength.toFixed(1)}${d.strong ? " strong" : ""}`, strong: d.strong, toT: d.to.t,
+    }
+  })).sort((x, y) => y.toT.localeCompare(x.toT)))
+}
+
 
 /** The Volume Delta box in words (2026-12-03): buyers' and sellers' contracts and share of the
  *  candle, and whether it is a signal candle (past the ±filter). */
