@@ -34,7 +34,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, divergenceAt, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, divergenceAt, divergenceLines, divergencesByLevel, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -455,14 +455,14 @@ export function CandlestickChart({
   // CVD Divergence on every timeframe from this run up (2026-12-02: "in which timeframe is it
   // showing"), fetched once per run while the study is on.
   // shortcut: not refreshed by live polling; re-run or toggle the study to update.
-  const [tfData, setTfData] = useState<{ tf: string; bars: OHLCVRecord[]; cvd: (number | null)[]; zz: ZigZagResponse }[] | null>(null)
+  const [tfData, setTfData] = useState<{ tf: string; minutes: number; bars: OHLCVRecord[]; cvd: (number | null)[]; zz: ZigZagResponse }[] | null>(null)
   useEffect(() => {
     const base = timeframeMinutes(interval)
     if (!divOn || !fetchTimeframe || base == null) return
     let live = true
     const tfs = [[interval!, base] as const, ...DIV_TIMEFRAMES.filter(([, m]) => m > base)]
     Promise.all(tfs.map(([tf, m]) => fetchTimeframe(m === base ? "" : tf)
-      .then(([p, zz]) => ({ tf, bars: p.bars, cvd: p.indicators.cvd ?? [], zz })).catch(() => null)))
+      .then(([p, zz]) => ({ tf, minutes: m, bars: p.bars, cvd: p.indicators.cvd ?? [], zz })).catch(() => null)))
       .then((rows) => { if (live) setTfData(rows.filter((r) => r !== null)) })
     return () => { live = false }
   }, [divOn, fetchTimeframe, interval])
@@ -2027,18 +2027,32 @@ export function CandlestickChart({
   const htf = higherTimeframeMinutes((barStepMs(bars.map((b) => b.t)) || 60_000) / 60_000)
   const trends = divOn && htf ? higherTrend(bars, htf, divergences.map((d) => d.to.t)) : []
   const divLevel = `${ss.div.swings} Leg`
-  const tfLines = useMemo(() => !tfData ? [{ label: "On each timeframe: loading…", value: "", kind: "heading" as const }] : [
+  // Every timeframe's divergences on all three counts, times in Eastern ms.
+  const tfDivs = useMemo(() => tfData?.map((r) => {
+    const by = divergencesByLevel(r.bars, r.cvd, r.zz, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove,
+                                                         regular: ss.div.regular, hidden: ss.div.hidden })
+    const ems = (x: string) => Date.parse(`${x.slice(0, 19)}Z`)
+    return { tf: r.tf, minutes: r.minutes, by,
+             divs: (["10", "3", "1"] as const).flatMap((k) => by[k].all.map((d) => ({ kind: d.kind, fromMs: ems(d.from.t), toMs: ems(d.to.t) }))) }
+  }) ?? null, [tfData, ss.div])
+  const tfLines = useMemo(() => !tfDivs ? [{ label: "On each timeframe: loading…", value: "", kind: "heading" as const }] : [
     { label: "On each timeframe (10 · 3 · 1 Leg)", value: "", kind: "heading" as const },
-    ...tfData.map((r) => {
-      const by = divergencesByLevel(r.bars, r.cvd, r.zz, { weakBelow: ss.div.minStrength, strongAbove: ss.div.strongAbove,
-                                                           regular: ss.div.regular, hidden: ss.div.hidden })
-      const counts = (["10", "3", "1"] as const).map((k) => by[k].count)
+    ...tfDivs.map((r) => {
+      const counts = (["10", "3", "1"] as const).map((k) => r.by[k].count)
       return { label: r.tf, value: counts.some((c) => c > 0) ? counts.map((c) => (c ? String(c) : "–")).join(" · ") : "none",
                valueColor: counts.some((c) => c > 0) ? "#e5e7eb" : "#64748b" }
     }),
-  ], [tfData, ss.div])
+  ], [tfDivs])
   // The Data panel's CVD Divergence box (2026-12-02): the divergence the hovered candle sits in,
   // else the last one before it -- which swing points, when, price and CVD at both ends.
+  // The same divergence on other timeframes (2026-12-03): one backed by another timeframe reads stronger.
+  const alsoLine = (d: (typeof divergences)[number]) => {
+    const chartMs = (x: string) => Date.parse(`${x.slice(0, 19)}Z`) - zoneOffset * 60_000
+    const also = alsoOnTimeframes({ fromMs: chartMs(d.from.t), toMs: chartMs(d.to.t), bullish: d.kind.endsWith("Bullish") },
+                                  tfDivs ?? [], interval ?? "")
+    return { label: "Also on", value: also.length ? also.join(" · ") : "this timeframe only",
+             valueColor: also.length ? "#22c55e" : "#64748b" }
+  }
   const divergenceBox = divOn ? (bt: string) => {
     const hit = divergenceAt(divergences, bt)
     const more = fetchTimeframe ? [{ label: "", value: "", kind: "divider" as const }, ...tfLines] : []
@@ -2053,6 +2067,7 @@ export function CandlestickChart({
               { label: "Kind", value: d.kind },
               ...divergenceLines(d, divLevel, { bars: t.indexOf(d.to.t) - t.indexOf(d.from.t),
                                                 context: htf ? trendWords(d.kind, trends[n] ?? null, htf) : "" }),
+              ...(tfDivs ? [alsoLine(d)] : []),
               { label: divergenceWords(d.kind), value: "", bullet: true }, ...more],
     }
   } : undefined

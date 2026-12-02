@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { alsoOnTimeframes, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -266,5 +266,23 @@ describe("divergences on every timeframe, for 10, 3 and 1 Leg (2026-12-02)", () 
     const noRegular = divergencesByLevel(bars, cvd, { zigzag_10: highs, zigzag_3: [], zigzag_1: [] },
                                          { weakBelow: 0, strongAbove: 3, regular: false, hidden: true }, 2)
     expect(noRegular["10"].count).toBe(0)
+  })
+})
+
+describe("the same divergence on other timeframes (2026-12-03)", () => {
+  const ms = (x: string) => Date.parse(`${x}Z`)
+  const span = { fromMs: ms("2026-11-24T10:00:00"), toMs: ms("2026-11-24T10:20:00"), bullish: false }
+  it("names the timeframes with a same-direction divergence overlapping it", () => {
+    const rows = [
+      { tf: "1m", minutes: 1, divs: [{ kind: "Regular Bearish" as const, fromMs: ms("2026-11-24T10:00:00"), toMs: ms("2026-11-24T10:20:00") }] },
+      // 5m: its last candle opens 09:55 and runs to 10:00 -- touches, counts
+      { tf: "5m", minutes: 5, divs: [{ kind: "Hidden Bearish" as const, fromMs: ms("2026-11-24T09:30:00"), toMs: ms("2026-11-24T09:55:00") }] },
+      // 15m: bullish -- the other direction, does not count
+      { tf: "15m", minutes: 15, divs: [{ kind: "Regular Bullish" as const, fromMs: ms("2026-11-24T10:00:00"), toMs: ms("2026-11-24T10:15:00") }] },
+      // 30m: bearish but over by 09:00
+      { tf: "30m", minutes: 30, divs: [{ kind: "Regular Bearish" as const, fromMs: ms("2026-11-24T08:00:00"), toMs: ms("2026-11-24T08:30:00") }] },
+    ]
+    expect(alsoOnTimeframes(span, rows, "1m")).toEqual(["5m"])
+    expect(alsoOnTimeframes({ ...span, bullish: true }, rows, "1m")).toEqual(["15m"])
   })
 })

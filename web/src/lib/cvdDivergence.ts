@@ -326,7 +326,18 @@ export function divergencesByLevel(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "
   const one = (level: DivLevel) => {
     const divs = cvdDivergences(levelPoints(zz, level), times, cvd, volAvg, 0, opts)
       .filter((d) => (d.kind.startsWith("Regular") ? opts.regular : opts.hidden))
-    return { count: divs.length, newest: divs.at(-1) ?? null }
+    return { count: divs.length, newest: divs.at(-1) ?? null, all: divs }
   }
   return { "10": one("10"), "3": one("3"), "1": one("1") }
+}
+
+/** The other timeframes with a divergence the same way (bullish / bearish) over the same time
+ *  (2026-12-03): a lower-timeframe divergence backed by a higher one is the stronger read. A
+ *  divergence's last candle runs `minutes` past its start, so touching counts. */
+export function alsoOnTimeframes(span: { fromMs: number; toMs: number; bullish: boolean },
+                                 rows: ReadonlyArray<{ tf: string; minutes: number; divs: ReadonlyArray<{ kind: DivergenceKind; fromMs: number; toMs: number }> }>,
+                                 own: string): string[] {
+  return rows.filter((r) => r.tf !== own && r.divs.some((d) =>
+    d.kind.endsWith("Bullish") === span.bullish && d.fromMs <= span.toMs && d.toMs + r.minutes * 60_000 >= span.fromMs))
+    .map((r) => r.tf)
 }
