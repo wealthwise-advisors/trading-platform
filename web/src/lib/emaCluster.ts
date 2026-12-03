@@ -4,8 +4,10 @@
  *   EMA spread = (max(EMA9, EMA20, EMA50) - min(...)) / EMA50;  tight cluster when spread <= delta
  *   (/ES: delta 0.0003 - 0.0008, his example 0.0005; stocks 0.002).
  *
- * And for /ES, |EMA9 - EMA20| in points against his per-timeframe matrix: Compression /
- * Healthy trend / Overextended. Points decide the zone; the ATR multiple is shown alongside.
+ * For /ES and /MES on 1m - 1h, |EMA9 - EMA20| against the per-timeframe matrix decides instead:
+ * Compression / Healthy trend / Overextended / Neutral, by its multiple of ATR(14) by default.
+ * Answers to the open points, 2026-12-03: zones up to 1 hour, none on 3m; the table decides where
+ * it has the timeframe, delta per timeframe elsewhere; gaps are Neutral; ATR(14) decides; ES = MES.
  */
 import type { ReadoutLine } from "./chartReadout"
 
@@ -14,42 +16,61 @@ export function emaSpread(e9: number | null | undefined, e20: number | null | un
   return (Math.max(e9, e20, e50) - Math.min(e9, e20, e50)) / e50
 }
 
-/** Sir's /ES matrix, |EMA9 - EMA20| in points: [minutes, compression below, trend from, trend to,
- *  overextended above]. Rows he sent: 1m to 1h. shortcut: 3m, 2h, 4h, Daily, Weekly are not in his
- *  table yet (it stops at 1 hour) -- no zone is shown there until he sends them. */
-const ES_ZONES: readonly (readonly [number, number, number, number, number])[] = [
-  [1, 1.5, 3.0, 6.0, 9.0],
-  [5, 3.0, 5.25, 10.25, 14.75],
-  [10, 4.5, 7.5, 14.75, 20.75],
-  [15, 6.0, 9.5, 19.25, 26.75],
-  [20, 7.5, 11.75, 23.75, 32.5],
-  [30, 9.5, 14.75, 29.5, 40.75],
-  [45, 11.75, 18.5, 37.0, 50.25],
-  [60, 14.75, 22.25, 44.5, 59.25],
+/** The /ES matrix from the specification, |EMA9 - EMA20|: [minutes, then in points: compression
+ *  below, trend from, trend to, overextended above; then the same four as multiples of ATR(14)].
+ *  1m to 1h only, no 3m (answer 1, 2026-12-03). 1h's overextended ATR value, cut off in the table,
+ *  sent later the same day: > 2.25x (237 ticks). */
+const ES_ZONES: readonly (readonly [number, number, number, number, number, number, number, number, number | null])[] = [
+  [1, 1.5, 3.0, 6.0, 9.0, 0.15, 0.25, 0.6, 0.85],
+  [5, 3.0, 5.25, 10.25, 14.75, 0.2, 0.35, 0.8, 1.1],
+  [10, 4.5, 7.5, 14.75, 20.75, 0.25, 0.4, 0.95, 1.3],
+  [15, 6.0, 9.5, 19.25, 26.75, 0.3, 0.5, 1.15, 1.5],
+  [20, 7.5, 11.75, 23.75, 32.5, 0.35, 0.55, 1.25, 1.65],
+  [30, 9.5, 14.75, 29.5, 40.75, 0.4, 0.65, 1.4, 1.85],
+  [45, 11.75, 18.5, 37.0, 50.25, 0.45, 0.75, 1.55, 2.0],
+  [60, 14.75, 22.25, 44.5, 59.25, 0.5, 0.85, 1.75, 2.25],
 ]
 
-export type EsZone = "compression" | "trend" | "overextended" | "between"
+export type EsZone = "compression" | "trend" | "overextended" | "neutral"
+export type ZoneBasis = "atr" | "points"
 
 export function esZoneRow(minutes: number) {
   return ES_ZONES.find((r) => r[0] === minutes) ?? null
 }
 
-/** The zone for |EMA9 - EMA20| = `pts` on a `minutes` chart; null where sir's table has no row. */
-export function esZone(pts: number, minutes: number): EsZone | null {
+/** The zone for |EMA9 - EMA20| = `pts` on a `minutes` chart: by its multiple of ATR(14) by default
+ *  (answer 4), else by points; points too while ATR has no value yet. null where the table has no row. */
+export function esZone(pts: number, minutes: number, atrValue: number | null, by: ZoneBasis = "atr"): EsZone | null {
   const row = esZoneRow(minutes)
   if (!row) return null
-  const [, squeeze, lo, hi, over] = row
-  if (pts < squeeze) return "compression"
-  if (pts > over) return "overextended"
-  if (pts >= lo && pts <= hi) return "trend"
-  return "between"   // the gaps in his table (e.g. 5m: 3.00 - 5.25); asked what to call them
+  const useAtr = by === "atr" && !!atrValue
+  const v = useAtr ? pts / atrValue! : pts
+  const [squeeze, lo, hi] = useAtr ? [row[5], row[6], row[7]] : [row[1], row[2], row[3]]
+  if (v < squeeze) return "compression"
+  if (useAtr && row[8] != null ? v > row[8] : pts > row[4]) return "overextended"
+  if (v >= lo && v <= hi) return "trend"
+  return "neutral"   // the gaps between zones (answer 3)
 }
 
-/** Runs of bars [from, to] where the spread is a tight cluster: the green band on the chart. */
-export function clusterRuns(spread: readonly (number | null)[], delta: number): [number, number][] {
+/** Compression per bar (answer 2): where the table has the timeframe (/ES, /MES) it decides;
+ *  elsewhere the EMA spread against that timeframe's delta. */
+export function compressionFlags(e9: readonly (number | null | undefined)[], e20: readonly (number | null | undefined)[],
+                                 e50: readonly (number | null | undefined)[], atrs: readonly (number | null)[],
+                                 minutes: number | null, es: boolean, delta: number, by: ZoneBasis): boolean[] {
+  const table = es && minutes != null && !!esZoneRow(minutes)
+  return e9.map((a, i) => {
+    const b = e20[i]
+    if (table) return a != null && b != null ? esZone(Math.abs(a - b), minutes!, atrs[i] ?? null, by) === "compression" : false
+    const sp = emaSpread(a, b, e50[i])
+    return sp != null && sp <= delta
+  })
+}
+
+/** Runs of compression bars [from, to]: the green band on the chart. */
+export function clusterRuns(flags: readonly boolean[]): [number, number][] {
   const out: [number, number][] = []
-  spread.forEach((s, i) => {
-    if (s == null || s > delta) return
+  flags.forEach((on, i) => {
+    if (!on) return
     const last = out[out.length - 1]
     if (last && last[1] === i - 1) last[1] = i
     else out.push([i, i])
@@ -76,26 +97,29 @@ export const ZONE_WORDS: Record<EsZone, [string, string]> = {
   compression: ["Compression", "#22c55e"],
   trend: ["Healthy trend", "#3b82f6"],
   overextended: ["Overextended", "#f97316"],
-  between: ["Between zones", "#94a3b8"],
+  neutral: ["Neutral", "#94a3b8"],
 }
 
-/** The EMA Cluster box in the Data panel, in words. */
+/** The EMA Cluster box in the Data panel, in words. Where the table has the timeframe the zone
+ *  decides; elsewhere the spread against delta does. */
 export function emaClusterLines(x: { e9: number | null; e20: number | null; e50: number | null; atr: number | null;
-                                     delta: number; minutes: number | null; es: boolean; tick?: number }): ReadoutLine[] {
+                                     delta: number; minutes: number | null; es: boolean; tick?: number; by?: ZoneBasis }): ReadoutLine[] {
   const spread = emaSpread(x.e9, x.e20, x.e50)
   if (spread == null || x.e9 == null || x.e20 == null) return []
-  const tight = spread <= x.delta
   const pts = Math.abs(x.e9 - x.e20)
+  const table = x.es && x.minutes != null && !!esZoneRow(x.minutes)
+  const tight = spread <= x.delta
   const lines: ReadoutLine[] = [
-    { label: "EMA spread", value: `${(spread * 100).toFixed(3)}% · ${tight ? "tight cluster" : "not clustered"}`,
-      valueColor: tight ? ZONE_WORDS.compression[1] : undefined },
+    table ? { label: "EMA spread", value: `${(spread * 100).toFixed(3)}%` }
+          : { label: "EMA spread", value: `${(spread * 100).toFixed(3)}% · ${tight ? "tight cluster" : "not clustered"} (δ ${(x.delta * 100).toFixed(2)}%)`,
+              valueColor: tight ? ZONE_WORDS.compression[1] : undefined },
     { label: "EMA 9 − EMA 20", value: `${pts.toFixed(2)} pts${x.tick ? ` (${Math.round(pts / x.tick)} ticks)` : ""}` },
   ]
   if (x.atr) lines.push({ label: "vs ATR(14)", value: `${(pts / x.atr).toFixed(2)}×` })
-  if (x.es && x.minutes != null) {
-    const zone = esZone(pts, x.minutes)
-    lines.push(zone ? { label: "Zone", value: ZONE_WORDS[zone][0], valueColor: ZONE_WORDS[zone][1] }
-                    : { label: "Zone", value: "no thresholds for this timeframe yet", valueColor: "#64748b" })
+  if (table) {
+    const by = x.by ?? "atr"
+    const zone = esZone(pts, x.minutes!, x.atr, by)!
+    lines.push({ label: "Zone", value: `${ZONE_WORDS[zone][0]} · by ${by === "atr" && x.atr ? "ATR(14)" : "points"}`, valueColor: ZONE_WORDS[zone][1] })
   }
   return lines
 }

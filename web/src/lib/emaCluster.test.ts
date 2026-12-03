@@ -1,38 +1,60 @@
 import { describe, expect, it } from "vitest"
-import { atr, clusterRuns, emaClusterLines, emaSpread, esZone } from "./emaCluster"
+import { atr, clusterRuns, compressionFlags, emaClusterLines, emaSpread, esZone } from "./emaCluster"
 
-describe("EMA Cluster -- sir's email, 2026-12-03", () => {
+describe("EMA Cluster -- sir's email and his answers, 2026-12-03", () => {
   it("spread = (highest EMA - lowest) / EMA 50: his stock and /ES examples", () => {
-    expect(emaSpread(100.12, 100.05, 99.98)).toBeCloseTo(0.0014, 4)          // tight at 0.002
-    expect(emaSpread(103.5, 101.8, 99.98)).toBeCloseTo(0.0352, 4)            // trending, too wide
-    expect(emaSpread(7412.25, 7410.75, 7409.5)).toBeCloseTo(0.000371, 6)     // /ES 5m, tight at 0.0005
+    expect(emaSpread(100.12, 100.05, 99.98)).toBeCloseTo(0.0014, 4)
+    expect(emaSpread(103.5, 101.8, 99.98)).toBeCloseTo(0.0352, 4)
+    expect(emaSpread(7412.25, 7410.75, 7409.5)).toBeCloseTo(0.000371, 6)
     expect(emaSpread(null, 1, 1)).toBeNull()
   })
-  it("/ES zones from |EMA 9 - EMA 20| in points, per timeframe", () => {
-    expect(esZone(2.75, 5)).toBe("compression")       // < 3.00
-    expect(esZone(7, 5)).toBe("trend")                // 5.25 - 10.25
-    expect(esZone(15, 5)).toBe("overextended")        // > 14.75
-    expect(esZone(4, 5)).toBe("between")              // in the gap 3.00 - 5.25
-    expect(esZone(1, 60)).toBe("compression")
-    expect(esZone(60, 60)).toBe("overextended")       // > 59.25
-    expect(esZone(2, 3)).toBeNull()                   // 3m: not in sir's table yet
+  it("zones by ATR(14) by default (answer 4): 5m -- under 0.20x, 0.35-0.80x, over 1.10x", () => {
+    expect(esZone(2, 5, 20)).toBe("compression")       // 0.10x
+    expect(esZone(10, 5, 20)).toBe("trend")            // 0.50x
+    expect(esZone(30, 5, 20)).toBe("overextended")     // 1.50x
+    expect(esZone(5, 5, 20)).toBe("neutral")           // 0.25x: between zones (answer 3)
   })
-  it("tight-cluster runs, for the green band", () => {
-    expect(clusterRuns([0.0001, 0.0002, 0.001, 0.0003, null, 0.0004], 0.0005)).toEqual([[0, 1], [3, 3], [5, 5]])
+  it("zones by points when chosen", () => {
+    expect(esZone(2.75, 5, 20, "points")).toBe("compression")   // < 3.00
+    expect(esZone(7, 5, 20, "points")).toBe("trend")            // 5.25 - 10.25
+    expect(esZone(15, 5, 20, "points")).toBe("overextended")    // > 14.75
+    expect(esZone(4, 5, 20, "points")).toBe("neutral")
+  })
+  it("1h Overextended: > 2.25x ATR (sir, 2026-12-03; 237 ticks = 59.25 pts by points)", () => {
+    expect(esZone(230, 60, 100)).toBe("overextended") // 2.30x
+    expect(esZone(200, 60, 100)).toBe("neutral")      // 2.00x: past trend (1.75x), short of 2.25x
+    expect(esZone(60, 60, 100, "points")).toBe("overextended")
+  })
+  it("no zones on 3m or above 1h (answer 1); no ATR yet falls back to points", () => {
+    expect(esZone(2, 3, 20)).toBeNull()
+    expect(esZone(2, 240, 20)).toBeNull()
+    expect(esZone(2.75, 5, null)).toBe("compression")
+  })
+  it("compression: the table decides where it has the timeframe, else that timeframe's delta (answer 2)", () => {
+    const e9 = [7412.25, 7420], e20 = [7410.75, 7410], e50 = [7409.5, 7409.5], atrs = [20, 20]
+    // 5m: by the table (ATR) -- bar 0: 1.5 pts = 0.075x compression; bar 1: 10 pts = 0.5x trend
+    expect(compressionFlags(e9, e20, e50, atrs, 5, true, 0.0005, "atr")).toEqual([true, false])
+    // 4h: no table row, delta decides -- bar 0 spread 0.000371 <= 0.0005; bar 1 0.0014 > 0.0005
+    expect(compressionFlags(e9, e20, e50, atrs, 240, true, 0.0005, "atr")).toEqual([true, false])
+    // not /ES: always delta
+    expect(compressionFlags(e9, e20, e50, atrs, 5, false, 0.0005, "atr")).toEqual([true, false])
+  })
+  it("runs of compression, for the green band", () => {
+    expect(clusterRuns([true, true, false, true, false, true])).toEqual([[0, 1], [3, 3], [5, 5]])
   })
   it("ATR(14), Wilder", () => {
     const bars = Array.from({ length: 20 }, () => ({ h: 102, l: 100, c: 101 }))
     expect(atr(bars, 14)[13]).toBeCloseTo(2, 6)
     expect(atr(bars, 14)[12]).toBeNull()
   })
-  it("the Data panel box in words", () => {
-    const lines = emaClusterLines({ e9: 7412.25, e20: 7410.75, e50: 7409.5, atr: 15, delta: 0.0005, minutes: 5, es: true, tick: 0.25 })
-    const text = lines.map((l) => `${l.label}|${l.value}`)
-    expect(text).toContain("EMA spread|0.037% · tight cluster")
-    expect(text).toContain("EMA 9 − EMA 20|1.50 pts (6 ticks)")
-    expect(text).toContain("vs ATR(14)|0.10×")
-    expect(text).toContain("Zone|Compression")
-    expect(emaClusterLines({ e9: 103.5, e20: 101.8, e50: 99.98, atr: null, delta: 0.002, minutes: 5, es: false })
-      .map((l) => `${l.label}|${l.value}`)).toEqual(["EMA spread|3.521% · not clustered", "EMA 9 − EMA 20|1.70 pts"])
+  it("the Data panel box: the table timeframes name the zone and what decided it", () => {
+    const text = emaClusterLines({ e9: 7412.25, e20: 7410.75, e50: 7409.5, atr: 15, delta: 0.0005, minutes: 5, es: true, tick: 0.25, by: "atr" })
+      .map((l) => `${l.label}|${l.value}`)
+    expect(text).toEqual(["EMA spread|0.037%", "EMA 9 − EMA 20|1.50 pts (6 ticks)", "vs ATR(14)|0.10×", "Zone|Compression · by ATR(14)"])
+  })
+  it("the Data panel box elsewhere: delta decides", () => {
+    const text = emaClusterLines({ e9: 7412.25, e20: 7410.75, e50: 7409.5, atr: null, delta: 0.0005, minutes: 240, es: true, tick: 0.25, by: "atr" })
+      .map((l) => `${l.label}|${l.value}`)
+    expect(text).toEqual(["EMA spread|0.037% · tight cluster (δ 0.05%)", "EMA 9 − EMA 20|1.50 pts (6 ticks)"])
   })
 })

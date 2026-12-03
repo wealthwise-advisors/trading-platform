@@ -67,7 +67,7 @@ import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsS
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
-import { atr as atrSeries, clusterRuns, emaClusterLines, emaSpread } from "@/lib/emaCluster"
+import { atr as atrSeries, clusterRuns, compressionFlags, emaClusterLines } from "@/lib/emaCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
@@ -2115,24 +2115,26 @@ export function CandlestickChart({
       }
     }
   }
-  // EMA Cluster (2026-12-03): a soft band on price wherever EMA 9 / 20 / 50 are a tight cluster.
-  const emaSpreadSeries = emaClusterOn
-    ? t.map((_, i) => emaSpread(indicators.ema9?.[i], indicators.ema20?.[i], indicators.ema50?.[i])) : []
+  // EMA Cluster (2026-12-03): a soft band on price wherever the EMAs are in compression -- by the
+  // zone table on /ES 1m - 1h, by that timeframe's delta elsewhere.
+  const emaAtr = useMemo(() => (emaClusterOn ? atrSeries(bars, 14) : []), [emaClusterOn, bars])
+  const isEs = /^M?ES$/i.test(symbol ?? "")
+  const emaMinutes = timeframeMinutes(interval)
+  const emaDelta = ({ 3: ss.ema.d3m, 120: ss.ema.d2h, 240: ss.ema.d4h, 1440: ss.ema.d1d, 10080: ss.ema.d1w } as Record<number, number>)[emaMinutes ?? 0] ?? ss.ema.delta
   if (emaClusterOn) {
     const step = barStepMs(t) || 60_000
-    for (const [a, b] of clusterRuns(emaSpreadSeries, ss.ema.delta)) {
+    const flags = compressionFlags(indicators.ema9 ?? [], indicators.ema20 ?? [], indicators.ema50 ?? [], emaAtr, emaMinutes, isEs, emaDelta, ss.ema.by)
+    for (const [a, b] of clusterRuns(flags)) {
       shapes.push({ type: "rect", xref: "x", yref: "y domain" as Shape["yref"], x0: t[a],
                     x1: t[b + 1] ?? new Date(new Date(t[b]).getTime() + step).toISOString().slice(0, 19),
                     y0: 0, y1: 1, fillcolor: ss.ema.shade, opacity: 0.13, line: { width: 0 }, layer: "below" } as Partial<Shape>)
     }
   }
-  const emaAtr = useMemo(() => (emaClusterOn ? atrSeries(bars, 14) : []), [emaClusterOn, bars])
-  const isEs = /^M?ES$/i.test(symbol ?? "")
   const emaClusterBox = emaClusterOn ? (i: number) => ({
     title: "EMA Cluster",
     lines: emaClusterLines({ e9: indicators.ema9?.[i] ?? null, e20: indicators.ema20?.[i] ?? null, e50: indicators.ema50?.[i] ?? null,
-                             atr: emaAtr[i] ?? null, delta: ss.ema.delta, minutes: timeframeMinutes(interval), es: isEs,
-                             tick: isEs ? 0.25 : undefined }),
+                             atr: emaAtr[i] ?? null, delta: emaDelta, minutes: emaMinutes, es: isEs,
+                             tick: isEs ? 0.25 : undefined, by: ss.ema.by }),
   }) : undefined
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
@@ -3138,7 +3140,7 @@ export function CandlestickChart({
   }
   if (emaClusterOn) {
     legendEntries.push({ label: "EMA Cluster", color: ss.ema.shade, kind: "band",
-                         note: `soft band where EMA 9, 20 and 50 sit within ${(ss.ema.delta * 100).toFixed(2)}% of each other` })
+                         note: "soft band where EMA 9, 20 and 50 are in compression" })
   }
   if (divOn) {
     legendEntries.push(
@@ -3586,8 +3588,8 @@ export function CandlestickChart({
         summary: `Bands ${vwapLevels.map((l) => `±${l}`).join(" ") || "none"} · resets each session`,
         settings: vwapSettings, settingsLabel: "VWAP settings" },
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterOn, onChange: setEmaClusterOn,
-        title: `EMA 9 / 20 / 50 within ${(ss.ema.delta * 100).toFixed(2)}% of each other`,
-        summary: `Tight at ${(ss.ema.delta * 100).toFixed(2)}% · zones from |EMA 9 − EMA 20|`, settings: <EmaClusterSettings /> },
+        title: "EMA 9 / 20 / 50 squeezing together",
+        summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
         title: `${vpBins} rows, value area ${vpValueArea}%`,
         summary: `${vpBins} rows · value area ${vpValueArea}% · per ${vpTimePer.toLowerCase()}`,

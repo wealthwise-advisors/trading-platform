@@ -18,8 +18,9 @@ export interface StudySettings {
   /** weakUp / weakDown (2026-12-02) replace up / down: bars under the filter are grey, not a
    *  signal colour (sir asked why small green bars showed under 60%). numbers: the value on
    *  each bar past the filter. */
-  /** EMA Cluster (2026-12-03): tight when (max - min of EMA 9/20/50) / EMA 50 <= delta. */
-  ema: { delta: number; shade: string }
+  /** EMA Cluster (2026-12-03): tight when (max - min of EMA 9/20/50) / EMA 50 <= that timeframe's
+   *  delta; on /ES 1m - 1h the zone table decides, by ATR(14) or points. */
+  ema: { by: "atr" | "points"; d3m: number; d2h: number; d4h: number; d1d: number; d1w: number; delta: number; shade: string }
   delta: { filter: number; weakUp: string; weakDown: string; bigUp: string; bigDown: string; numbers: boolean; extras: boolean }
   /** marks: Peak / Low and "Buyers took over" / "Sellers took over" on the CVD row. */
   cvd: { up: string; down: string; confluence: string; line: string; marks: boolean; extras: boolean }
@@ -36,7 +37,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   stochrsi: { rsiLength: 14, kPeriod: 14, dPeriod: 3, slowing: 1, overbought: 80, oversold: 20,
               kColor: "#ff6b6b", dColor: "#e040fb", width: 1.5, dash: "solid" },
   zones: { above: "#ff5252", below: "#00c853" },
-  ema: { delta: 0.0005, shade: "#22c55e" },
+  ema: { by: "atr", d3m: 0.0005, d2h: 0.0005, d4h: 0.0005, d1d: 0.0005, d1w: 0.0005, delta: 0.0005, shade: "#22c55e" },
   delta: { filter: 60, weakUp: "#64748b", weakDown: "#64748b", bigUp: "#2979ff", bigDown: "#ff9100", numbers: true, extras: true },
   cvd: { up: "#22d3ee", down: "#f472b6", confluence: "#ffd54f", line: "#22d3ee", marks: true, extras: true },
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,

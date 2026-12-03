@@ -11,10 +11,16 @@ export function EmaClusterSettings() {
   const set = (p: Partial<typeof v>) => update("ema", p)
   return (
     <div className="space-y-2">
-      <FieldGroup title="Inputs">
-        <NumberField label="tight below δ" value={v.delta} min={0.0001} max={0.05} step={0.0001} aria="EMA cluster threshold"
-                     onChange={(n) => set({ delta: n })}
-                     help="EMA spread = (highest of EMA 9 / 20 / 50 − lowest) ÷ EMA 50. At or under δ the three are a tight cluster and the price chart is shaded. /ES: 0.0003 – 0.0008; stocks: 0.002. Default: 0.0005." />
+      <FieldGroup title="Zones">
+        <ChoiceField label="decided by" value={v.by} options={[["atr", "ATR(14)"], ["points", "Points"]]} onChange={(b) => set({ by: b })}
+                     help="/ES and /MES on 1m to 1h: |EMA 9 − EMA 20| against the zone table, as a multiple of ATR(14) or in points. The table decides Compression there, and the green band. Default: ATR(14)." />
+      </FieldGroup>
+      <FieldGroup title="δ where there is no table">
+        {([["d3m", "3m"], ["d2h", "2h"], ["d4h", "4h"], ["d1d", "Daily"], ["d1w", "Weekly"], ["delta", "other"]] as const).map(([k, name]) => (
+          <NumberField key={k} label={name} value={v[k]} min={0.0001} max={0.05} step={0.0001} aria={`EMA cluster threshold ${name}`}
+                       onChange={(n) => set({ [k]: n })}
+                       help="EMA spread = (highest of EMA 9 / 20 / 50 − lowest) ÷ EMA 50. At or under δ the three are a tight cluster and the price chart is shaded. Default: 0.0005." />
+        ))}
       </FieldGroup>
       <FieldGroup title="Colours">
         <ColorField label="cluster band" value={v.shade} onChange={(c) => set({ shade: c })} aria="EMA cluster band colour" />

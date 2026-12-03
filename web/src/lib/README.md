@@ -19,7 +19,7 @@
 | 🧪 **Testing** | Each `X.ts` has an `X.test.ts` beside it |
 | ⚠️ **`types.ts` is a mirror** | It must match [`schemas`](../../../api/schemas) or the UI drops fields silently |
 | 📁 **Path** | `web/src/lib/` |
-| 📦 **Holds** | `98` files · `12,403` lines |
+| 📦 **Holds** | `98` files · `12,448` lines |
 
 
 ---
@@ -79,7 +79,7 @@
 | [`volumeProfileShapes.test.ts`](volumeProfileShapes.test.ts) | 🧪 Tests for [`volumeProfileShapes.ts`](volumeProfileShapes.ts). | 151 |
 | [`cvdDivergence.ts`](cvdDivergence.ts) | 📈 Order flow: Volume Delta, CVD, divergences on 10 / 3 / 1 Leg, and every line the chart and Data panel say about them, in plain words. | 445 |
 | [`cvdDivergence.test.ts`](cvdDivergence.test.ts) | 🧪 Tests for [`cvdDivergence.ts`](cvdDivergence.ts). | 352 |
-| [`emaCluster.ts`](emaCluster.ts) | 🗜 EMA Cluster: the 9/20/50 spread, tight-cluster runs, ATR(14), and the /ES zone per timeframe. | 101 |
+| [`emaCluster.ts`](emaCluster.ts) | 🗜 EMA Cluster: the 9/20/50 spread, the /ES zone table (ATR(14) or points), compression per bar, ATR(14). | 125 |
 | [`elliottWords.ts`](elliottWords.ts) | 🌊 The Elliott Wave hover in plain words — pattern, times, prices, why not fully checked, each Fibonacci ratio against its guide values. | 61 |
 | [`accountSettings.ts`](accountSettings.ts) | ☁️ Settings and chart templates kept on the server. | 221 |
 | [`alertEvents.ts`](alertEvents.ts) | 🔔 Alerts the server saw hit: which to announce, and how. | 48 |
@@ -141,7 +141,7 @@
 | [`volumeProfile.test.ts`](volumeProfile.test.ts) | 🧪 Tests for [`volumeProfile.ts`](volumeProfile.ts). | 54 |
 | [`vpPlotStyles.test.ts`](vpPlotStyles.test.ts) | 🧪 Tests for [`vpPlotStyles.ts`](vpPlotStyles.ts). | 180 |
 | [`vwapLevels.test.ts`](vwapLevels.test.ts) | 🧪 Tests for [`vwapLevels.ts`](vwapLevels.ts). | 61 |
-| [`emaCluster.test.ts`](emaCluster.test.ts) | 🧪 Tests for [`emaCluster.ts`](emaCluster.ts). | 38 |
+| [`emaCluster.test.ts`](emaCluster.test.ts) | 🧪 Tests for [`emaCluster.ts`](emaCluster.ts). | 59 |
 
 
 ---
