@@ -3122,7 +3122,7 @@ table.grid-table { border-collapse: separate; border-spacing: 0;
    labels against bright aligned values, the status as a pill with a live dot. Times New Roman
    stays for the numbers (user, 2026-11-29). */
 .cdp-status {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
   font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted-foreground);
   background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.14);
 }

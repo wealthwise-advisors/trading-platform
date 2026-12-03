@@ -424,9 +424,10 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
         )}
         {createPortal(
           <div data-testid="chart-data-window" className="cdp-list" data-live={live}>
-            <div className="cdp-status"><i aria-hidden />
-              {live === "pinned" ? "Pinned · Esc to let go" : live === "cursor" ? "At the cursor"
-                : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)} · Esc to clear` : "Latest bar"}
+            {/* One short line: the Esc hint is in the hover, it wrapped the pill onto two lines (2026-12-03). */}
+            <div className="cdp-status" title={live === "pinned" || live === "rested" ? "Esc to clear" : undefined}><i aria-hidden />
+              {live === "pinned" ? "Pinned" : live === "cursor" ? "At the cursor"
+                : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)}` : "Latest bar"}
             </div>
             {shown.map(renderBox)}
           </div>,
