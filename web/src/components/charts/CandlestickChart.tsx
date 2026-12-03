@@ -67,7 +67,7 @@ import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsS
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
-import { atr as atrSeries, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
+import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
@@ -85,7 +85,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { useQuery } from "@tanstack/react-query"
-import { formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
+import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
   VOLUME_AVG_COLOR, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageWithContext,
   volumeAxisMax, volumeBarColors, type VolumeContext,
@@ -2121,21 +2121,33 @@ export function CandlestickChart({
   const isEs = /^M?ES$/i.test(symbol ?? "")
   const emaMinutes = timeframeMinutes(interval)
   const emaDelta = emaDeltaFor(emaMinutes, ss.ema)
+  // Each cluster is a box over its own price range, edged green / red by the way price broke out
+  // (grey: not yet); its details are in the Data panel, not on the chart.
+  const clusters = emaClusterOn
+    ? clusterDetails(clusterRuns(compressionFlags(indicators.ema9 ?? [], indicators.ema20 ?? [], indicators.ema50 ?? [],
+                                                  emaAtr, emaMinutes, isEs, emaDelta, ss.ema.by)), bars)
+    : []
   if (emaClusterOn) {
     const step = barStepMs(t) || 60_000
-    const flags = compressionFlags(indicators.ema9 ?? [], indicators.ema20 ?? [], indicators.ema50 ?? [], emaAtr, emaMinutes, isEs, emaDelta, ss.ema.by)
-    for (const [a, b] of clusterRuns(flags)) {
-      shapes.push({ type: "rect", xref: "x", yref: "y domain" as Shape["yref"], x0: t[a],
-                    x1: t[b + 1] ?? new Date(new Date(t[b]).getTime() + step).toISOString().slice(0, 19),
-                    y0: 0, y1: 1, fillcolor: ss.ema.shade, opacity: 0.13, line: { width: 0 }, layer: "below" } as Partial<Shape>)
+    for (const c of clusters) {
+      shapes.push({ type: "rect", xref: "x", yref: "y", x0: t[c.from],
+                    x1: t[c.to + 1] ?? new Date(new Date(t[c.to]).getTime() + step).toISOString().slice(0, 19),
+                    y0: c.low, y1: c.high, fillcolor: ss.ema.shade, opacity: 0.22, layer: "below",
+                    line: { width: 2, color: BREAKOUT_COLORS[c.breakout ?? "none"] } } as Partial<Shape>)
     }
   }
-  const emaClusterBox = emaClusterOn ? (i: number) => ({
-    title: "EMA Cluster",
-    lines: emaClusterLines({ e9: indicators.ema9?.[i] ?? null, e20: indicators.ema20?.[i] ?? null, e50: indicators.ema50?.[i] ?? null,
-                             atr: emaAtr[i] ?? null, delta: emaDelta, minutes: emaMinutes, es: isEs,
-                             tick: isEs ? 0.25 : undefined, by: ss.ema.by }),
-  }) : undefined
+  const emaClusterBox = emaClusterOn ? (i: number) => {
+    const inside = clusters.find((c) => i >= c.from && i <= c.to)
+    const last = inside ?? [...clusters].reverse().find((c) => c.to < i)
+    return {
+      title: "EMA Cluster",
+      lines: [...emaClusterLines({ e9: indicators.ema9?.[i] ?? null, e20: indicators.ema20?.[i] ?? null, e50: indicators.ema50?.[i] ?? null,
+                                   atr: emaAtr[i] ?? null, delta: emaDelta, minutes: emaMinutes, es: isEs,
+                                   tick: isEs ? 0.25 : undefined, by: ss.ema.by }),
+              ...(last ? [{ label: inside ? "This cluster" : "Last cluster", value: "", kind: "heading" as const },
+                          ...clusterLines(last, (k) => cursorTimeLabel(t[k]))] : [])],
+    }
+  } : undefined
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
     // Labels open toward the middle, so one near either edge is not cut off.

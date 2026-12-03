@@ -78,6 +78,51 @@ export function clusterRuns(flags: readonly boolean[]): [number, number][] {
   return out
 }
 
+export type ClusterInfo = { from: number; to: number; high: number; low: number
+                            breakout: "up" | "down" | null; at: number | null; move: number | null }
+
+/** What each cluster led to (2026-12-03, "just a greenish shade, nothing is there"): its price
+ *  range, the first close outside that range within `look` bars, and how far price went past the
+ *  edge over the next `look` bars. A squeeze is only worth showing for the breakout after it. */
+export function clusterDetails(runs: readonly [number, number][], bars: ReadonlyArray<{ h: number; l: number; c: number }>,
+                               look = 20): ClusterInfo[] {
+  return runs.map(([from, to]) => {
+    const inside = bars.slice(from, to + 1)
+    const high = Math.max(...inside.map((b) => b.h)), low = Math.min(...inside.map((b) => b.l))
+    let breakout: ClusterInfo["breakout"] = null, at: number | null = null
+    for (let k = to + 1; k < Math.min(bars.length, to + 1 + look); k++) {
+      if (bars[k].c > high) { breakout = "up"; at = k; break }
+      if (bars[k].c < low) { breakout = "down"; at = k; break }
+    }
+    let move: number | null = null
+    if (at != null) {
+      const after = bars.slice(at, at + look)
+      move = breakout === "up" ? Math.max(...after.map((b) => b.h)) - high : low - Math.min(...after.map((b) => b.l))
+    }
+    return { from, to, high, low, breakout, at, move }
+  })
+}
+
+export const BREAKOUT_COLORS = { up: "#22c55e", down: "#ef4444", none: "#94a3b8" } as const
+
+const px = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** The cluster's lines in the Data panel; `time` names a bar. */
+export function clusterLines(c: ClusterInfo, time: (i: number) => string): ReadoutLine[] {
+  const n = c.to - c.from + 1
+  const [a, b] = [time(c.from), time(c.to)]
+  const sameDay = a.split(" ")[0] === b.split(" ")[0]
+  return [
+    { label: "Cluster", value: `${n} bar${n === 1 ? "" : "s"}` },
+    { label: "Time", value: `${a} → ${sameDay ? b.slice(b.indexOf(" ") + 1) : b}` },
+    { label: "Range", value: `${px(c.low)} – ${px(c.high)} (${(c.high - c.low).toFixed(2)} pts)` },
+    c.breakout
+      ? { label: "Breakout", value: `${c.breakout === "up" ? "Up" : "Down"} · ${time(c.at!)}`, valueColor: BREAKOUT_COLORS[c.breakout] }
+      : { label: "Breakout", value: "None yet", valueColor: BREAKOUT_COLORS.none },
+    ...(c.move != null ? [{ label: "Move after", value: `${c.breakout === "up" ? "+" : "−"}${c.move.toFixed(2)} pts` }] : []),
+  ]
+}
+
 /** Average True Range, Wilder's smoothing; null until `length` bars. */
 export function atr(bars: ReadonlyArray<{ h: number; l: number; c: number }>, length = 14): (number | null)[] {
   const out: (number | null)[] = []

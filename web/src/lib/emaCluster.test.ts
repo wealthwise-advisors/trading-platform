@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { atr, clusterRuns, ema, emaClusterNow, compressionFlags, emaClusterLines, emaSpread, esZone } from "./emaCluster"
+import { atr, clusterDetails, clusterLines, clusterRuns, ema, emaClusterNow, compressionFlags, emaClusterLines, emaSpread, esZone } from "./emaCluster"
 
 describe("EMA Cluster -- sir's email and his answers, 2026-12-03", () => {
   it("spread = (highest EMA - lowest) / EMA 50: his stock and /ES examples", () => {
@@ -74,5 +74,32 @@ describe("EMA Cluster for the Market Grid's newest bar (2026-12-03)", () => {
     const flat = Array.from({ length: 80 }, () => ({ h: 7410.5, l: 7409.5, c: 7410 }))
     expect(emaClusterNow(flat, 3, true, { by: "atr", delta: 0.0005 })).toMatchObject({ zone: null, tight: true })
     expect(emaClusterNow([], 5, true, { by: "atr", delta: 0.0005 })).toBeNull()
+  })
+})
+
+describe("cluster breakout (2026-12-03: the band says where price went after the squeeze)", () => {
+  const bar = (h: number, l: number, c: number) => ({ h, l, c })
+  // bars 1-3 are the cluster (range 99-101); bar 5 closes above 101, then runs to 106.
+  const bars = [bar(100, 99, 100), bar(101, 99, 100), bar(100.5, 99.5, 100), bar(101, 99, 100.5),
+                bar(101, 100, 100.8), bar(103, 101, 102.5), bar(106, 102, 105), bar(104, 103, 103.5)]
+  it("range of the cluster bars, first close outside it, furthest move past the edge", () => {
+    const [c] = clusterDetails([[1, 3]], bars)
+    expect(c).toMatchObject({ from: 1, to: 3, high: 101, low: 99, breakout: "up", at: 5, move: 5 })
+  })
+  it("down, and no breakout while price stays inside", () => {
+    const down = [bar(100, 99, 100), bar(100, 99, 99.5), bar(99, 96, 96.5), bar(98, 95, 97)]
+    expect(clusterDetails([[0, 1]], down)[0]).toMatchObject({ breakout: "down", at: 2, move: 4 })
+    expect(clusterDetails([[0, 1]], down.slice(0, 2))[0]).toMatchObject({ breakout: null, at: null, move: null })
+  })
+  it("the Data panel lines for a candle inside the cluster", () => {
+    const [c] = clusterDetails([[1, 3]], bars)
+    const lines = clusterLines(c, (i) => `t${i}`)
+    expect(lines.map((l) => l.label)).toEqual(["Cluster", "Time", "Range", "Breakout", "Move after"])
+    expect(lines[0].value).toBe("3 bars")
+    expect(lines[1].value).toBe("t1 → t3")
+    expect(clusterLines(c, (i) => `12/2 ${i}:00 PM`)[1].value).toBe("12/2 1:00 PM → 3:00 PM")
+    expect(lines[2].value).toBe("99.00 – 101.00 (2.00 pts)")
+    expect(lines[3].value).toBe("Up · t5")
+    expect(lines[4].value).toBe("+5.00 pts")
   })
 })
