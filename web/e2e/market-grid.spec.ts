@@ -586,11 +586,13 @@ test("Live state shows sir's order flow: Volume Delta, Delta %, CVD and CVD Dive
   await loadAndPlay(page)
   const table = page.locator("table.grid-table").first()
   const headers = (await table.locator("thead tr:last-child th").allInnerTexts()).map((h) => h.trim().toUpperCase())
-  const at = ["BUYER CONTROL", "VOLUME DELTA", "DELTA %", "CVD", "CVD DIVERGENCE", "LAST SIGNAL"].map((h) => headers.indexOf(h))
+  // ZONE: EMA Cluster's column (2026-12-03), between the order flow and the signal.
+  const at = ["BUYER CONTROL", "VOLUME DELTA", "DELTA %", "CVD", "CVD DIVERGENCE", "ZONE", "LAST SIGNAL"].map((h) => headers.indexOf(h))
   expect(at.every((i, k) => i >= 0 && i === at[0] + k)).toBe(true)          // side by side, after Buyer Control
   const groups = (await table.locator("thead tr.grp-row th").allInnerTexts()).map((g) => g.trim().toUpperCase())
   expect(groups).toContain("ORDER FLOW")
-  const [, iD, iP, iC, iV] = at
+  expect(groups).toContain("EMA CLUSTER")
+  const [, iD, iP, iC, iV, iZ] = at
   const rows = await table.locator("tbody tr").evaluateAll((trs) =>
     trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent!.trim())))
   expect(rows.length).toBeGreaterThan(0)
@@ -599,6 +601,7 @@ test("Live state shows sir's order flow: Volume Delta, Delta %, CVD and CVD Dive
     expect(c[iP]).toMatch(/^([+-]?\d+\.\d%|—)$/)
     expect(c[iC]).toMatch(/^([+-]?[\d,]+|—)$/)
     expect(c[iV]).toMatch(/^((Hidden|Regular) (Bullish|Bearish) \d+\.\d( strong)? · .+|—)$/)
+    expect(c[iZ]).toMatch(/^((Compression|Neutral|Healthy trend|Overextended)( · \d+\.\d\d×)?|Tight cluster|Not clustered|—)$/)
     // Delta % is Delta over the candle's volume, so their signs agree.
     if (c[iD] !== "—" && c[iD] !== "0") expect(c[iP].startsWith("-")).toBe(c[iD].startsWith("-"))
   }

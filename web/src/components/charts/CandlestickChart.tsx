@@ -67,7 +67,7 @@ import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsS
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
-import { atr as atrSeries, clusterRuns, compressionFlags, emaClusterLines } from "@/lib/emaCluster"
+import { atr as atrSeries, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
@@ -2120,7 +2120,7 @@ export function CandlestickChart({
   const emaAtr = useMemo(() => (emaClusterOn ? atrSeries(bars, 14) : []), [emaClusterOn, bars])
   const isEs = /^M?ES$/i.test(symbol ?? "")
   const emaMinutes = timeframeMinutes(interval)
-  const emaDelta = ({ 3: ss.ema.d3m, 120: ss.ema.d2h, 240: ss.ema.d4h, 1440: ss.ema.d1d, 10080: ss.ema.d1w } as Record<number, number>)[emaMinutes ?? 0] ?? ss.ema.delta
+  const emaDelta = emaDeltaFor(emaMinutes, ss.ema)
   if (emaClusterOn) {
     const step = barStepMs(t) || 60_000
     const flags = compressionFlags(indicators.ema9 ?? [], indicators.ema20 ?? [], indicators.ema50 ?? [], emaAtr, emaMinutes, isEs, emaDelta, ss.ema.by)

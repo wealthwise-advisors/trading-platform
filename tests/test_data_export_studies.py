@@ -29,6 +29,7 @@ COLUMNS = (["Open", "High", "Low", "Close", "Volume", "VolumeAvg (20)", "Buyers 
             "EMA 9", "EMA 20", "EMA 50", "VWAP"] + BANDS
            + ["RSI(2)", "FullK", "FullD", "RSI(13)", "MFI",
               "Volume Delta", "Delta %", "CVD",
+              "EMA spread %", "EMA 9 − EMA 20", "ATR(14)", "vs ATR(14)", "EMA Cluster",
               "Price Zone", "VAHigh", "VAH Match", "POC", "POC Match", "VALow", "VAL Match",
               "Swing", "10 Leg", "10 Leg Tag", "3 Leg", "3 Leg Tag",
               "Volume Breakeven", "50% Equilibrium", "Buyer Control", "Buyer Control %"])
@@ -156,3 +157,24 @@ def test_excel_sheets_and_levels(bars):
 @pytest.mark.parametrize("fmt", ["pdf", "docx"])
 def test_pdf_and_word_still_build(fmt):
     assert len(_export(fmt).content) > 1000
+
+
+def test_ema_cluster_columns_use_the_apps_words(table):
+    """EMA Cluster (2026-12-03): the export says what the chart's Data panel says."""
+    words = {"Compression", "Neutral", "Healthy trend", "Overextended", "Tight cluster", "Not clustered"}
+    vals = table["EMA Cluster"].dropna()
+    assert len(vals) and set(vals) <= words
+    ok = table["ATR(14)"].notna() & table["EMA 9 − EMA 20"].notna()
+    assert ((table.loc[ok, "vs ATR(14)"] - table.loc[ok, "EMA 9 − EMA 20"] / table.loc[ok, "ATR(14)"]).abs() < 0.01).all()
+
+
+def test_ema_cluster_follows_the_apps_settings():
+    """The export takes the EMA Cluster gear's settings (2026-12-03): zones by points instead of
+    ATR(14), and the delta for timeframes without zones."""
+    def zones(**extra):
+        return _read(_export(**extra).text)["EMA Cluster"].dropna()
+    by_atr, by_pts = zones(), zones(ema_by="points")
+    assert len(by_atr) == len(by_pts) and (by_atr != by_pts).any()
+    tight = lambda z: (z == "Tight cluster").sum()                                   # noqa: E731
+    assert tight(zones(timeframe="3m", ema_delta=0.05)) > tight(zones(timeframe="3m", ema_delta=0.0001))
+    assert client.get("/api/data/export", params={**PARAMS, "ema_by": "volume"}).status_code == 422

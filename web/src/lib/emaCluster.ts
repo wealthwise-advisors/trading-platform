@@ -123,3 +123,34 @@ export function emaClusterLines(x: { e9: number | null; e20: number | null; e50:
   }
   return lines
 }
+
+/** EMA of `values`, as pandas ewm(span, adjust=False): seeded with the first value. */
+export function ema(values: readonly number[], span: number): number[] {
+  const a = 2 / (span + 1)
+  const out: number[] = []
+  values.forEach((v, i) => out.push(i ? a * v + (1 - a) * out[i - 1] : v))
+  return out
+}
+
+/** The Market Grid's EMA Cluster cell (2026-12-03): the newest bar's zone and whether it is in
+ *  compression, from that timeframe's candles. shortcut: EMAs start at the first candle the grid
+ *  holds, so EMA 50 needs ~50 candles before it matches the chart's to the tick. */
+export function emaClusterNow(bars: ReadonlyArray<{ h: number; l: number; c: number }>, minutes: number | null, es: boolean,
+                              opts: { by: ZoneBasis; delta: number }) {
+  if (!bars.length) return null
+  const closes = bars.map((b) => b.c), n = bars.length - 1
+  const e9 = ema(closes, 9)[n], e20 = ema(closes, 20)[n], e50 = ema(closes, 50)[n]
+  const atrNow = atr(bars, 14)[n]
+  const pts = Math.abs(e9 - e20)
+  const table = es && minutes != null && !!esZoneRow(minutes)
+  const zone = table ? esZone(pts, minutes!, atrNow, opts.by) : null
+  const spread = emaSpread(e9, e20, e50)!
+  return { zone, tight: table ? zone === "compression" : spread <= opts.delta, spread, pts,
+           atrX: atrNow ? pts / atrNow : null, by: table && opts.by === "atr" && atrNow ? "ATR(14)" : "points" }
+}
+
+/** The delta for a timeframe where the zone table has no row: 3m, 2h, 4h, Daily, Weekly each have
+ *  their own (answer 2, 2026-12-03); any other the general one. */
+export function emaDeltaFor(minutes: number | null, set: { d3m: number; d2h: number; d4h: number; d1d: number; d1w: number; delta: number }): number {
+  return ({ 3: set.d3m, 120: set.d2h, 240: set.d4h, 1440: set.d1d, 10080: set.d1w } as Record<number, number>)[minutes ?? 0] ?? set.delta
+}

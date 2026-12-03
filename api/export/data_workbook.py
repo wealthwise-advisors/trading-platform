@@ -35,6 +35,8 @@ VWAP = "E879F9"                                                # vwapStyle.vwap
 CVD = "22D3EE"                                                 # CandlestickChart.tsx CVD_LINE
 #: Volume Delta bars (CandlestickChart.tsx): grey under ±60 % (not a signal, 2026-12-02), blue / orange past it.
 DELTA_UP, DELTA_DOWN, DELTA_BIG_UP, DELTA_BIG_DOWN = "64748B", "64748B", "2979FF", "FF9100"
+EMA_ZONE_COLORS = {"Compression": "22C55E", "Tight cluster": "22C55E", "Healthy trend": "3B82F6",
+                   "Overextended": "F97316", "Neutral": "94A3B8"}
 #: Market Grid (ReplayPage.tsx, index.css): VAHigh / VALow text, Price Zone words, and the
 #: POC Match level palette (pocColumns.ts POC_LEVEL_PALETTE), coloured lowest level first.
 GRID_VAH, GRID_VAL = "FF3B30", "2F80FF"
@@ -82,6 +84,8 @@ def _column_style(name: str, vwap_levels) -> tuple[str, str]:
              "FullD": (STOCH_D, OSC_FMT), "RSI(13)": (OSC_LINE, OSC_FMT), "MFI": (MFI_LINE, OSC_FMT),
              "Volume Delta": (TEXT, '+#,##0;-#,##0;0'), "Delta %": (TEXT, '+0.0"%";-0.0"%";0.0"%"'),
              "CVD": (CVD, '+#,##0;-#,##0;0'),
+             "EMA spread %": (TEXT, '0.000"%"'), "EMA 9 − EMA 20": (TEXT, PRICE_FMT),
+             "ATR(14)": (TEXT, PRICE_FMT), "vs ATR(14)": (TEXT, '0.00"×"'), "EMA Cluster": (TEXT, "General"),
              # The Market Grid's colours (ReplayPage.tsx): VAHigh red, POC white, VALow blue.
              "VAHigh": (GRID_VAH, PRICE_FMT), "POC": ("FFFFFF", PRICE_FMT), "VALow": (GRID_VAL, PRICE_FMT),
              "VAH Match": (TEXT, "0"), "POC Match": (TEXT, "0"), "VAL Match": (TEXT, "0"),
@@ -181,6 +185,11 @@ def _bars_sheet(ws, table: pd.DataFrame, meta: ExportMeta, vwap_levels) -> None:
                 dc = (DELTA_BIG_UP if p > 60 else DELTA_UP) if d >= 0 else (DELTA_BIG_DOWN if p < -60 else DELTA_DOWN)
                 for c in ("Volume Delta", "Delta %"):
                     ws[f"{col[c]}{r}"].font = Font(name=MONO, size=10, bold=abs(p) > 60, color=dc)
+        if "EMA Cluster" in col:
+            # The app's zone colours (web/src/lib/emaCluster.ts ZONE_WORDS).
+            c = ws[f"{col['EMA Cluster']}{r}"]
+            if c.value in EMA_ZONE_COLORS:
+                c.font = Font(name=MONO, size=10, bold=True, color=EMA_ZONE_COLORS[c.value])
         for tag in ("10 Leg Tag", "3 Leg Tag"):
             v = ws[f"{col[tag]}{r}"].value
             if v in ("HH", "LH", "H", "EH"):
@@ -240,6 +249,12 @@ def _key_sheet(ws, meta: ExportMeta, columns: list[str], vwap_levels) -> None:
                                   "Schwab gives no bid/ask volume), and that as % of its volume. Green / red; "
                                   "blue / orange past ±60 %.",
         "CVD": "Cumulative Volume Delta: the running total of Volume Delta, restarting at 6 PM, midnight and 8 AM ET.",
+        "EMA spread %": "(Highest - lowest of EMA 9 / 20 / 50) / EMA 50, in %.",
+        "EMA 9 − EMA 20 / ATR(14) / vs ATR(14)": "The gap between EMA 9 and EMA 20 in points, the Average True Range "
+                                                 "(14, Wilder's), and the gap as a multiple of it.",
+        "EMA Cluster": "/ES and /MES on 1m to 1h: the zone by the multiple of ATR(14) -- Compression, Neutral, "
+                       "Healthy trend or Overextended. Other timeframes: Tight cluster when the spread is at or "
+                       "under 0.05 %, else Not clustered.",
         "Price Zone": "Where the candle closed among its levels (Market Grid): at or above VAHigh Buy / Reversal, "
                       "VWAP to VAHigh Breakout, below VWAP No trade, at or below VALow Short / Reversal.",
         "VAHigh / POC / VALow": "Volume Profile as the Market Grid shows it on that candle: the candles up to it, "

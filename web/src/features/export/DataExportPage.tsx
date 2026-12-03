@@ -9,6 +9,9 @@ import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useZoneOffset } from "@/lib/sessionZone"
 import { ALL_CHART_TIMEFRAMES } from "@/lib/chartSetup"
+import { emaDeltaFor } from "@/lib/emaCluster"
+import { useStudySettings } from "@/store/studySettingsStore"
+import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -58,7 +61,10 @@ export function DataExportPage() {
   const dev3 = useConfigStore((s) => s.zigzagDev3)
   const dev10 = useConfigStore((s) => s.zigzagDev10)
   const tzOffset = useZoneOffset((s) => s.offset)
-  const chart = { sessionStart: session24h ? null : sessionStart, sessionEnd: session24h ? null : sessionEnd, dev3, dev10, tzOffset }
+  // The EMA Cluster gear's settings, so the file's zones are the chart's (2026-12-03).
+  const emaSet = useStudySettings((st) => st.s.ema)
+  const chart = { sessionStart: session24h ? null : sessionStart, sessionEnd: session24h ? null : sessionEnd, dev3, dev10, tzOffset,
+                  emaBy: emaSet.by, emaDelta: emaDeltaFor(timeframeMinutes(timeframe), emaSet) }
 
   const { data: dataSources } = useQuery({ queryKey: ["data-sources"], queryFn: api.dataSources })
   const { data: symbols } = useQuery({

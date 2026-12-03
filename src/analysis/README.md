@@ -17,7 +17,7 @@
 | 🧪 **Guarded by** | [`test_indicator_correctness.py`](../../tests/test_indicator_correctness.py) — 1,069 lines |
 | 📐 **Rule** | Pure functions on a frame. No I/O, no state |
 | 📁 **Path** | `src/analysis/` |
-| 📦 **Holds** | `6` files · `1,457` lines · `1` subfolders |
+| 📦 **Holds** | `10` files · `2,360` lines · `1` subfolders |
 
 
 ---
@@ -50,6 +50,7 @@
 | [`candlestick_patterns.py`](candlestick_patterns.py) | 🕯 Doji · Hammer · Engulfing · Morning/Evening Star. | 160 |
 | [`chart_patterns.py`](chart_patterns.py) | 📈 Classic patterns built on confirmed swing pivots. | 145 |
 | [`regime.py`](regime.py) | 🌤 Trending up, trending down, or choppy. | 82 |
+| [`ema_cluster.py`](ema_cluster.py) | 🗜 EMA Cluster for the Excel export — a line-for-line mirror of the browser's `emaCluster.ts`. | 102 |
 
 
 ---

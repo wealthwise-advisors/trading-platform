@@ -20,6 +20,7 @@ from api.deps import SYMBOL_PATTERN, TIMEFRAME_PATTERN, ZONES, get_contract_spec
 from api.export import formats
 from api.export.data_workbook import ExportMeta, workbook_bytes
 from api.routers.backtests import _build_provider
+from src.analysis.ema_cluster import DEFAULT_DELTA, atr as ema_atr, ema_cluster_columns
 from src.analysis.indicators import calc_volume_avg, calc_volume_profile, calc_volume_split
 from src.analysis.swing_count import swing_name
 from src.data.resample import is_daily_or_longer
@@ -96,7 +97,9 @@ def _swing_levels(df: pd.DataFrame, zz10: list[dict]) -> dict[int, tuple[float, 
 
 
 def _with_studies(df: pd.DataFrame, session_start: time_type | None,
-                  dev_3: float, dev_10: float, timeframe: str = "") -> tuple[pd.DataFrame, pd.DataFrame]:
+                  dev_3: float, dev_10: float, timeframe: str = "",
+                  symbol: str = "", ema_by: str = "atr",
+                  ema_delta: float = DEFAULT_DELTA) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The bars plus every study the chart draws, and the chart's swing points (Eastern times)."""
     ind = serializers.price_data_to_response(df, session_start)["indicators"]
     s = {k: pd.Series([np.nan if v is None else v for v in vals], index=df.index, dtype=float)
@@ -119,6 +122,10 @@ def _with_studies(df: pd.DataFrame, session_start: time_type | None,
     out["RSI(13)"], out["MFI"] = s["rsi13"], s["mfi"]
     # Sir's order-flow studies (2026-11-26): the chart's Volume Delta and CVD rows.
     out["Volume Delta"], out["Delta %"], out["CVD"] = s["delta"], s["delta_pct"], s["cvd"]
+    # EMA Cluster (2026-12-03), with the app's settings: zones on /ES 1m - 1h by ATR(14) or points,
+    # else the timeframe's delta.
+    out = out.join(ema_cluster_columns(s["ema9"], s["ema20"], s["ema50"], ema_atr(df, 14), timeframe, symbol,
+                                       by=ema_by, delta=ema_delta))
     # The Market Grid's levels per candle (sir, 2026-11-26: "where is POC match, VAH, VAL").
     # A Match column is the level's whole number, which the grid groups and colours by.
     prof = _grid_profile(df, timeframe)
@@ -192,6 +199,7 @@ def _sections(table: pd.DataFrame, swings: pd.DataFrame, levels: pd.DataFrame,
               ("VWAP bands 2.5 to 5", bands[8:]),
               ("Oscillators", ["RSI(2)", "FullK", "FullD", "RSI(13)", "MFI"]),
               ("Volume Delta and CVD", ["Volume Delta", "Delta %", "CVD"]),
+              ("EMA Cluster", ["EMA spread %", "EMA 9 − EMA 20", "ATR(14)", "vs ATR(14)", "EMA Cluster"]),
               ("Price Zone, VAH, POC, VAL", ["Price Zone", "VAHigh", "VAH Match", "POC", "POC Match",
                                              "VALow", "VAL Match"]),
               ("Swing count", ["Swing", "10 Leg", "10 Leg Tag", "3 Leg", "3 Leg Tag"]),
@@ -220,6 +228,9 @@ def export_data(
     dev_10: float = Query(0.0010, gt=0, le=0.5),
     # The sidebar's "Times in" zone, minutes added to Eastern. Only the printed times move.
     tz_offset: int = Query(0),
+    # The EMA Cluster gear: zones by ATR(14) or points, and this timeframe's delta.
+    ema_by: str = Query("atr", pattern=r"^(atr|points)$"),
+    ema_delta: float = Query(DEFAULT_DELTA, gt=0, le=0.05),
 ):
     if format not in _FORMATS:
         raise HTTPException(400, f"format must be one of {sorted(_FORMATS)}")
@@ -263,7 +274,7 @@ def export_data(
         raise HTTPException(400, f"No {symbol} data returned for {start} → {end} "
                                  f"from the {data_source} source.")
 
-    table, swings = _with_studies(df, session_start, dev_3, dev_10, timeframe)
+    table, swings = _with_studies(df, session_start, dev_3, dev_10, timeframe, symbol, ema_by, ema_delta)
     levels = _levels(df)
     # Everything is worked out on Eastern bars; only the printed clock moves to the chosen zone.
     zone, shift = ZONES[tz_offset], timedelta(minutes=tz_offset)

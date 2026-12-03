@@ -64,7 +64,7 @@ import { Settings2, Columns3 } from "lucide-react"
 import { SettingsWindow, StudiesPanel, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { VolumeAvgPanel } from "@/components/charts/VolumeAvgPanel"
-import { DeltaSettings, DivergenceSettings } from "@/components/charts/OrderFlowSettings"
+import { DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
 import { SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { useConfigStore } from "@/store/configStore"
 import { daysFor } from "@/lib/chartSetup"
@@ -93,6 +93,8 @@ import {
 import { delta as signed, price } from "@/lib/priceFormat"
 import { buyerControl, swingBreakeven } from "@/lib/swingStrength"
 import { orderFlowNow } from "@/lib/cvdDivergence"
+import { emaClusterNow, emaDeltaFor, ZONE_WORDS } from "@/lib/emaCluster"
+import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import type { SwingStretch } from "@/lib/types"
 
 type Status = "idle" | "loading" | "ready" | "playing" | "paused" | "done"
@@ -357,7 +359,7 @@ const HIDDEN_COLS_KEY = "autotrader.grid.hiddenCols"
 const COLUMN_SETS: [string, string[]][] = [
   ["Bar", ["Time", "OHLC", "Volume"]],
   ["Levels", ["Price zone", "Resistance level", "Breakout zone", "Equilibrium core · POC", "Support floor"]],
-  ["Analysis", ["Trade", "Swing", "Order flow", "Signal"]],
+  ["Analysis", ["Trade", "Swing", "Order flow", "EMA Cluster", "Signal"]],
 ]
 
 export function ReplayPage() {
@@ -1444,6 +1446,20 @@ export function ReplayPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTfKey, panes, swings, volCtx, volLength, divSet])
 
+  /** EMA Cluster per timeframe (2026-12-03, "for all timeframe"): the newest bar's zone on /ES
+   *  1m - 1h, the tight-cluster check by that timeframe's delta elsewhere -- the chart's rules. */
+  const emaSet = useStudySettings((st) => st.s.ema)
+  const emaNow = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof emaClusterNow>>()
+    const es = /^M?ES$/i.test(symbol)
+    for (const tf of shownTimeframes) {
+      const m = timeframeMinutes(tf)
+      if (panes[tf]) out.set(tf, emaClusterNow(panes[tf].bars, m, es, { by: emaSet.by, delta: emaDeltaFor(m, emaSet) }))
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownTfKey, panes, emaSet, symbol])
+
   /** POC Match and POC vs Avg, over exactly the timeframes on screen. */
   // ── POC Match / POC vs Avg on the Consolidated tape ────────────────
   /*
@@ -1507,7 +1523,7 @@ export function ReplayPage() {
     )
   }
   const liveGroups = gridGroups([["Time", 3, "grp-time"], ["OHLC", 5, "grp-ohlc"], ["Volume", 4, "grp-vol"], ["Trade", 3, "grp-trade"]],
-                                [["Swing", 7, "grp-swing"], ["Order flow", 4, "grp-flow"], ["Signal", 1, "grp-sig"]])
+                                [["Swing", 7, "grp-swing"], ["Order flow", 4, "grp-flow"], ["EMA Cluster", 1, "grp-ema"], ["Signal", 1, "grp-sig"]])
   const tapeGroups = gridGroups([["Time", 3, "grp-time"], ["OHLC", 5, "grp-ohlc"], ["Volume", 4, "grp-vol"]], [["Trade", 2, "grp-trade"]], true)
   /** Hides a switched-off group's cells by position. display:none, not a collapsed
    *  <col>: Chrome still sizes the row from collapsed cells, which left rows 200px tall.
@@ -1648,6 +1664,10 @@ export function ReplayPage() {
           summary: `10 Leg swings · min ${divSet.minStrength} · strong > ${divSet.strongAbove}`, settingsLabel: "CVD Divergence settings",
           settings: <DivergenceSettings /> },
       ] },
+    { key: "ema", label: "EMA Cluster", aria: "Show EMA Cluster column", checked: colsOn(["EMA Cluster"]),
+      onChange: (on) => showCols(["EMA Cluster"], on),
+      summary: `/ES 1m–1h: zones by ${emaSet.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`,
+      settingsLabel: "EMA Cluster settings", settings: <EmaClusterSettings /> },
   ] }]
   /** "X vs Avg" header: the name, and the average it measures from in brackets. */
   const vsAvgHeader = (name: string, average: number | null, title: string) => (
@@ -2889,6 +2909,8 @@ export function ReplayPage() {
                           title="Cumulative Volume Delta: the running total, restarting at 6 PM, midnight and 8 AM ET">CVD</th>
                       <th className="text-left p-2 font-medium whitespace-nowrap"
                           title="The newest divergence between two consecutive 10 Leg swing highs or lows and CVD, with its strength (|ΔCVD| ÷ VolumeAvg 20; under 1.5 not shown, over 3 strong)">CVD Divergence</th>
+                      <th className="text-left p-2 font-medium whitespace-nowrap"
+                          title="The newest candle's EMA 9 / 20 / 50: on /ES 1m to 1h its zone from |EMA 9 − EMA 20| (Compression, Neutral, Healthy trend, Overextended); elsewhere whether the three are a tight cluster">Zone</th>
                       <th className="text-left p-2 font-medium">Last signal</th>
                     </tr>
                   </thead>
@@ -3050,6 +3072,17 @@ export function ReplayPage() {
                                   {dv ? `${dv.kind} ${dv.strength.toFixed(1)}${dv.strong ? " strong" : ""} · ${inTz(dv.to.t)}` : <span className="text-muted-foreground font-normal">—</span>}
                                 </td>
                               </>
+                            )
+                          })()}
+                          {(() => {
+                            const e = emaNow.get(tf) ?? null
+                            const word = !e ? null : e.zone ? ZONE_WORDS[e.zone] : e.tight ? ["Tight cluster", ZONE_WORDS.compression[1]] : ["Not clustered", undefined]
+                            return (
+                              <td className="p-2 whitespace-nowrap font-semibold" data-testid={`ema-${tf}`} style={word?.[1] ? { color: word[1] } : undefined}
+                                  title={e ? `EMA 9 − EMA 20 ${e.pts.toFixed(2)} pts${e.atrX != null ? ` · ${e.atrX.toFixed(2)}× ATR(14)` : ""} · spread ${(e.spread * 100).toFixed(3)}%${e.zone ? ` · by ${e.by}` : ""}` : undefined}>
+                                {word ? <>{word[0]}{e?.zone && e.atrX != null && <span className="text-muted-foreground font-normal"> · {e.atrX.toFixed(2)}×</span>}</>
+                                      : <span className="text-muted-foreground font-normal">—</span>}
+                              </td>
                             )
                           })()}
                           {/* Two lines at most; the full reason is on hover. Unclamped, the

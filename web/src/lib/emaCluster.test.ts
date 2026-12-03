@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { atr, clusterRuns, compressionFlags, emaClusterLines, emaSpread, esZone } from "./emaCluster"
+import { atr, clusterRuns, ema, emaClusterNow, compressionFlags, emaClusterLines, emaSpread, esZone } from "./emaCluster"
 
 describe("EMA Cluster -- sir's email and his answers, 2026-12-03", () => {
   it("spread = (highest EMA - lowest) / EMA 50: his stock and /ES examples", () => {
@@ -56,5 +56,23 @@ describe("EMA Cluster -- sir's email and his answers, 2026-12-03", () => {
     const text = emaClusterLines({ e9: 7412.25, e20: 7410.75, e50: 7409.5, atr: null, delta: 0.0005, minutes: 240, es: true, tick: 0.25, by: "atr" })
       .map((l) => `${l.label}|${l.value}`)
     expect(text).toEqual(["EMA spread|0.037% · tight cluster (δ 0.05%)", "EMA 9 − EMA 20|1.50 pts (6 ticks)"])
+  })
+})
+
+describe("EMA Cluster for the Market Grid's newest bar (2026-12-03)", () => {
+  it("ema matches pandas ewm(span, adjust=False)", () => {
+    // pandas: pd.Series([1, 2, 3, 4]).ewm(span=3, adjust=False).mean() -> 1, 1.5, 2.25, 3.125
+    expect(ema([1, 2, 3, 4], 3)).toEqual([1, 1.5, 2.25, 3.125])
+  })
+  it("a flat market is a tight cluster in Compression; a strong run-up is Overextended", () => {
+    const flat = Array.from({ length: 80 }, () => ({ h: 7410.5, l: 7409.5, c: 7410 }))
+    expect(emaClusterNow(flat, 5, true, { by: "atr", delta: 0.0005 })).toMatchObject({ zone: "compression", tight: true })
+    const run = Array.from({ length: 80 }, (_, i) => ({ h: 7400 + i * 2 + 1, l: 7400 + i * 2 - 1, c: 7400 + i * 2 }))
+    expect(emaClusterNow(run, 5, true, { by: "atr", delta: 0.0005 })).toMatchObject({ zone: "overextended", tight: false })
+  })
+  it("no zone off the table (3m) or off /ES: delta decides tight", () => {
+    const flat = Array.from({ length: 80 }, () => ({ h: 7410.5, l: 7409.5, c: 7410 }))
+    expect(emaClusterNow(flat, 3, true, { by: "atr", delta: 0.0005 })).toMatchObject({ zone: null, tight: true })
+    expect(emaClusterNow([], 5, true, { by: "atr", delta: 0.0005 })).toBeNull()
   })
 })
