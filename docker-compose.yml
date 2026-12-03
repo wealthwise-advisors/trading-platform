@@ -52,6 +52,8 @@ services:
       AUTOTRADER_COMMIT: "${AUTOTRADER_COMMIT:-unknown}"
       # Swagger UI + /openapi.json. The deploy sets 0; local dev leaves it on.
       AUTOTRADER_ENABLE_DOCS: "${AUTOTRADER_ENABLE_DOCS:-}"
+      # GlitchTip project DSN for server errors (api/error_tracking.py). Empty = off.
+      AUTOTRADER_ERROR_DSN: "${AUTOTRADER_ERROR_DSN:-}"
 
       # Sign-in was removed on 2026-10-16. The OAuth client ids and secrets,
       # mail (Resend/SMTP), SMS and CAPTCHA settings that used to be passed in
@@ -79,6 +81,10 @@ services:
     build:
       context: web
       dockerfile: Dockerfile
+      args:
+        # The same GlitchTip project, for browser crash reports; baked in at build. Empty = off.
+        VITE_AUTOTRADER_ERROR_DSN: "${AUTOTRADER_ERROR_DSN:-}"
+        VITE_AUTOTRADER_RELEASE: "${AUTOTRADER_COMMIT:-}"
     image: autotrader-web:1.0.0
     restart: unless-stopped
     logging: *default-logging

@@ -856,6 +856,18 @@ the routes — it is what any future multi-account setup would rest on.
 
 </details>
 
+<details>
+<summary><b>Error tracking</b> — GlitchTip, off until a DSN is set</summary>
+<br>
+
+- **What** — server errors and browser crashes go to one [GlitchTip](https://glitchtip.com) project (open source, Sentry-compatible)
+- **Switch** — `AUTOTRADER_ERROR_DSN` in `.env`; docker-compose hands it to the API and bakes it into the web build. Empty = nothing is sent
+- **Sent** — error type, message, stack, page path, browser user-agent, release, time; the server error carries the same `error_id` the user sees
+- **Never sent** — cookies, headers, query strings, request bodies, local variables, IP address, machine name, log breadcrumbs
+- **Code** — [`api/error_tracking.py`](api/error_tracking.py), [`web/src/lib/crashReporter.ts`](web/src/lib/crashReporter.ts)
+
+</details>
+
 <br>
 
 ---

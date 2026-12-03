@@ -7,6 +7,10 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install
 COPY . .
+# GlitchTip DSN for browser crash reports (src/lib/crashReporter.ts); empty = off.
+ARG VITE_AUTOTRADER_ERROR_DSN=
+ARG VITE_AUTOTRADER_RELEASE=
+ENV VITE_AUTOTRADER_ERROR_DSN=$VITE_AUTOTRADER_ERROR_DSN VITE_AUTOTRADER_RELEASE=$VITE_AUTOTRADER_RELEASE
 RUN npm run build
 
 FROM nginx:1.27-alpine

@@ -23,11 +23,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import sentry_sdk
 from loguru import logger
 from importlib.metadata import version as _pkg_version, PackageNotFoundError as _PkgNotFound
 
 from api.auth import PROTECTED
 from api import alerts, research
+from api.error_tracking import init_error_tracking
 from src.data import econ_calendar
 from api.routers import (auth as auth_router, meta, backtests, replay,
                          schwab, optimize, data_export, account, quotes, live, scan, calendar)
@@ -54,6 +56,10 @@ logging.basicConfig(
     stream=sys.stdout,
     force=True,
 )
+
+# GlitchTip error tracking: off unless AUTOTRADER_ERROR_DSN is set (api/error_tracking.py).
+init_error_tracking(os.environ)
+
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
@@ -125,8 +131,13 @@ async def _unhandled_exception(request: Request, exc: Exception):
     # An error id ties what the caller sees to what the log holds, so a report
     # of "it broke" can be found without the response carrying the details.
     error_id = uuid.uuid4().hex[:12]
-    logger.exception(
-        f"[{error_id}] Unhandled error on {request.method} {request.url.path}")
+    # To GlitchTip when configured (a no-op otherwise), tagged so a report and this log line
+    # match. The tag is set before logging: the log line is what reports it first.
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("error_id", error_id)
+        logger.exception(
+            f"[{error_id}] Unhandled error on {request.method} {request.url.path}")
+        sentry_sdk.capture_exception(exc)
 
     # The reasoning above still stands for someone signed in: they own this
     # system and the message is the actionable part. It must not go to a

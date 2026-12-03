@@ -143,10 +143,11 @@
     tracking pixel</strong> in this application. Nothing here follows you
     between sites, and nothing you do is measured for marketing.</p>
     <p><strong>Crash reporting is built in but switched off.</strong> The
-    application can send a report when a page fails to render, so that a fault
-    can be found and fixed rather than waiting for somebody to describe it. It
-    is dormant unless a reporting endpoint is configured, and when it is, a
-    report carries only: the error message and its stack, the page path you
+    application can send a report when a page fails to render or the server
+    hits an unexpected error, so that a fault can be found and fixed rather than
+    waiting for somebody to describe it. Reports go to GlitchTip, an open-source
+    error tracker. It is dormant unless a GlitchTip project is configured, and
+    when it is, a report carries only: the error message and its stack, the page path you
     were on, your browser's user-agent string, the release, and the time. It
     never carries your username, your email address, your password, your
     session cookie, the contents of any request, or the query part of a URL —

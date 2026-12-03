@@ -50,6 +50,7 @@
 | File | ➜ What it does | Lines |
 |:--|:--|--:|
 | [`auth.py`](auth.py) | 🔐 No sign-in: resolves the workspace account and refuses cross-origin writes. | 83 |
+| [`error_tracking.py`](error_tracking.py) | 🚨 Server errors to GlitchTip — off unless `AUTOTRADER_ERROR_DSN` is set; no cookies, headers, queries, bodies or local variables. | 44 |
 | [`serializers.py`](serializers.py) | Turns engine objects into the JSON the UI expects; blanks VWAP on daily and weekly bars, which have no session to anchor it to. | 359 |
 | [`main.py`](main.py) | The app object: routers, CORS, logging, and the unhandled-error handler. | 200 |
 | [`store.py`](store.py) | Result cache keyed by **(user_id, backtest_id)** — a hit returns before any query, so the owner must be in the key. | 132 |

@@ -41,6 +41,8 @@ websockets>=11.0
 fastapi>=0.110.0
 uvicorn[standard]>=0.27.0
 pydantic>=2.0.0
+# Error tracking to GlitchTip (Sentry-compatible), off unless AUTOTRADER_ERROR_DSN is set
+sentry-sdk>=2.20.0
 
 # Report export (api/export/formats.py: CSV/Excel/PDF/Word)
 openpyxl>=3.1.0
