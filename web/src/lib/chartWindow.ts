@@ -118,3 +118,18 @@ export function xWindowMs(
   const pad = end >= last ? step * rightSpaceBars : 0
   return [start, end + pad]
 }
+
+/** Room for the 3 Leg numbers (2026-12-03, "the numbers have vanished"): highs are drawn above the
+ *  candles and lows below, so each side only needs room for its own points. Counting both
+ *  together hid every number at a zoom where each side had twice the space it needed. */
+export function roomForSwingNumbers(points: ReadonlyArray<{ t: string; type: string }>, win: [number, number] | undefined,
+                                    plotPx: number, pxPerPoint: number): boolean {
+  let highs = 0, lows = 0
+  for (const p of points) {
+    const ms = new Date(p.t).getTime()
+    if (win && (ms < win[0] || ms > win[1])) continue
+    if (p.type === "H") highs++
+    else lows++
+  }
+  return plotPx / Math.max(1, highs, lows) >= pxPerPoint
+}

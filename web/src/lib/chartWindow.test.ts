@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  roomForSwingNumbers,
   xWindowMs, followLiveEdge, windowIndices,
   DEFAULT_WINDOW_BARS, DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs,
 } from "./chartWindow"
@@ -177,5 +178,20 @@ describe("xWindowMs keeps the view's width at the ends of the data (2026-11-30)"
     const w = xWindowMs(t, { start: last - 10 * 60_000, end: last + 50 * 60_000 }, 2 * hour, 0)!
     expect(w[1]).toBe(last)
     expect(w[1] - w[0]).toBe(hour)
+  })
+})
+
+describe("roomForSwingNumbers -- highs above, lows below, each side counted on its own", () => {
+  const pts = Array.from({ length: 58 }, (_, i) => ({ t: new Date(Date.UTC(2026, 11, 2, 14, i * 2)).toISOString(), type: i % 2 ? "L" : "H" }))
+  it("58 alternating points on 1,400 px: 29 a side, room (counted together it was not)", () => {
+    expect(roomForSwingNumbers(pts, undefined, 1400, 30)).toBe(true)
+    expect(1400 / 58 >= 30).toBe(false)
+  })
+  it("still steps back when one side is crowded", () => {
+    expect(roomForSwingNumbers(pts, undefined, 600, 30)).toBe(false)
+  })
+  it("counts only the points in the window", () => {
+    const win: [number, number] = [Date.UTC(2026, 11, 2, 14, 0), Date.UTC(2026, 11, 2, 14, 10)]
+    expect(roomForSwingNumbers(pts, win, 100, 30)).toBe(true)   // 6 points: 3 a side, 33 px each
   })
 })

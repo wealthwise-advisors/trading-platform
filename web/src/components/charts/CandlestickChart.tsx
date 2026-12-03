@@ -45,7 +45,7 @@ const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
 const TAG_MIN_ROW_PX = 220
 import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
-import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, windowIndices, xWindowMs } from "@/lib/chartWindow"
+import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, roomForSwingNumbers, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
 import {
   PLOT_LABEL, applyPlotPatch, bubbleAnnotation, defaultPlotStyles, levelTrace,
@@ -2665,16 +2665,12 @@ export function CandlestickChart({
   // Zoomed out, the 3 Leg circles and their HH / LL tags piled on top of each
   // other (2026-11-14). Counted by points, not candles: merged candles stay wide
   // while the points, one per real bar, pile up. With less than this many pixels
-  // per 3 Leg point on screen they all step back to the small dots on the yellow
+  // per 3 Leg point a side (highs above, lows below) they all step back to the small dots on the yellow
   // line -- all of them, so the rule is the same across the chart; zoom in and
   // they return, as 1 Leg does. The hover box still names every point.
   const PX_PER_3_LEG_POINT = 30
   const shownWinForMarks = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
-  const threeLegOnScreen = zz3Labelable.filter((p) => {
-    const ms = new Date(p.t).getTime()
-    return !shownWinForMarks || (ms >= shownWinForMarks[0] && ms <= shownWinForMarks[1])
-  }).length
-  const roomFor3Leg = plotAreaPx / Math.max(1, threeLegOnScreen) >= PX_PER_3_LEG_POINT
+  const roomFor3Leg = roomForSwingNumbers(zz3Labelable, shownWinForMarks, plotAreaPx, PX_PER_3_LEG_POINT)
 
   // ── Swing numbers: white, in a circle, just outside the candle ──────────
   // Sir, 2026-11-12: one style for every number (white, in a round circle),

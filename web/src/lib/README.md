@@ -88,7 +88,7 @@
 | [`chartSetup.ts`](chartSetup.ts) | 🗓 How many days of history each timeframe loads. | 250 |
 | [`chartStyle.ts`](chartStyle.ts) | 🎨 The Style menu: chart type, candle colours, background, extended-hours shading. | 164 |
 | [`chartTheme.ts`](chartTheme.ts) | 🌗 The colours a Plotly chart is drawn in, for the current theme. | 72 |
-| [`chartWindow.ts`](chartWindow.ts) | 🪟 How much of the price chart is on screen before any zoom or pan. | 120 |
+| [`chartWindow.ts`](chartWindow.ts) | 🪟 How much of the price chart is on screen before any zoom or pan, and whether the 3 Leg numbers have room (highs and lows counted a side each). | 135 |
 | [`crashReporter.ts`](crashReporter.ts) | 🚨 Frontend crash reporting — off unless a DSN is configured. | 117 |
 | [`drawingTools.ts`](drawingTools.ts) | ✏️ Drawing tools that start as a dragged line: measure, price channel, arrow. | 80 |
 | [`econCalendar.ts`](econCalendar.ts) | 📆 Economic events on the chart, and the next high-impact one. | 64 |
@@ -119,7 +119,7 @@
 | [`chartReadout.test.ts`](chartReadout.test.ts) | 🧪 Tests for [`chartReadout.ts`](chartReadout.ts). | 185 |
 | [`chartSetup.test.ts`](chartSetup.test.ts) | 🧪 Tests for [`chartSetup.ts`](chartSetup.ts). | 273 |
 | [`chartStyle.test.ts`](chartStyle.test.ts) | 🧪 Tests for [`chartStyle.ts`](chartStyle.ts). | 100 |
-| [`chartWindow.test.ts`](chartWindow.test.ts) | 🧪 Tests for [`chartWindow.ts`](chartWindow.ts). | 181 |
+| [`chartWindow.test.ts`](chartWindow.test.ts) | 🧪 Tests for [`chartWindow.ts`](chartWindow.ts). | 197 |
 | [`drawingTools.test.ts`](drawingTools.test.ts) | 🧪 Tests for [`drawingTools.ts`](drawingTools.ts). | 62 |
 | [`econCalendar.test.ts`](econCalendar.test.ts) | 🧪 Tests for [`econCalendar.ts`](econCalendar.ts). | 43 |
 | [`fibonacci.test.ts`](fibonacci.test.ts) | 🧪 Tests for [`fibonacci.ts`](fibonacci.ts). | 67 |
