@@ -22,6 +22,22 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { Info } from "lucide-react"
+import { opensUp } from "@/lib/popPlacement"
+
+/** What is actually visible around `el`: the window, narrowed by every ancestor that clips. */
+function visibleBand(el: HTMLElement): { top: number; bottom: number } {
+  let top = 0, bottom = window.innerHeight
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    const cs = getComputedStyle(n)
+    // overflow, or a clip-path (the start console cuts its corners with one and so clips its pop-ups)
+    if (cs.overflowY !== "visible" || cs.overflowX !== "visible" || cs.clipPath !== "none") {
+      const r = n.getBoundingClientRect()
+      top = Math.max(top, r.top)
+      bottom = Math.min(bottom, r.bottom)
+    }
+  }
+  return { top, bottom }
+}
 
 export function InfoDot({
   label, children, className = "", align = "right",
@@ -35,6 +51,7 @@ export function InfoDot({
 }) {
   const [open, setOpen] = useState(false)
   const [nudge, setNudge] = useState(0)
+  const [up, setUp] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -59,11 +76,13 @@ export function InfoDot({
   // guessed at with a breakpoint, because which cards overhang depends on the
   // window width, not on the card.
   useLayoutEffect(() => {
-    if (!open) { setNudge(0); return }
+    if (!open) { setNudge(0); setUp(false); return }
     const el = panel.current
-    if (!el) return
+    if (!el || !wrap.current) return
     setNudge(0)
     const r = el.getBoundingClientRect()
+    const dot = wrap.current.getBoundingClientRect()
+    setUp(opensUp({ dotTop: dot.top, dotBottom: dot.bottom, panelHeight: r.height }, visibleBand(wrap.current)))
     const pad = 8
     if (r.right > window.innerWidth - pad) setNudge(window.innerWidth - pad - r.right)
     else if (r.left < pad) setNudge(pad - r.left)
@@ -89,7 +108,7 @@ export function InfoDot({
           role="dialog"
           aria-label={label}
           style={{ transform: `translateX(${nudge}px)` }}
-          className={`info-pop ${align === "right" ? "right-0" : "left-0"}`}
+          className={`info-pop ${align === "right" ? "right-0" : "left-0"}${up ? " info-pop-up" : ""}`}
         >
           <p className="info-pop-title">{label}</p>
           <div className="info-pop-body">{children}</div>

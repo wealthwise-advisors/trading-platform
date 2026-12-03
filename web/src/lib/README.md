@@ -19,7 +19,7 @@
 | 🧪 **Testing** | Each `X.ts` has an `X.test.ts` beside it |
 | ⚠️ **`types.ts` is a mirror** | It must match [`schemas`](../../../api/schemas) or the UI drops fields silently |
 | 📁 **Path** | `web/src/lib/` |
-| 📦 **Holds** | `98` files · `12,498` lines |
+| 📦 **Holds** | `101` files · `12,694` lines |
 
 
 ---
@@ -96,6 +96,7 @@
 | [`oscCalc.ts`](oscCalc.ts) | 📉 RSI(2), StochRSI, RSI(13) and MFI worked out in the browser — same formulas as the server. | 66 |
 | [`oscillatorStudies.ts`](oscillatorStudies.ts) | 🎚 The oscillator rows as studies you switch on and off, with their levels. | 130 |
 | [`plot.ts`](plot.ts) | 📦 The single, smaller Plotly build the app ships. | 30 |
+| [`popPlacement.ts`](popPlacement.ts) | 💬 Whether an ⓘ panel opens above its dot: when a clipping card or the window cuts it off below. | 13 |
 | [`pocColumns.ts`](pocColumns.ts) | 📊 The two POC columns of Market Grid's live-state table. | 218 |
 | [`priceAlerts.ts`](priceAlerts.ts) | 🔔 Price alerts: a level on an instrument you want to be told about. | 72 |
 | [`profileWindow.ts`](profileWindow.ts) | 🪟 Which bars a timeframe's Volume Profile is built from on Market Grid. | 45 |
@@ -128,6 +129,7 @@
 | [`oscCalc.test.ts`](oscCalc.test.ts) | 🧪 Tests for [`oscCalc.ts`](oscCalc.ts). | 25 |
 | [`oscillatorStudies.test.ts`](oscillatorStudies.test.ts) | 🧪 Tests for [`oscillatorStudies.ts`](oscillatorStudies.ts). | 106 |
 | [`plot.test.ts`](plot.test.ts) | 🧪 Tests for [`plot.ts`](plot.ts). | 37 |
+| [`popPlacement.test.ts`](popPlacement.test.ts) | 🧪 Tests for [`popPlacement.ts`](popPlacement.ts). | 17 |
 | [`pocColumns.test.ts`](pocColumns.test.ts) | 🧪 Tests for [`pocColumns.ts`](pocColumns.ts). | 237 |
 | [`profileWindow.test.ts`](profileWindow.test.ts) | 🧪 Tests for [`profileWindow.ts`](profileWindow.ts). | 59 |
 | [`profitFactor.test.ts`](profitFactor.test.ts) | 🧪 Tests for [`profitFactor.ts`](profitFactor.ts). | 89 |
