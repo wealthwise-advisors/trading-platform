@@ -251,24 +251,12 @@ def export_data(
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(400, str(exc))
 
-    # Same overnight-aware session filter as BacktestEngine.run() -- an
-    # overnight window (session_end < session_start, e.g. 16:00-15:00 for a
-    # near-24h futures session) wraps past midnight, so the valid window is
-    # time >= start OR time <= end there, not AND.
-    # Not for daily or weekly bars, which are whole sessions -- see
-    # BacktestEngine.run().
-    if not df.empty and (session_start or session_end) and not is_daily_or_longer(timeframe):
-        bar_times = df.index.time
-        if session_start and session_end:
-            if session_start <= session_end:
-                mask = (bar_times >= session_start) & (bar_times <= session_end)
-            else:
-                mask = (bar_times >= session_start) | (bar_times <= session_end)
-        elif session_start:
-            mask = bar_times >= session_start
-        else:
-            mask = bar_times <= session_end
-        df = df[mask]
+    # The chart's own session filter (end exclusive: a candle opening at 16:00 closes after the
+    # session; a copy here kept it, 391 one-minute rows to the chart's 390 -- audit, 2026-12-03).
+    # Not for daily or weekly bars, which are whole sessions -- see BacktestEngine.run().
+    if not is_daily_or_longer(timeframe):
+        from api.routers.replay import _apply_session  # replay imports backtests, as this module does
+        df = _apply_session(df, session_start, session_end)
 
     if df.empty:
         raise HTTPException(400, f"No {symbol} data returned for {start} → {end} "

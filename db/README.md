@@ -42,7 +42,7 @@
 |:--|:--|--:|
 | [`users.py`](users.py) | 👥 The workspace account, saved configurations and onboarding. The old session/OAuth tables remain in the schema, unused. | 359 |
 | [`schema.sql`](schema.sql) | 🧱 The tables. Every statement is `IF NOT EXISTS`, so applying it is idempotent. | 375 |
-| [`connection.py`](connection.py) | 🔌 Opening the file, the PRAGMAs, and applying + versioning the schema. | 243 |
+| [`connection.py`](connection.py) | 🔌 Opening the file, the PRAGMAs, and applying + versioning the schema -- once per file per process. | 267 |
 | [`backtests.py`](backtests.py) | 📊 The only module that knows the backtest table layout. | 280 |
 
 

@@ -423,9 +423,12 @@ def _tf_minutes(tf: str) -> int:
 def _run_minutes(stored) -> pd.DataFrame:
     """The run's dates as 1-minute bars, in its session, with their Delta; loaded once per run.
     Synthetic data is generated per timeframe, so its minutes would not add up to the run's bars."""
-    if stored.minutes is not None:
-        return stored.minutes
     r = stored.results
+    # Kept until a live run's chart moves past them (audit, 2026-12-03: they froze on a live day).
+    if stored.minutes is not None and not (
+            stored.data_source == "schwab" and not stored.minutes.empty
+            and stored.minutes.index.max() < r.price_data.index.max()):
+        return stored.minutes
     if stored.data_source == "synthetic":
         raise HTTPException(422, "Finer timeframes than the run need real data (Schwab or CSV): "
                                  "the demo data is made separately for each timeframe.")

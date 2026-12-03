@@ -84,6 +84,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open the database, creating and migrating it if necessary."""
     path = Path(path) if path is not None else DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
+    existed = path.exists()
 
     # timeout: if a write is in flight, wait rather than raising "database is
     # locked" immediately. detect_types is deliberately NOT set -- timestamps
@@ -98,8 +99,24 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA synchronous = NORMAL")
     conn.execute("PRAGMA foreign_keys = ON")
 
-    _init(conn, path)
+    # Schema and migrations once per file per process, not on every request (audit,
+    # 2026-12-03: each request re-ran the script and two table-wide UPDATEs under the write
+    # lock). A file deleted and made again is a new file, so it is set up again.
+    key = str(path.resolve())
+    # The version is still read every time (one query): a file another build moved on must
+    # be refused, not written to (see the end of _init).
+    current = existed and key in _READY and conn.execute(
+        "SELECT MAX(version) AS v FROM schema_version").fetchone()["v"] == SCHEMA_VERSION
+    if not current:
+        _init(conn, path)
+        # With no account yet, ownerless rows wait for the next connection (_backfill_ownership).
+        if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            _READY.add(key)
     return conn
+
+
+#: Database files already set up by this process.
+_READY: set[str] = set()
 
 
 def _add_missing_columns(conn: sqlite3.Connection) -> list[str]:

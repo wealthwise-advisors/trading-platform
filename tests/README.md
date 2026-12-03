@@ -2,7 +2,7 @@
 
 # 🧪 The Test Suite
 
-**2,227 tests. Four of them decide whether the app is safe to expose.**
+**2,494 tests. Four of them decide whether the app is safe to expose.**
 
 ![tests](https://img.shields.io/badge/tests-2227-22c55e?style=flat-square) ![files](https://img.shields.io/badge/files-33-0ea5e9?style=flat-square) ![pytest](https://img.shields.io/badge/pytest-3.12-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
 
@@ -67,7 +67,8 @@
 | [`test_replay_session_message.py`](test_replay_session_message.py) | 💬 Session messages over the socket. | 120 |
 | [`test_engine.py`](test_engine.py) | ▶️ Engine smoke tests on synthetic data. | 57 |
 | [`_isolation_helpers.py`](_isolation_helpers.py) | A minimal result object. Underscore-prefixed so pytest ignores it. | 37 |
-| [`test_timeframe_views.py`](test_timeframe_views.py) | 🔀 One run seen on another timeframe: larger by resampling, finer from the run's own minutes (real data only). | 86 |
+| [`test_timeframe_views.py`](test_timeframe_views.py) | 🔀 One run seen on another timeframe: larger by resampling, finer from the run's own minutes (real data only), reloaded once a live chart moves past them. | 114 |
+| [`test_db_connect_once.py`](test_db_connect_once.py) | 🔌 The database is set up once per file per process, and again for a file made anew. | 25 |
 | [`test_volume_delta.py`](test_volume_delta.py) | 📈 Volume Delta built from 1-minute candles: every timeframe adds up, CVD restarts each session. | 174 |
 | [`test_ema_cluster.py`](test_ema_cluster.py) | 🗜 EMA Cluster in Python: the same cases as the browser's tests, so chart, Market Grid and Excel agree. | 47 |
 

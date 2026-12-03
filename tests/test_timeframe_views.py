@@ -84,3 +84,31 @@ def test_a_finer_timeframe_on_real_data_loads_the_runs_minutes(monkeypatch):
     three = client.get(f"/api/backtests/{bid}/zigzag?timeframe=3m")
     assert three.status_code == 200
     assert calls == ["1m"]                       # loaded once, kept for the next timeframe
+
+
+def test_a_live_runs_minutes_are_reloaded_once_the_chart_has_moved_past_them(monkeypatch):
+    """2026-12-03 audit: a live Schwab run's 1m / 3m views were loaded once and froze while the
+    chart kept moving, so the Divergences tab mixed fresh 10m counts with stale 1m ones."""
+    from api import store
+    from api.routers import backtests as bt
+    bid = _run_5m()
+    stored = next(v for (u, k), v in store._store.items() if k == bid)
+    stored.data_source = "schwab"
+    newest = stored.results.price_data.index.max()
+    calls = []
+
+    class FakeProvider:
+        def load(self, symbol, start, end, timeframe):
+            calls.append(timeframe)
+            idx = pd.date_range(newest - pd.Timedelta(minutes=59), newest + pd.Timedelta(minutes=4), freq="1min")
+            return pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 5.0}, index=idx)
+    monkeypatch.setattr(bt, "_build_provider", lambda *a, **k: FakeProvider())
+    client.get(f"/api/backtests/{bid}/price-data?timeframe=1m")
+    client.get(f"/api/backtests/{bid}/price-data?timeframe=1m")
+    assert calls == ["1m"]                        # the minutes still cover the run: kept
+    # live refresh adds a newer bar to the run
+    extra = stored.results.price_data.iloc[[-1]].copy()
+    extra.index = [newest + pd.Timedelta(minutes=30)]
+    stored.results.price_data = pd.concat([stored.results.price_data, extra])
+    client.get(f"/api/backtests/{bid}/price-data?timeframe=1m")
+    assert calls == ["1m", "1m"]                  # the chart moved past them: loaded again

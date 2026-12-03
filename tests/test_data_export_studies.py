@@ -178,3 +178,13 @@ def test_ema_cluster_follows_the_apps_settings():
     tight = lambda z: (z == "Tight cluster").sum()                                   # noqa: E731
     assert tight(zones(timeframe="3m", ema_delta=0.05)) > tight(zones(timeframe="3m", ema_delta=0.0001))
     assert client.get("/api/data/export", params={**PARAMS, "ema_by": "volume"}).status_code == 422
+
+
+def test_session_end_is_exclusive_like_the_chart():
+    """2026-12-03 audit: the export kept the candle opening at 16:00 (391 one-minute rows) while
+    the chart, backtest and replay end at 15:59 (390). A candle opening on the end closes after it."""
+    r = _export(timeframe="1m", start="2026-11-17", end="2026-11-17", session_end="10:00")
+    times = _read(r.text).index.time
+    assert max(times) < pd.Timestamp("10:00").time()
+    assert min(times) >= pd.Timestamp("09:30").time()
+    assert len(times) == 30          # 09:30 ... 09:59
