@@ -162,7 +162,7 @@ V1_LIMITATIONS: tuple[str, ...] = (
     "Zigzag wave A/C hosts (also valid per LD-01/ED-01) are not searched, "
     "because corrections are classified after diagonals in the pipeline.",
     "IMP-02 and the correction five-wave gates cannot be evaluated at scale 1 "
-    "(no finer scale exists). Candidates there are UNDECIDABLE, never passed "
+    "(no finer scale exists). Patterns there are shown as not fully checked, never passed "
     "or failed (D-14). How many impulses escape this depends on how much data "
     "is analysed, not on the rule: at <=7,189 bars no impulse ever confirmed "
     "above scale 1, but over 60,000-bar slices 14 GATED scale-2 impulses "

@@ -19,7 +19,7 @@
 | 🧪 **Testing** | Each `X.ts` has an `X.test.ts` beside it |
 | ⚠️ **`types.ts` is a mirror** | It must match [`schemas`](../../../api/schemas) or the UI drops fields silently |
 | 📁 **Path** | `web/src/lib/` |
-| 📦 **Holds** | `48` files · `6,652` lines |
+| 📦 **Holds** | `98` files · `12,403` lines |
 
 
 ---
@@ -77,6 +77,71 @@
 | [`resample.test.ts`](resample.test.ts) | 🧪 Tests for [`resample.ts`](resample.ts). | 234 |
 | [`sessionZone.test.ts`](sessionZone.test.ts) | 🧪 Tests for [`sessionZone.ts`](sessionZone.ts). | 124 |
 | [`volumeProfileShapes.test.ts`](volumeProfileShapes.test.ts) | 🧪 Tests for [`volumeProfileShapes.ts`](volumeProfileShapes.ts). | 151 |
+| [`cvdDivergence.ts`](cvdDivergence.ts) | 📈 Order flow: Volume Delta, CVD, divergences on 10 / 3 / 1 Leg, and every line the chart and Data panel say about them, in plain words. | 445 |
+| [`cvdDivergence.test.ts`](cvdDivergence.test.ts) | 🧪 Tests for [`cvdDivergence.ts`](cvdDivergence.ts). | 352 |
+| [`emaCluster.ts`](emaCluster.ts) | 🗜 EMA Cluster: the 9/20/50 spread, tight-cluster runs, ATR(14), and the /ES zone per timeframe. | 101 |
+| [`elliottWords.ts`](elliottWords.ts) | 🌊 The Elliott Wave hover in plain words — pattern, times, prices, why not fully checked, each Fibonacci ratio against its guide values. | 61 |
+| [`accountSettings.ts`](accountSettings.ts) | ☁️ Settings and chart templates kept on the server. | 221 |
+| [`alertEvents.ts`](alertEvents.ts) | 🔔 Alerts the server saw hit: which to announce, and how. | 48 |
+| [`chartExportSettings.ts`](chartExportSettings.ts) | 🧾 The chart settings an exported report is drawn with. | 103 |
+| [`chartReadout.ts`](chartReadout.ts) | 🔎 What every chart row reads at the bar under the cursor (the Data panel). | 198 |
+| [`chartSetup.ts`](chartSetup.ts) | 🗓 How many days of history each timeframe loads. | 250 |
+| [`chartStyle.ts`](chartStyle.ts) | 🎨 The Style menu: chart type, candle colours, background, extended-hours shading. | 164 |
+| [`chartTheme.ts`](chartTheme.ts) | 🌗 The colours a Plotly chart is drawn in, for the current theme. | 72 |
+| [`chartWindow.ts`](chartWindow.ts) | 🪟 How much of the price chart is on screen before any zoom or pan. | 120 |
+| [`crashReporter.ts`](crashReporter.ts) | 🚨 Frontend crash reporting — off unless a DSN is configured. | 117 |
+| [`drawingTools.ts`](drawingTools.ts) | ✏️ Drawing tools that start as a dragged line: measure, price channel, arrow. | 80 |
+| [`econCalendar.ts`](econCalendar.ts) | 📆 Economic events on the chart, and the next high-impact one. | 64 |
+| [`fibonacci.ts`](fibonacci.ts) | 🌀 The Fibonacci retracement drawing, one level per ratio, as thinkorswim draws it. | 73 |
+| [`oscCalc.ts`](oscCalc.ts) | 📉 RSI(2), StochRSI, RSI(13) and MFI worked out in the browser — same formulas as the server. | 66 |
+| [`oscillatorStudies.ts`](oscillatorStudies.ts) | 🎚 The oscillator rows as studies you switch on and off, with their levels. | 130 |
+| [`plot.ts`](plot.ts) | 📦 The single, smaller Plotly build the app ships. | 30 |
+| [`pocColumns.ts`](pocColumns.ts) | 📊 The two POC columns of Market Grid's live-state table. | 218 |
+| [`priceAlerts.ts`](priceAlerts.ts) | 🔔 Price alerts: a level on an instrument you want to be told about. | 72 |
+| [`profileWindow.ts`](profileWindow.ts) | 🪟 Which bars a timeframe's Volume Profile is built from on Market Grid. | 45 |
+| [`profitFactor.ts`](profitFactor.ts) | ➗ Profit factor, in one place. | 34 |
+| [`research.ts`](research.ts) | 🔬 Shapes of the strategy research results, and what a walk-forward efficiency means. | 75 |
+| [`riskReward.ts`](riskReward.ts) | ⚖️ Risk / reward of a planned trade from the contract's own tick. | 37 |
+| [`structureZones.ts`](structureZones.ts) | 🧱 Sir's structure zones on Market Grid: the vs-average words and the Price Zone column. | 24 |
+| [`studyDescriptions.ts`](studyDescriptions.ts) | 📝 What each study is, in plain sentences, for its settings page. | 27 |
+| [`swingHeaders.ts`](swingHeaders.ts) | 🏷 Which row each swing title goes on above the chart. | 64 |
+| [`swingPoints.ts`](swingPoints.ts) | 📍 The swing points on the hovered candle, and the lines that name them. | 94 |
+| [`swingStatus.ts`](swingStatus.ts) | 📌 Where the current swing stands, and its protected level. | 62 |
+| [`swingStrength.ts`](swingStrength.ts) | 💪 Who won a swing, by sir's running total. | 234 |
+| [`usePanelFullscreen.ts`](usePanelFullscreen.ts) | ⛶ Whether a panel is in full screen, and how to toggle it. | 42 |
+| [`volumeAverage.ts`](volumeAverage.ts) | 📶 VolumeAvg: volume bars, their average, and each candle's buyers / sellers split. | 218 |
+| [`vpPlotStyles.ts`](vpPlotStyles.ts) | 🎛 Per-plot styling for the Volume Profile's POC, highs, lows and value area. | 224 |
+| [`vwapLevels.ts`](vwapLevels.ts) | 〰️ Which VWAP bands the chart draws and its hover box lists. | 58 |
+| [`elliottWords.test.ts`](elliottWords.test.ts) | 🧪 Tests for [`elliottWords.ts`](elliottWords.ts). | 35 |
+| [`accountSettings.test.ts`](accountSettings.test.ts) | 🧪 Tests for [`accountSettings.ts`](accountSettings.ts). | 163 |
+| [`alertEvents.test.ts`](alertEvents.test.ts) | 🧪 Tests for [`alertEvents.ts`](alertEvents.ts). | 41 |
+| [`chartExportSettings.test.ts`](chartExportSettings.test.ts) | 🧪 Tests for [`chartExportSettings.ts`](chartExportSettings.ts). | 70 |
+| [`chartReadout.test.ts`](chartReadout.test.ts) | 🧪 Tests for [`chartReadout.ts`](chartReadout.ts). | 185 |
+| [`chartSetup.test.ts`](chartSetup.test.ts) | 🧪 Tests for [`chartSetup.ts`](chartSetup.ts). | 273 |
+| [`chartStyle.test.ts`](chartStyle.test.ts) | 🧪 Tests for [`chartStyle.ts`](chartStyle.ts). | 100 |
+| [`chartWindow.test.ts`](chartWindow.test.ts) | 🧪 Tests for [`chartWindow.ts`](chartWindow.ts). | 181 |
+| [`drawingTools.test.ts`](drawingTools.test.ts) | 🧪 Tests for [`drawingTools.ts`](drawingTools.ts). | 62 |
+| [`econCalendar.test.ts`](econCalendar.test.ts) | 🧪 Tests for [`econCalendar.ts`](econCalendar.ts). | 43 |
+| [`fibonacci.test.ts`](fibonacci.test.ts) | 🧪 Tests for [`fibonacci.ts`](fibonacci.ts). | 67 |
+| [`innerTicks.test.ts`](innerTicks.test.ts) | 🧪 Tests for `innerTicks` — the helper it covers lives inside its caller, so there is no `innerTicks.ts` to link. | 12 |
+| [`oscCalc.test.ts`](oscCalc.test.ts) | 🧪 Tests for [`oscCalc.ts`](oscCalc.ts). | 25 |
+| [`oscillatorStudies.test.ts`](oscillatorStudies.test.ts) | 🧪 Tests for [`oscillatorStudies.ts`](oscillatorStudies.ts). | 106 |
+| [`plot.test.ts`](plot.test.ts) | 🧪 Tests for [`plot.ts`](plot.ts). | 37 |
+| [`pocColumns.test.ts`](pocColumns.test.ts) | 🧪 Tests for [`pocColumns.ts`](pocColumns.ts). | 237 |
+| [`profileWindow.test.ts`](profileWindow.test.ts) | 🧪 Tests for [`profileWindow.ts`](profileWindow.ts). | 59 |
+| [`profitFactor.test.ts`](profitFactor.test.ts) | 🧪 Tests for [`profitFactor.ts`](profitFactor.ts). | 89 |
+| [`research.test.ts`](research.test.ts) | 🧪 Tests for [`research.ts`](research.ts). | 11 |
+| [`riskReward.test.ts`](riskReward.test.ts) | 🧪 Tests for [`riskReward.ts`](riskReward.ts). | 35 |
+| [`structureZones.test.ts`](structureZones.test.ts) | 🧪 Tests for [`structureZones.ts`](structureZones.ts). | 22 |
+| [`swingHeaders.test.ts`](swingHeaders.test.ts) | 🧪 Tests for [`swingHeaders.ts`](swingHeaders.ts). | 48 |
+| [`swingPoints.test.ts`](swingPoints.test.ts) | 🧪 Tests for [`swingPoints.ts`](swingPoints.ts). | 84 |
+| [`swingStatus.test.ts`](swingStatus.test.ts) | 🧪 Tests for [`swingStatus.ts`](swingStatus.ts). | 39 |
+| [`swingStrength.test.ts`](swingStrength.test.ts) | 🧪 Tests for [`swingStrength.ts`](swingStrength.ts). | 232 |
+| [`volumeAverage.test.ts`](volumeAverage.test.ts) | 🧪 Tests for [`volumeAverage.ts`](volumeAverage.ts). | 223 |
+| [`volumeProfile.test.ts`](volumeProfile.test.ts) | 🧪 Tests for [`volumeProfile.ts`](volumeProfile.ts). | 54 |
+| [`vpPlotStyles.test.ts`](vpPlotStyles.test.ts) | 🧪 Tests for [`vpPlotStyles.ts`](vpPlotStyles.ts). | 180 |
+| [`vwapLevels.test.ts`](vwapLevels.test.ts) | 🧪 Tests for [`vwapLevels.ts`](vwapLevels.ts). | 61 |
+| [`emaCluster.test.ts`](emaCluster.test.ts) | 🧪 Tests for [`emaCluster.ts`](emaCluster.ts). | 38 |
 
 
 ---

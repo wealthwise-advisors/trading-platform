@@ -20,7 +20,7 @@
 | 🚨 **Need the real workspace account?** | Add the module to `_REAL_WORKSPACE_SUITES` in [`conftest.py`](conftest.py) — or the stand-in answers instead |
 | 🚨 **Adding a route?** | An exact route count fails on purpose — raise it deliberately |
 | 📁 **Path** | `tests/` |
-| 📦 **Holds** | `33` files · `10,445` lines · `2` subfolders |
+| 📦 **Holds** | `57` files · `11,725` lines · `2` subfolders |
 
 
 ---
@@ -67,6 +67,8 @@
 | [`test_replay_session_message.py`](test_replay_session_message.py) | 💬 Session messages over the socket. | 120 |
 | [`test_engine.py`](test_engine.py) | ▶️ Engine smoke tests on synthetic data. | 57 |
 | [`_isolation_helpers.py`](_isolation_helpers.py) | A minimal result object. Underscore-prefixed so pytest ignores it. | 37 |
+| [`test_timeframe_views.py`](test_timeframe_views.py) | 🔀 One run seen on another timeframe: larger by resampling, finer from the run's own minutes (real data only). | 86 |
+| [`test_volume_delta.py`](test_volume_delta.py) | 📈 Volume Delta built from 1-minute candles: every timeframe adds up, CVD restarts each session. | 174 |
 
 
 ---

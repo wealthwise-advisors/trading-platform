@@ -18,7 +18,7 @@ function Stacked({ text }: { text: string }) {
   return k < 0 ? <>{text}</> : <><div className="text-xs text-muted-foreground">{text.slice(0, k)}</div>{text.slice(k + 3)}</>
 }
 
-export function DivergencesTable({ data }: { data: TimeframeDivergences | null }) {
+export function DivergencesTable({ data, note }: { data: TimeframeDivergences | null; note?: string }) {
   const div = useStudySettings((st) => st.s.div)
   const zone = useZoneOffset((z) => z.offset)
   const [tf, setTf] = useState("All")
@@ -61,6 +61,7 @@ export function DivergencesTable({ data }: { data: TimeframeDivergences | null }
           ))}
         </div>
       </div>
+      {note && <p className="text-xs text-muted-foreground mb-2 px-1">{note}</p>}
       {!shown.length ? <p className="text-muted-foreground p-4">No CVD divergence here.</p> : (
         <div className="overflow-x-auto rounded-lg border border-[color:var(--hairline-soft)] max-h-[520px] overflow-y-auto">
           <table className="w-full text-sm" data-testid="divergences-table">

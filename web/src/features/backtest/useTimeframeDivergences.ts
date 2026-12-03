@@ -18,10 +18,13 @@ export type TimeframeDivergences = NonNullable<ReturnType<typeof useTimeframeDiv
 
 /** null while loading or off. shortcut: not refreshed by live polling; a new run reloads it. */
 export function useTimeframeDivergences(backtestId: string | undefined, interval: string | undefined,
-                                        dev: { dev3: number; dev10: number; dev1: number }, enabled: boolean) {
+                                        dev: { dev3: number; dev10: number; dev1: number }, enabled: boolean,
+                                        /** Real data: timeframes finer than the run too, from its minutes (2026-12-03). */
+                                        finer = false) {
   const div = useStudySettings((st) => st.s.div)
   const base = timeframeMinutes(interval)
-  const tfs = base == null || !interval ? [] : [[interval, base] as const, ...TIMEFRAMES.filter(([, m]) => m > base)]
+  const tfs = base == null || !interval ? []
+    : [...TIMEFRAMES.filter(([, m]) => (finer ? m !== base : m > base)), [interval, base] as const].sort((a, b) => a[1] - b[1])
   const results = useQueries({
     queries: tfs.map(([tf, m]) => ({
       queryKey: ["backtest", backtestId, "tf-divergence", tf, dev.dev3, dev.dev10, dev.dev1],

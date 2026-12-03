@@ -1415,3 +1415,36 @@ test("the CVD Divergences tab lists every timeframe's divergences in a table", a
   }
   await own.close()
 })
+
+test("the Elliott Wave tab draws its chart and speaks plain words", async ({ browser }) => {
+  test.setTimeout(240_000)
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  await openApp(own)
+  await runBacktest(own)
+  const tab = own.getByRole("tab", { name: /Elliott Wave/ })
+  if (await tab.isVisible()) await tab.click()
+  else {
+    await own.getByRole("button", { name: "More analyses" }).click()
+    await own.getByRole("menuitem", { name: /Elliott Wave/ }).click()
+  }
+  await expect(own.getByText("Show not fully checked")).toBeVisible({ timeout: 120_000 })
+  await expect(own.getByText("Not fully checked", { exact: true })).toBeVisible()
+  await expect(own.getByText(/undecidable/i)).toHaveCount(0)
+  await own.close()
+})
+
+test("EMA Cluster shades tight clusters and explains the bar in the Data panel", async ({ browser }) => {
+  test.setTimeout(240_000)
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+  await own.addInitScript(() => { localStorage.setItem("autotrader.studies.emacluster", "1"); localStorage.setItem("autotrader.chart.datapanel", "1") })
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const plot = own.locator(".js-plotly-plot").first()
+  const bb = (await plot.boundingBox())!
+  await own.mouse.move(bb.x + bb.width * 0.5, bb.y + bb.height * 0.3)
+  const box = own.getByTestId("chart-readout-ema")
+  await expect(box).toContainText("EMA spread")
+  await expect(box).toContainText("EMA 9 − EMA 20")
+  await own.close()
+})

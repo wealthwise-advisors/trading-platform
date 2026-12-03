@@ -16,7 +16,7 @@
 | 🎯 **Does** | The main screen of the application |
 | 🔗 **Talks to** | `POST /api/backtests`, then the result sub-resources |
 | 📁 **Path** | `web/src/features/backtest/` |
-| 📦 **Holds** | `4` files · `1,235` lines |
+| 📦 **Holds** | `14` files · `2,875` lines |
 
 
 ---
@@ -43,6 +43,9 @@
 | [`ConfigParts.tsx`](ConfigParts.tsx) | 🧩 The pieces that form is built from, including `Section` and its accent table. | 306 |
 | [`ResultsPage.tsx`](ResultsPage.tsx) | 📈 Stat cards, the tab bar, and every result view. | 298 |
 | [`ConfigParts.a11y.test.tsx`](ConfigParts.a11y.test.tsx) | 🧪 Reads the rendered DOM, not the props: a slider's name has to reach the thumb, and help text may not sit in an `aria-label` on a bare span. | 80 |
+| [`ResultsTabStrip.tsx`](ResultsTabStrip.tsx) | 🗂 The tab bar, sized to its space: tabs in order while they fit, then any later one narrow enough for the gap; the rest behind "…". | 196 |
+| [`ResultsTabStrip.test.ts`](ResultsTabStrip.test.ts) | 🧪 Tests for [`ResultsTabStrip.tsx`](ResultsTabStrip.tsx)'s fitting rule. | 15 |
+| [`useTimeframeDivergences.ts`](useTimeframeDivergences.ts) | 🔀 CVD Divergence on every timeframe for one run — shared by the chart's Data panel and the CVD Divergences tab; finer than the run only on real data. | 51 |
 
 
 ---

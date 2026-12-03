@@ -14,7 +14,7 @@
 |   |   |
 |:--|:--|
 | 📁 **Path** | `web/src/components/tables/` |
-| 📦 **Holds** | `4` files · `320` lines |
+| 📦 **Holds** | `6` files · `861` lines |
 
 
 ---
@@ -28,6 +28,7 @@
    OptimizerPanel             ranked sweeps, best first
    CandlestickPatternsTable   detected candle patterns
    ChartPatternsTable         detected chart patterns
+   DivergencesTable           every CVD divergence, every timeframe
 ```
 
 
@@ -41,13 +42,14 @@
 | [`OptimizerPanel.tsx`](OptimizerPanel.tsx) | 🎯 Ranked parameter sweeps — best first. | 118 |
 | [`CandlestickPatternsTable.tsx`](CandlestickPatternsTable.tsx) | 🕯 Detected candlestick patterns. | 74 |
 | [`ChartPatternsTable.tsx`](ChartPatternsTable.tsx) | 📐 Detected chart patterns. | 64 |
+| [`DivergencesTable.tsx`](DivergencesTable.tsx) | 🔀 Every CVD divergence on every timeframe — summary tiles, timeframe and 10 / 3 / 1 Leg filters, one row each: points, inside, time, price, CVD, strength. | 107 |
 
 
 ---
 
 ## 💡 Worth knowing
 
-- ➜ **One header treatment across all four**, so a screen showing two of them reads as one interface rather than two.
+- ➜ **One header treatment across all of them**, so a screen showing two of them reads as one interface rather than two.
 
 
 ---

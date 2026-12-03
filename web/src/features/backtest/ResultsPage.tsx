@@ -188,7 +188,8 @@ export function ResultsPage() {
   // study or the CVD Divergences tab is open; the chart's count table and the tab share it.
   const [divShown, setDivShown] = useState(false)
   const tfDivergences = useTimeframeDivergences(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10, dev1 },
-                                                divShown || resultsTab === "divergences")
+                                                divShown || resultsTab === "divergences",
+                                                summaryQ.data?.data_source !== "synthetic")
   // Elliott Wave: its own top-level tab with its own chart -- never an overlay
   // on Price & Trades. Params are omitted so the server's own D-13 defaults
   // apply and client/server cannot drift (SRS FR-1e.4).
@@ -528,7 +529,10 @@ export function ResultsPage() {
             </TabsContent>
             <TabsContent value="divergences" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <DivergencesTable data={tfDivergences} />
+                <DivergencesTable data={tfDivergences}
+                                  note={summaryQ.data?.data_source === "synthetic" && summaryQ.data.timeframe !== "1m"
+                                    ? `Timeframes finer than ${summaryQ.data.timeframe} need real data (Schwab or CSV), because the demo data is made separately for each timeframe. Run on 1m to see every timeframe.`
+                                    : undefined} />
               </Card>
             </TabsContent>
             <TabsContent value="chartpatterns" className="mt-0">

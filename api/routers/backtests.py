@@ -408,7 +408,41 @@ def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
         return df
     if timeframe not in ALL_TIMEFRAMES:
         raise HTTPException(422, f"Unknown timeframe {timeframe!r}")
-    return resample_ohlcv(df, timeframe, bar_anchor(stored.results.symbol))
+    r = stored.results
+    if _tf_minutes(timeframe) < _tf_minutes(r.timeframe):
+        df = _run_minutes(stored)               # finer than the run: built from its own minutes
+        if timeframe == "1m":
+            return df
+    return resample_ohlcv(df, timeframe, bar_anchor(r.symbol))
+
+
+def _tf_minutes(tf: str) -> int:
+    return TF_MINUTES[tf] if tf in TF_MINUTES else BAR_DAYS[tf] * 1440
+
+
+def _run_minutes(stored) -> pd.DataFrame:
+    """The run's dates as 1-minute bars, in its session, with their Delta; loaded once per run.
+    Synthetic data is generated per timeframe, so its minutes would not add up to the run's bars."""
+    if stored.minutes is not None:
+        return stored.minutes
+    r = stored.results
+    if stored.data_source == "synthetic":
+        raise HTTPException(422, "Finer timeframes than the run need real data (Schwab or CSV): "
+                                 "the demo data is made separately for each timeframe.")
+    from api.routers.replay import _apply_session  # replay imports this module
+    from src.analysis.indicators import with_minute_delta
+    provider = _build_provider(stored.data_source, r.symbol, "1m", r.start_date.date(), r.end_date.date(),
+                               get_contract_spec(r.symbol), session_start=stored.session_start)
+    try:
+        minutes = provider.load(r.symbol, r.start_date, r.end_date, "1m")
+    except _NETWORK_ERRORS as exc:
+        logger.warning(f"minutes for {r.symbol}: data source unreachable: {exc}")
+        raise HTTPException(503, _NETWORK_MESSAGE)
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise HTTPException(422, f"No 1-minute data for this run: {exc}")
+    minutes = with_minute_delta(_apply_session(minutes, stored.session_start, stored.session_end))
+    stored.minutes = minutes
+    return minutes
 
 
 @router.get("/{backtest_id}/price-data")

@@ -43,3 +43,44 @@ def test_without_timeframe_nothing_changes_and_a_bad_one_is_refused():
     assert client.get(f"/api/backtests/{bid}/price-data").json() == client.get(f"/api/backtests/{bid}/price-data?timeframe=").json()
     assert client.get(f"/api/backtests/{bid}/price-data?timeframe=7x").status_code == 422
     assert client.get(f"/api/backtests/{bid}/zigzag?timeframe=7x").status_code == 422
+
+
+def _run_5m():
+    r = client.post("/api/backtests", json={
+        "symbol": "ES", "timeframe": "5m", "data_source": "synthetic",
+        "strategy_id": "rsi_divergence",
+        "params": {"rsi_overbought": 94, "rsi_oversold": 2, "swing_lookback": 5},
+        "start_date": "2026-10-26", "end_date": "2026-10-27",
+        "session_start": "09:30:00", "session_end": "16:00:00",
+    })
+    assert r.status_code == 200, r.text[:300]
+    return r.json()["backtest_id"]
+
+
+def test_a_finer_timeframe_on_synthetic_data_is_refused_in_words():
+    # The demo data is generated per timeframe: its 1m candles would not add up to the 5m run.
+    r = client.get(f"/api/backtests/{_run_5m()}/price-data?timeframe=1m")
+    assert r.status_code == 422 and "real data" in r.json()["detail"]
+
+
+def test_a_finer_timeframe_on_real_data_loads_the_runs_minutes(monkeypatch):
+    """2026-12-03: a 5m run's Divergences tab shows 1m and 3m too, from the same dates' minutes."""
+    from api import store
+    from api.routers import backtests as bt
+    bid = _run_5m()
+    stored = next(v for (u, k), v in store._store.items() if k == bid)
+    stored.data_source = "external_csv"
+    idx = pd.date_range("2026-10-26 09:30", "2026-10-26 15:59", freq="1min")
+    minutes = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 10.0}, index=idx)
+    calls = []
+
+    class FakeProvider:
+        def load(self, symbol, start, end, timeframe):
+            calls.append(timeframe)
+            return minutes
+    monkeypatch.setattr(bt, "_build_provider", lambda *a, **k: FakeProvider())
+    one = client.get(f"/api/backtests/{bid}/price-data?timeframe=1m").json()
+    assert len(one["bars"]) == len(idx) and one["bars"][0]["t"].startswith("2026-10-26T09:30")
+    three = client.get(f"/api/backtests/{bid}/zigzag?timeframe=3m")
+    assert three.status_code == 200
+    assert calls == ["1m"]                       # loaded once, kept for the next timeframe

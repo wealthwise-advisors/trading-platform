@@ -32,6 +32,8 @@ import type { Data, Layout, Annotations } from "plotly.js"
 import type { ElliottWaveResponse, EWWave, OHLCVRecord } from "@/lib/types"
 import { computeRangebreaks } from "@/lib/rangebreaks"
 import { LoadingBlock } from "@/components/ui/loader"
+import { ewHover } from "@/lib/elliottWords"
+import { cursorTimeLabel } from "@/lib/chartReadout"
 
 // Chart chrome comes from the theme, not from a literal here. BG and GRID used
 // to be module constants, which meant a light theme still painted a near-black
@@ -204,7 +206,9 @@ export function ElliottWaveChart({
       const color = motive ? C_MOTIVE : C_CORRECTIVE
       const pretty = PRETTY[s.structure_type ?? ""] ?? s.structure_type ?? "?"
       const tier = depth === 0 ? "" : depth === 1 ? " · sub" : " · sub²"
-      const legendName = `${pretty}${tier}${undecided ? " (undecidable)" : ""}`
+      const legendName = `${pretty}${tier}${undecided ? " (not fully checked)" : ""}`
+      // Plain words (2026-12-03): pattern, times, prices, why not fully checked, the ratios.
+      const hover = ewHover(s, (x) => cursorTimeLabel(x))
 
       // the path itself
       traces.push({
@@ -225,10 +229,8 @@ export function ElliottWaveChart({
         opacity: undecided ? 0.5 : 1,
         name: legendName, legendgroup: legendName,
         showlegend: !legendSeen.has(legendName),
-        hovertemplate:
-          `<b>${pretty}</b> — scale ${s.scale}<br>state: <b>${s.state}</b>` +
-          (s.blocked_by.length ? `<br>Blocked by: ${s.blocked_by.join(", ")}` : "") +
-          "<br>%{x}<br>%{y:.2f}<extra></extra>",
+        hovertext: Array(legs.length + 1).fill(hover),
+        hovertemplate: "%{hovertext}<extra></extra>",
       } as unknown as Data)
       legendSeen.add(legendName)
 
@@ -378,7 +380,7 @@ export function ElliottWaveChart({
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" checked={showUndecidable}
                    onChange={(e) => setShowUndecidable(e.target.checked)} />
-            <span>Show undecidable</span>
+            <span>Show not fully checked</span>
           </label>
           <span className="text-muted-foreground">
             <b className="text-foreground">{built.roots.length}</b> top-level ·{" "}
@@ -438,7 +440,7 @@ export function ElliottWaveChart({
                     <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
                       Set <b className="text-foreground">Scale</b> to “All”
                       {!showUndecidable && <> and tick <b className="text-foreground">Show
-                      undecidable</b></>} to see them.
+                      not fully checked</b></>} to see them.
                     </p>
                   </>
                 )}
@@ -467,7 +469,7 @@ export function ElliottWaveChart({
             </div>
           ))}
           <div className="flex justify-between border-b border-[color:var(--hairline-soft)] pb-1">
-            <dt className="text-muted-foreground">Undecidable</dt>
+            <dt className="text-muted-foreground">Not fully checked</dt>
             <dd className="font-semibold" style={{ color: C_UNLABELLED }}>
               {undecidable}/{gated + undecidable}
             </dd>
@@ -484,8 +486,9 @@ export function ElliottWaveChart({
           {strategyName} · engine {data.engine_version}
         </p>
         <p className="text-muted-foreground leading-relaxed">
-          Partial by design — <b className="text-foreground">{data.counts.blocked_rule_ids}</b>{" "}
-          reference rules can’t be evaluated, so some structures stay undecidable.
+          <b className="text-foreground">{data.counts.blocked_rule_ids}</b> of the reference’s rules give no
+          number to check against, so some patterns are drawn dashed as not fully checked. Point at a
+          pattern for why, and its Fibonacci ratios.
         </p>
 
         <details className="rounded border border-[color:var(--hairline-soft)] px-2 py-1.5">
@@ -501,7 +504,7 @@ export function ElliottWaveChart({
               (i)/(ii)/(iii) markings.
             </p>
             <p className="text-muted-foreground leading-relaxed">
-              Dashed structures are <b>undecidable</b>: they passed every gate the engine can
+              Dashed patterns are <b>not fully checked</b>: they passed every gate the engine can
               evaluate, but acceptance depends on a rule the source material does not define
               precisely enough — so their sub-waves are not asserted either.
             </p>

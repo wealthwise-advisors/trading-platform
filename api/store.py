@@ -64,6 +64,8 @@ class StoredBacktest:
     params: dict | None = None
     contracts: int = 1
     live_runner: object | None = None
+    #: The run's 1-minute bars, loaded the first time a finer timeframe is asked for (2026-12-03).
+    minutes: object | None = None
 
 
 #: Keyed by (user_id, backtest_id). See the note in the module docstring.

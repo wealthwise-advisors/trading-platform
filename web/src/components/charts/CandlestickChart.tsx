@@ -66,7 +66,9 @@ import { VolumeAvgPanel } from "@/components/charts/VolumeAvgPanel"
 import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
-import { CvdSettings, DeltaSettings, DivergenceSettings } from "@/components/charts/OrderFlowSettings"
+import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
+import { atr as atrSeries, clusterRuns, emaClusterLines, emaSpread } from "@/lib/emaCluster"
+import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -235,6 +237,7 @@ const MARK_COLORS = { peak: "#f59e0b", low: "#a78bfa", buyers: "#22c55e", seller
 const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yanchor: "top", showarrow: false,
                       font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
                       borderwidth: 1, borderpad: 4 }
+const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -450,6 +453,8 @@ export function CandlestickChart({
   const [deltaOn, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
   const [cvdOn, setCvdOn] = useState(() => readFlag(CVD_KEY))
   const [divOn, setDivOn] = useState(() => readFlag(DIV_KEY))
+  const [emaClusterOn, setEmaClusterOn] = useState(() => readFlag(EMA_CLUSTER_KEY))
+  useEffect(() => writeFlag(EMA_CLUSTER_KEY, emaClusterOn), [emaClusterOn])
   useEffect(() => { onDivergenceShown?.(divOn) }, [divOn, onDivergenceShown])
   // Which study's settings are open inside the Studies panel (one at a time).
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
@@ -2110,6 +2115,25 @@ export function CandlestickChart({
       }
     }
   }
+  // EMA Cluster (2026-12-03): a soft band on price wherever EMA 9 / 20 / 50 are a tight cluster.
+  const emaSpreadSeries = emaClusterOn
+    ? t.map((_, i) => emaSpread(indicators.ema9?.[i], indicators.ema20?.[i], indicators.ema50?.[i])) : []
+  if (emaClusterOn) {
+    const step = barStepMs(t) || 60_000
+    for (const [a, b] of clusterRuns(emaSpreadSeries, ss.ema.delta)) {
+      shapes.push({ type: "rect", xref: "x", yref: "y domain" as Shape["yref"], x0: t[a],
+                    x1: t[b + 1] ?? new Date(new Date(t[b]).getTime() + step).toISOString().slice(0, 19),
+                    y0: 0, y1: 1, fillcolor: ss.ema.shade, opacity: 0.13, line: { width: 0 }, layer: "below" } as Partial<Shape>)
+    }
+  }
+  const emaAtr = useMemo(() => (emaClusterOn ? atrSeries(bars, 14) : []), [emaClusterOn, bars])
+  const isEs = /^M?ES$/i.test(symbol ?? "")
+  const emaClusterBox = emaClusterOn ? (i: number) => ({
+    title: "EMA Cluster",
+    lines: emaClusterLines({ e9: indicators.ema9?.[i] ?? null, e20: indicators.ema20?.[i] ?? null, e50: indicators.ema50?.[i] ?? null,
+                             atr: emaAtr[i] ?? null, delta: ss.ema.delta, minutes: timeframeMinutes(interval), es: isEs,
+                             tick: isEs ? 0.25 : undefined }),
+  }) : undefined
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
     // Labels open toward the middle, so one near either edge is not cut off.
@@ -3112,6 +3136,10 @@ export function CandlestickChart({
   if (deltaRow || cvdRow) {
     legendEntries.push({ label: "Zero line", color: LEVEL_LINE, kind: "dot", note: "dotted flat line at 0 on the Volume Delta and CVD rows" })
   }
+  if (emaClusterOn) {
+    legendEntries.push({ label: "EMA Cluster", color: ss.ema.shade, kind: "band",
+                         note: `soft band where EMA 9, 20 and 50 sit within ${(ss.ema.delta * 100).toFixed(2)}% of each other` })
+  }
   if (divOn) {
     legendEntries.push(
       { label: "Bullish divergence", color: ss.div.bull, kind: "dot", note: "dotted line joining two swing lows; thicker = strong" },
@@ -3557,6 +3585,9 @@ export function CandlestickChart({
         title: `Deviations ${vwapLevels.map((l) => `±${l.toFixed(1)}`).join(" ") || "none"}`,
         summary: `Bands ${vwapLevels.map((l) => `±${l}`).join(" ") || "none"} · resets each session`,
         settings: vwapSettings, settingsLabel: "VWAP settings" },
+      { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterOn, onChange: setEmaClusterOn,
+        title: `EMA 9 / 20 / 50 within ${(ss.ema.delta * 100).toFixed(2)}% of each other`,
+        summary: `Tight at ${(ss.ema.delta * 100).toFixed(2)}% · zones from |EMA 9 − EMA 20|`, settings: <EmaClusterSettings /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
         title: `${vpBins} rows, value area ${vpValueArea}%`,
         summary: `${vpBins} rows · value area ${vpValueArea}% · per ${vpTimePer.toLowerCase()}`,
@@ -3777,7 +3808,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras}
+                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
