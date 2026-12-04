@@ -39,7 +39,7 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "requests>=2.31.0",
     "websockets>=11.0",
-    "fastapi>=0.110.0",
+    "fastapi>=0.110.0,<0.140",
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.0.0",
     # Error tracking to GlitchTip (api/error_tracking.py), off unless AUTOTRADER_ERROR_DSN is set.
