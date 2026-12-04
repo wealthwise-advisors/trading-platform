@@ -15,10 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import {
-  BarChart2, BarChart3, CandlestickChart, FileText, LineChart, Search, Settings, Zap,
-  ScanSearch, CalendarDays,
-} from "lucide-react"
+import { Search } from "lucide-react"
 
 import { api, type Me } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
@@ -27,7 +24,8 @@ type Page = "backtest" | "replay" | "export" | "scanner" | "calendar"
 
 interface NavItem {
   label: string
-  icon: typeof BarChart3
+  /** Picture in public/nav/: a tile in the feature's own hue (sir: clearly different colours, no look-alikes). */
+  img: string
   page: Page
   /** Results tab to open with it, where the name refers to one. */
   tab?: string
@@ -35,25 +33,25 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { label: "Chart", icon: CandlestickChart, page: "backtest", tab: "price",
+  { label: "Chart", img: "chart", page: "backtest", tab: "price",
     title: "The price chart with indicators, swings and trades" },
-  { label: "Backtest", icon: BarChart3, page: "backtest",
+  { label: "Backtest", img: "backtest", page: "backtest",
     title: "Configure and run a backtest" },
-  { label: "Market Grid", icon: Zap, page: "replay",
+  { label: "Market Grid", img: "market-grid", page: "replay",
     title: "Replay the market bar by bar across timeframes" },
-  { label: "Strategy Lab", icon: Settings, page: "backtest", tab: "optimizer",
+  { label: "Strategy Lab", img: "strategy-lab", page: "backtest", tab: "optimizer",
     title: "Sweep a strategy's parameter grid and rank the runs" },
-  { label: "Analytics", icon: LineChart, page: "backtest", tab: "pnl",
+  { label: "Analytics", img: "analytics", page: "backtest", tab: "pnl",
     title: "P&L distribution across the trades" },
   // Named for what it opens. It was a second "Analytics", copied from the reference
   // header; two pills with one name read as a mistake (user, 2026-11-22).
-  { label: "Monthly Returns", icon: BarChart2, page: "backtest", tab: "monthly",
+  { label: "Monthly Returns", img: "monthly-returns", page: "backtest", tab: "monthly",
     title: "Monthly returns, month by month" },
-  { label: "Scanner", icon: ScanSearch, page: "scanner",
+  { label: "Scanner", img: "scanner", page: "scanner",
     title: "Scan the futures list for conditions on their newest bar" },
-  { label: "Calendar", icon: CalendarDays, page: "calendar",
+  { label: "Calendar", img: "calendar", page: "calendar",
     title: "Official US economic release dates: GDP, PCE, FOMC, CPI, jobs" },
-  { label: "Reports", icon: FileText, page: "export",
+  { label: "Reports", img: "reports", page: "export",
     title: "Export raw bars, or download a full backtest report" },
 ]
 
@@ -105,7 +103,7 @@ export function HeaderNav() {
           onClick={() => goTo(n.page, n.tab, navKey(n))}
           className={`nav-pill${n === current ? " nav-pill-on" : ""}`}
         >
-          <n.icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <img src={`/nav/${n.img}.svg`} alt="" width={20} height={20} className="nav-img h-5 w-5 shrink-0" draggable={false} />
           <span className="hidden lg:inline">{n.label}</span>
         </button>
       ))}

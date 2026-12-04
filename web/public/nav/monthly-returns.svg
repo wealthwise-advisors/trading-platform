@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#be185d"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+<rect width="48" height="48" rx="12" fill="url(#g)"/><rect width="48" height="48" rx="12" fill="url(#s)"/>
+<rect x=".75" y=".75" width="46.5" height="46.5" rx="11.25" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1.5"/>
+<g filter="drop-shadow(0 1px 1px rgba(0,0,0,.25))"><path d="M8 25h32" stroke="#fff" stroke-opacity=".7" stroke-width="1.6"/><rect x="9" y="17" width="4.4" height="8" rx="1" fill="#fff" fill-opacity="1"/><rect x="15" y="25" width="4.4" height="5" rx="1" fill="#fff" fill-opacity="0.55"/><rect x="21" y="13" width="4.4" height="12" rx="1" fill="#fff" fill-opacity="1"/><rect x="27" y="19" width="4.4" height="6" rx="1" fill="#fff" fill-opacity="1"/><rect x="33" y="25" width="4.4" height="8" rx="1" fill="#fff" fill-opacity="0.55"/><rect x="39" y="11" width="4.4" height="14" rx="1" fill="#fff" fill-opacity="1"/></g></svg>

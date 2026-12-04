@@ -15,7 +15,7 @@ import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { CopyButton } from "@/components/ui/copy-button"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
+import { DateField } from "@/components/ui/date-field"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -134,11 +134,11 @@ export function DataExportPage() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Start Date</Label>
-              <Input type="date" aria-label="Start date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <DateField label="Start date" value={startDate} onChange={setStartDate} />
             </div>
             <div className="space-y-2">
               <Label>End Date</Label>
-              <Input type="date" aria-label="End date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <DateField label="End date" value={endDate} onChange={setEndDate} />
             </div>
           </div>
 
