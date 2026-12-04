@@ -88,7 +88,7 @@
 | [`chartSetup.ts`](chartSetup.ts) | 🗓 How many days of history each timeframe loads. | 250 |
 | [`chartStyle.ts`](chartStyle.ts) | 🎨 The Style menu: chart type, candle colours, background, extended-hours shading. | 164 |
 | [`chartTheme.ts`](chartTheme.ts) | 🌗 The colours a Plotly chart is drawn in, for the current theme. | 72 |
-| [`chartWindow.ts`](chartWindow.ts) | 🪟 How much of the price chart is on screen before any zoom or pan, and whether the 3 Leg numbers have room (highs and lows counted a side each). | 135 |
+| [`chartWindow.ts`](chartWindow.ts) | 🪟 How much of the price chart is on screen before any zoom or pan, and which 3 Leg numbers to draw: each one unless it would land on another number, so a crowded stretch never hides them all. | 136 |
 | [`crashReporter.ts`](crashReporter.ts) | 🚨 Browser crash reports to GlitchTip, in Sentry's event format — off unless a DSN is configured. | 147 |
 | [`drawingTools.ts`](drawingTools.ts) | ✏️ Drawing tools that start as a dragged line: measure, price channel, arrow. | 80 |
 | [`econCalendar.ts`](econCalendar.ts) | 📆 Economic events on the chart, and the next high-impact one. | 64 |

@@ -413,6 +413,7 @@
   transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 .nav-pill:hover { background: var(--raise-3); color: var(--foreground); }
+.nav-img { width: 18px; height: 18px; }  /* the section pictures (public/nav); 20px overflowed the nav at 1280 wide */
 .nav-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .nav-pill-on {
   background: linear-gradient(180deg, var(--nav-active), var(--nav-active-deep));

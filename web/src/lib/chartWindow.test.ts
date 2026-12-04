@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  roomForSwingNumbers,
+  numbersThatFit,
   xWindowMs, followLiveEdge, windowIndices,
   DEFAULT_WINDOW_BARS, DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs,
 } from "./chartWindow"
@@ -181,17 +181,17 @@ describe("xWindowMs keeps the view's width at the ends of the data (2026-11-30)"
   })
 })
 
-describe("roomForSwingNumbers -- highs above, lows below, each side counted on its own", () => {
-  const pts = Array.from({ length: 58 }, (_, i) => ({ t: new Date(Date.UTC(2026, 11, 2, 14, i * 2)).toISOString(), type: i % 2 ? "L" : "H" }))
-  it("58 alternating points on 1,400 px: 29 a side, room (counted together it was not)", () => {
-    expect(roomForSwingNumbers(pts, undefined, 1400, 30)).toBe(true)
-    expect(1400 / 58 >= 30).toBe(false)
+describe("numbersThatFit -- each number drawn unless it lands on another (2026-12-05, numbers gone again)", () => {
+  const box = (x: number, y = 0) => ({ x0: x - 11, x1: x + 11, y0: y - 11, y1: y + 11 })
+  it("a crowded chart keeps every number that has its own space -- never all-or-nothing", () => {
+    // 3 points 15 px apart (crowded) then 3 well spaced: the old rule hid all six.
+    const keep = numbersThatFit([box(0), box(15), box(30), box(200), box(260), box(320)], [])
+    expect(keep).toEqual([true, false, true, true, true, true])
   })
-  it("still steps back when one side is crowded", () => {
-    expect(roomForSwingNumbers(pts, undefined, 600, 30)).toBe(false)
+  it("a number never covers one already drawn (the 10 Leg circles go first)", () => {
+    expect(numbersThatFit([box(100), box(300)], [box(105)])).toEqual([false, true])
   })
-  it("counts only the points in the window", () => {
-    const win: [number, number] = [Date.UTC(2026, 11, 2, 14, 0), Date.UTC(2026, 11, 2, 14, 10)]
-    expect(roomForSwingNumbers(pts, win, 100, 30)).toBe(true)   // 6 points: 3 a side, 33 px each
+  it("a high above and a low below at the same time both fit", () => {
+    expect(numbersThatFit([box(50, -40), box(50, 40)], [])).toEqual([true, true])
   })
 })

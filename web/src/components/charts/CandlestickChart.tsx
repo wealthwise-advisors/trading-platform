@@ -45,7 +45,7 @@ const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
 const TAG_MIN_ROW_PX = 220
 import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
-import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, roomForSwingNumbers, windowIndices, xWindowMs } from "@/lib/chartWindow"
+import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numbersThatFit, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
 import {
   PLOT_LABEL, applyPlotPatch, bubbleAnnotation, defaultPlotStyles, levelTrace,
@@ -2662,15 +2662,9 @@ export function CandlestickChart({
   // 76: three lines of title (Swing + tag, 10 Leg Dev, 3 Leg Dev) above the plot.
   const marginTop = hasSwingHeaders ? 34 + extraHeaderRows * HEADER_ROW_PX : 38
 
-  // Zoomed out, the 3 Leg circles and their HH / LL tags piled on top of each
-  // other (2026-11-14). Counted by points, not candles: merged candles stay wide
-  // while the points, one per real bar, pile up. With less than this many pixels
-  // per 3 Leg point a side (highs above, lows below) they all step back to the small dots on the yellow
-  // line -- all of them, so the rule is the same across the chart; zoom in and
-  // they return, as 1 Leg does. The hover box still names every point.
-  const PX_PER_3_LEG_POINT = 30
-  const shownWinForMarks = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
-  const roomFor3Leg = roomForSwingNumbers(zz3Labelable, shownWinForMarks, plotAreaPx, PX_PER_3_LEG_POINT)
+  // Zoomed out, the 3 Leg circles piled on top of each other (2026-11-14). Each one is
+  // now dropped only where it would land on a number already drawn (numbersThatFit);
+  // the rest stay, so a crowded stretch never empties the whole chart (2026-12-05).
 
   // ── Swing numbers: white, in a circle, just outside the candle ──────────
   // Sir, 2026-11-12: one style for every number (white, in a round circle),
@@ -2714,12 +2708,19 @@ export function CandlestickChart({
     const around = (cx: number, cy: number, halfW: number, halfH: number): Box =>
       ({ x0: cx - halfW, x1: cx + halfW, y0: cy - halfH, y1: cy + halfH })
     for (const lv of LEVELS) {
-      if (lv.name === "3 Leg" && !roomFor3Leg) continue
-      const pts = swingLabels.filter(lv.pick)
-      if (!pts.length) continue
       // Long numerals (xviii) grow their circle instead of spilling out of it.
       const sizeOf = (p: (typeof swingLabels)[number]) => lv.size + Math.max(0, p.label.length - 2) * 6 * k
       const dir = (p: (typeof swingLabels)[number]) => (p.type === "H" ? 1 : -1)
+      let pts = swingLabels.filter(lv.pick)
+      if (lv.name === "3 Leg") {
+        const circle = (p: (typeof swingLabels)[number]) => {
+          const r = sizeOf(p) / 2
+          return around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5))), r, r)
+        }
+        const keep = numbersThatFit(pts.map(circle), taken)
+        pts = pts.filter((_, n) => keep[n])
+      }
+      if (!pts.length) continue
       for (const p of pts) {
         const r = sizeOf(p) / 2
         taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5))), r, r))

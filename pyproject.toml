@@ -43,7 +43,7 @@ dependencies = [
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.0.0",
     # Error tracking to GlitchTip (api/error_tracking.py), off unless AUTOTRADER_ERROR_DSN is set.
-    "sentry-sdk>=2.20.0",
+    "sentry-sdk>=2.20.0,<3",
     "openpyxl>=3.1.0",
     "reportlab>=4.0.0",
     "python-docx>=1.1.0",

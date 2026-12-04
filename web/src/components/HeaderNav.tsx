@@ -103,7 +103,7 @@ export function HeaderNav() {
           onClick={() => goTo(n.page, n.tab, navKey(n))}
           className={`nav-pill${n === current ? " nav-pill-on" : ""}`}
         >
-          <img src={`/nav/${n.img}.svg`} alt="" width={20} height={20} className="nav-img h-5 w-5 shrink-0" draggable={false} />
+          <img src={`/nav/${n.img}.svg`} alt="" width={18} height={18} className="nav-img shrink-0" draggable={false} />
           <span className="hidden lg:inline">{n.label}</span>
         </button>
       ))}

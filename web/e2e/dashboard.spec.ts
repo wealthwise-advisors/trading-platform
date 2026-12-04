@@ -748,9 +748,14 @@ test("Multi-chart loads four timeframes side by side", async ({ browser }) => {
   const own = await browser.newPage({ viewport: { width: 1700, height: 1300 } })
   await openApp(own)
   await runBacktest(own)
-  // The tab is folded behind "More analyses" when the strip is full.
-  await own.getByRole("button", { name: "More analyses" }).click()
-  await own.getByRole("menuitem", { name: /Multi-chart/ }).click()
+  // Folded behind "More analyses" only when the strip is full -- which depends on the
+  // font's widths, so on CI's Linux fonts it can sit in the strip instead.
+  const tab = own.getByRole("tab", { name: /Multi-chart/ })
+  if (await tab.isVisible()) await tab.click()
+  else {
+    await own.getByRole("button", { name: "More analyses" }).click()
+    await own.getByRole("menuitem", { name: /Multi-chart/ }).click()
+  }
   await own.getByRole("button", { name: "Load charts" }).click()
   for (const tf of ["1m", "5m", "15m", "1h"]) {
     await expect(own.getByTestId(`grid-cell-${tf}`).locator(".js-plotly-plot")).toBeVisible({ timeout: 120_000 })
