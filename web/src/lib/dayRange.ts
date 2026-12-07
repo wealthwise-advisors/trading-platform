@@ -120,3 +120,12 @@ export function steppedEndDate(
   if (days == null) return currentEndISO
   return endDateForDays(startISO, clampDays(days + delta, max), max) ?? currentEndISO
 }
+
+/** The last weekday before `now`, as a local YYYY-MM-DD: the Export page's default day.
+ *  Monday, Saturday and Sunday all give Friday (2026-12-07: on a Monday it gave an empty Sunday). */
+export function lastWeekday(now: Date = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}

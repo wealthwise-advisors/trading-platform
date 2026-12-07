@@ -16,6 +16,7 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { DateField } from "@/components/ui/date-field"
+import { lastWeekday } from "@/lib/dayRange"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -37,18 +38,9 @@ const TIMEFRAMES = ALL_CHART_TIMEFRAMES
 // features/replay/ReplayPage.tsx. Hardcoding them here meant this page could
 // not export the gold, bitcoin or equity samples that ship in data/sample.
 
-function defaultDateRange() {
-  const today = new Date()
-  const day = today.getDay()
-  const back = day === 0 ? 2 : day === 6 ? 1 : 1
-  const d = new Date(today)
-  d.setDate(d.getDate() - back)
-  const iso = d.toISOString().slice(0, 10)
-  return { start: iso, end: iso }
-}
 
 export function DataExportPage() {
-  const { start, end } = defaultDateRange()
+  const start = lastWeekday(), end = start
   const [symbol, setSymbol] = useState("ES")
   const [timeframe, setTimeframe] = useState("1h")
   const [startDate, setStartDate] = useState(start)

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
-  daysInRange, endDateForDays, startDateForDays, clampDays, steppedEndDate,
+  daysInRange, endDateForDays, startDateForDays, clampDays, steppedEndDate, lastWeekday,
   MIN_RANGE_DAYS, MAX_RANGE_DAYS, MAX_HISTORY_DAYS,
 } from "./dayRange"
 
@@ -249,4 +249,15 @@ describe("stepping composes across rapid clicks", () => {
       expect(daysInRange("2026-08-12", end)!).toBeGreaterThanOrEqual(MIN_RANGE_DAYS)
     }
   })
+})
+
+describe("lastWeekday -- the Export page's default day (2026-12-07: on a Monday it picked Sunday)", () => {
+  it("Monday goes back to Friday", () => expect(lastWeekday(new Date(2026, 11, 7, 10))).toBe("2026-12-04"))
+  it("Sunday and Saturday go back to Friday", () => {
+    expect(lastWeekday(new Date(2026, 11, 6, 10))).toBe("2026-12-04")
+    expect(lastWeekday(new Date(2026, 11, 5, 10))).toBe("2026-12-04")
+  })
+  it("Tuesday to Friday go back one day", () => expect(lastWeekday(new Date(2026, 11, 8, 10))).toBe("2026-12-07"))
+  it("uses the local date, not UTC (just after midnight in India)", () =>
+    expect(lastWeekday(new Date(2026, 11, 8, 0, 30))).toBe("2026-12-07"))
 })

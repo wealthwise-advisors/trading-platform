@@ -121,7 +121,8 @@ export function DateField({
           )}
         >
           <CalendarDays className={cn("h-4 w-4 shrink-0", t.icon)} aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-left tabular-nums">
+          {/* No tabular-nums: inside a card that class switches to the 12px number font (index.css). */}
+          <span className="min-w-0 flex-1 truncate text-left">
             {pretty(value)}
           </span>
           <ChevronRight
