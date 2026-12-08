@@ -1,13 +1,14 @@
 // Multi-timeframe Volume Profile composite (sir's email "COMPOSITE / GLOBAL", 2026-12-08).
 //
-// Every timeframe's POC / VAH / VAL (the Market Grid's own profiles) is grouped into
+// Every timeframe's POC / VAH / VAL (profiled over one session) is grouped into
 // three tiers, averaged into tier and Global composites, and compared:
 //   - Macro vs Meso POC convergence against an ATR threshold -> Institutional Anchor Zone
 //   - Metric A: spread of the three tier POCs, and how tightly every POC sits around Global
 //   - Metric B: the price zone shared by the Macro, Meso and Global value areas
 //   - Skew: Micro POC against Macro POC, in 15m ATRs
 //   - the market regime those conditions add up to
-// Pure: profiles in, numbers out. ReplayPage feeds it; composite.test.ts holds the formulas.
+// Pure: profiles in, numbers out. compositeSessions.ts feeds it per session for the chart;
+// composite.test.ts holds the formulas.
 
 /** Sir 2026-12-08 (email + WhatsApp): 3m added to Micro, 25m to Meso. */
 export const TIERS = {

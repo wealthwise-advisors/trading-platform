@@ -1,5 +1,5 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -35,11 +35,12 @@ import { FlaskConical, FlaskRound,
 } from "lucide-react"
 import { DivergencesTable } from "@/components/tables/DivergencesTable"
 import { useTimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
+import { useCompositeBars } from "@/features/backtest/useCompositeBars"
 import { MultiChartGrid } from "@/features/backtest/MultiChartGrid"
 import { useFollowLive } from "@/features/backtest/useFollowLive"
 import { useLiveSession } from "@/features/live/useLiveSession"
 import { PaperTradingPanel } from "@/features/live/PaperTradingPanel"
-import { nextHighImpact, nowEastern } from "@/lib/econCalendar"
+import { nowEastern } from "@/lib/econCalendar"
 import { ResearchPanel } from "@/features/backtest/ResearchPanel"
 import { RunGauge } from "@/features/backtest/RunGauge"
 import { RUN_BACKTEST_KEY } from "@/features/backtest/useRunBacktest"
@@ -160,9 +161,6 @@ export function ResultsPage() {
     },
     enabled: !!calFrom && !!calTo, staleTime: 30 * 60_000,
   })
-  const [clock, setClock] = useState(nowEastern)
-  useEffect(() => { const id = setInterval(() => setClock(nowEastern()), 60_000); return () => clearInterval(id) }, [])
-  const nextEvent = useMemo(() => nextHighImpact(calendarQ.data?.events ?? [], clock), [calendarQ.data, clock])
 
   const equityQ = useQuery({
     queryKey: ["backtest", backtestId, "equity-curve"],
@@ -190,6 +188,10 @@ export function ResultsPage() {
   const tfDivergences = useTimeframeDivergences(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10, dev1 },
                                                 divShown || resultsTab === "divergences",
                                                 summaryQ.data?.data_source !== "synthetic")
+  // Sir's Composite on the chart: the ten composite timeframes, loaded only while the study is on.
+  const [compositeShown, setCompositeShown] = useState(false)
+  const compositeBars = useCompositeBars(backtestId ?? undefined, summaryQ.data?.timeframe, compositeShown,
+                                         summaryQ.data?.data_source !== "synthetic")
   // Elliott Wave: its own top-level tab with its own chart -- never an overlay
   // on Price & Trades. Params are omitted so the server's own D-13 defaults
   // apply and client/server cannot drift (SRS FR-1e.4).
@@ -454,12 +456,14 @@ export function ResultsPage() {
                         live={priceDataQ.data.live ? (priceDataQ.data.stream ? "streaming" : "polling") : undefined}
                         liveSignals={priceDataQ.data.live_signals}
                         econEvents={calendarQ.data?.events}
-                        nextEvent={nextEvent}
                         indicators={priceDataQ.data.indicators}
                         volumeContext={priceDataQ.data.volume_context}
                         fetchCompare={(sym) => api.compareSymbol(backtestId!, sym)}
                         timeframeDivergences={tfDivergences}
                         onDivergenceShown={setDivShown}
+                        compositeBars={compositeBars}
+                        compositeOpen={(s.session_start ?? "18:00").slice(0, 5)}
+                        onCompositeShown={setCompositeShown}
                         zigzag={zigzagQ.data}
                         trades={tradesQ.data ?? []}
                       />

@@ -76,6 +76,20 @@ def synthetic_start(start_date) -> datetime:
     return start
 
 
+def run_window(start_date, end_date, session_start, session_end) -> tuple[datetime, datetime]:
+    """
+    First and last moment to load. An overnight session (end before start, e.g. Globex
+    18:00-17:00 ET) that holds `start_date` opened the evening before: start there, as the
+    Market Grid and the swing reports do. Starting at midnight cut that session in half,
+    and the swing count -- which depends on where the data begins -- differed (2026-12-08:
+    2 Aug 2024 3m counted to 19 in the report, 11 on the chart).
+    """
+    end = datetime.combine(end_date, time_type(23, 59))
+    if session_start is not None and session_end is not None and session_end < session_start:
+        return datetime.combine(start_date - timedelta(days=1), session_start), end
+    return datetime.combine(start_date, time_type(0, 0)), end
+
+
 def _build_provider(data_source: str, symbol: str, timeframe: str,
                     start_date, end_date, spec: dict, session_start=None):
     """
@@ -232,8 +246,7 @@ def run_backtest(req: BacktestRequest, user=PROTECTED):
         session_end=req.session_end,
         **spec,
     )
-    start_dt = datetime.combine(req.start_date, time_type(0, 0))
-    end_dt = datetime.combine(req.end_date, time_type(23, 59))
+    start_dt, end_dt = run_window(req.start_date, req.end_date, req.session_start, req.session_end)
     try:
         results = engine.run(start=start_dt, end=end_dt)
     except _NETWORK_ERRORS as exc:
@@ -409,8 +422,11 @@ def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
     if timeframe not in ALL_TIMEFRAMES:
         raise HTTPException(422, f"Unknown timeframe {timeframe!r}")
     r = stored.results
-    if _tf_minutes(timeframe) < _tf_minutes(r.timeframe):
-        df = _run_minutes(stored)               # finer than the run: built from its own minutes
+    want, run = _tf_minutes(timeframe), _tf_minutes(r.timeframe)
+    # Finer than the run, or not a whole number of run candles (3m -> 10m, 15m -> 20m: merging
+    # whole run candles put some in the wrong bucket, 2026-12-08): built from the run's minutes.
+    if want < run or (want < 1440 and want % run and getattr(stored, "data_source", "") != "synthetic"):
+        df = _run_minutes(stored)
         if timeframe == "1m":
             return df
     return resample_ohlcv(df, timeframe, bar_anchor(r.symbol))

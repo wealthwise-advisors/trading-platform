@@ -28,6 +28,9 @@ export interface StudySettings {
          regular: boolean; hidden: boolean; bull: string; bear: string }
   /** Economic events on the chart: high always, medium if this is on. */
   events: { medium: boolean }
+  /** Sir's Composite (answers 2026-12-08): epsilon = c x ATR(14) 15m, c 0.15 / 0.20 / 0.25; Global
+   *  tier-balanced 50 / 35 / 15 for the session, or the simple average of all 10 timeframes. */
+  composite: { c: number; global: "tier" | "equal" }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
@@ -43,6 +46,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,
          bull: "#22c55e", bear: "#ef4444" },
   events: { medium: true },
+  composite: { c: 0.2, global: "tier" },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"

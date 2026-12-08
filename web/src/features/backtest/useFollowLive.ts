@@ -21,7 +21,7 @@ export function useFollowLive(backtestId: string | null | undefined, dataSource:
     if (!backtestId || !follow) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
-    let zigAt = 0, zigBars = -1
+    let zigAt = 0, zigBars = -1, compositeBars = -1
     const tick = async () => {
       let next = FOLLOW_POLL_MS
       if (!document.hidden) {
@@ -35,6 +35,12 @@ export function useFollowLive(backtestId: string | null | undefined, dataSource:
           if (fresh.bars.length !== zigBars || Date.now() - zigAt >= FOLLOW_POLL_MS) {
             zigAt = Date.now(); zigBars = fresh.bars.length
             void queryClient.invalidateQueries({ queryKey: ["backtest", backtestId, "zigzag"] })
+          }
+          // Sir's Composite on the live chart: its ten timeframes reload on each new bar (only
+          // refetched while the study is on -- an unused query is just marked stale).
+          if (fresh.bars.length !== compositeBars) {
+            compositeBars = fresh.bars.length
+            void queryClient.invalidateQueries({ queryKey: ["backtest", backtestId, "composite-bars"] })
           }
           // The chart redraws before the next frame; that time sets the pace.
           await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))

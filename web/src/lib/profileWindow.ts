@@ -44,29 +44,3 @@ export function profileWindowStart(
   return lo
 }
 
-/**
- * Index of the first bar of the SESSION that bar `upto - 1` belongs to: the
- * latest `open` ("HH:MM" Eastern) at or before that bar. Sir's Composite
- * (reply 2026-12-08) profiles every timeframe over this one session only.
- */
-export function sessionWindowStart(
-  bars: readonly { t: string }[], upto: number, open: string,
-): number {
-  const n = Math.min(upto, bars.length)
-  if (n <= 0) return 0
-  const last = bars[n - 1].t
-  let date = last.slice(0, 10)
-  if (last.slice(11, 16) < open) {
-    const d = new Date(`${date}T00:00:00Z`)
-    d.setUTCDate(d.getUTCDate() - 1)
-    date = d.toISOString().slice(0, 10)
-  }
-  const from = `${date}T${open}`
-  let lo = 0, hi = n
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (bars[mid].t < from) lo = mid + 1
-    else hi = mid
-  }
-  return Math.min(lo, n - 1)
-}

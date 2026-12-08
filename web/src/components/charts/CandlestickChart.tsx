@@ -69,7 +69,7 @@ import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
 import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
-import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
+import { CompositeSettings, EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { useLayoutStore } from "@/store/layoutStore"
 import { ALL_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
@@ -84,6 +84,8 @@ import {
   MAROON_BG, autoRenkoBrick, extendedHoursSpans, heikinAshi, loadChartStyle, renkoBricks, saveChartStyle,
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
+import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
+import { REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
 import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
@@ -109,7 +111,6 @@ interface CandlestickChartProps {
   /** Official economic releases (Feature 8), Eastern like the bars. */
   econEvents?: EconEvent[]
   /** The next high-impact release within 24 h, named beside the instrument. */
-  nextEvent?: { event: EconEvent; minutes: number } | null
   strategyName: string
   bars: OHLCVRecord[]
   indicators: IndicatorSeries
@@ -122,6 +123,12 @@ interface CandlestickChartProps {
   timeframeDivergences?: TimeframeDivergences | null
   /** Told whenever CVD Divergence is switched on or off, so the page loads the timeframes only when needed. */
   onDivergenceShown?: (on: boolean) => void
+  /** Sir's Composite: the run on each composite timeframe (Eastern times), null while loading or off. */
+  compositeBars?: Record<string, SessionBar[]> | null
+  /** Session open ("HH:MM" Eastern) the Composite groups its sessions by. */
+  compositeOpen?: string
+  /** Told whenever the Composite is switched on or off, so the page loads the timeframes only when needed. */
+  onCompositeShown?: (on: boolean) => void
   zigzag: ZigZagResponse
   trades: TradeRecord[]
   showZigzag?: boolean
@@ -238,6 +245,9 @@ const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yancho
                       font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
                       borderwidth: 1, borderpad: 4 }
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
+const COMPOSITE_KEY = "autotrader.studies.composite"
+// Clearly different hues (sir tells colours apart by hue): gold, blue, violet.
+const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc" }
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -282,7 +292,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], nextEvent = null, bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -456,6 +466,10 @@ export function CandlestickChart({
   const [emaClusterOn, setEmaClusterOn] = useState(() => readFlag(EMA_CLUSTER_KEY))
   useEffect(() => writeFlag(EMA_CLUSTER_KEY, emaClusterOn), [emaClusterOn])
   useEffect(() => { onDivergenceShown?.(divOn) }, [divOn, onDivergenceShown])
+  // Sir's Composite on the chart (2026-12-08); off until switched on, like every order-flow study.
+  const [compositeOn, setCompositeOn] = useState(() => readFlag(COMPOSITE_KEY))
+  useEffect(() => writeFlag(COMPOSITE_KEY, compositeOn), [compositeOn])
+  useEffect(() => { onCompositeShown?.(compositeOn) }, [compositeOn, onCompositeShown])
   // Which study's settings are open inside the Studies panel (one at a time).
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
   // Studies ▾ lists the settings by name; each opens on its own (user, 2026-11-30).
@@ -1364,6 +1378,13 @@ export function CandlestickChart({
   // Per-session profiles are anchored in time instead, each inside its own
   // session's x-range, which is the only way several of them can coexist.
   const vpSingle = vpTimePer === "CHART" && vpSlices.length === 1
+  // Worked out on Eastern times (sessions open on the Eastern clock), then moved to the chart's zone.
+  const compositeSessions = useMemo(
+    () => compositeOn && compositeBars
+      ? shiftTimes(compositeBySession(compositeBars, compositeOpen, vpBins, vpValueArea / 100,
+                                      { c: ss.composite.c, tierWeighting: "equal", globalWeighting: ss.composite.global }), zoneOffset) : [],
+    [compositeOn, compositeBars, compositeOpen, vpBins, vpValueArea, zoneOffset, ss.composite.c, ss.composite.global],
+  )
   const vpLocal = vpSlices.length ? vpSlices[vpSlices.length - 1].profile
                                   : { prices: [], volumes: [], poc: null, val: null,
                                       vah: null, binSize: null }
@@ -2135,6 +2156,38 @@ export function CandlestickChart({
                     y0: c.low, y1: c.high, fillcolor: ss.ema.shade, opacity: 0.22, layer: "below",
                     line: { width: 2, color: BREAKOUT_COLORS[c.breakout ?? "none"] } } as Partial<Shape>)
     }
+  }
+  // Sir's Composite, per session: Global POC line, Anchor zone (only when Macro and Meso
+  // converge), the value overlap zone, and the regime named once at the session's start.
+  for (const sc of compositeSessions) {
+    const r = sc.result
+    if (!r.global) continue
+    const regime = REGIMES[r.regime]
+    if (r.anchor?.converged) {
+      shapes.push({ type: "rect", xref: "x", yref: "y", x0: sc.from, x1: sc.to, y0: r.anchor.low, y1: r.anchor.high,
+                    fillcolor: COMPOSITE_COLORS.anchor, opacity: 0.2, line: { width: 0 }, layer: "below" } as Partial<Shape>)
+    }
+    if (r.overlap?.valid) {
+      for (const y of [r.overlap.val, r.overlap.vah]) {
+        shapes.push({ type: "line", xref: "x", yref: "y", x0: sc.from, x1: sc.to, y0: y, y1: y,
+                      line: { color: COMPOSITE_COLORS.overlap, width: 1.2, dash: "dot" } } as Partial<Shape>)
+      }
+    }
+    const f = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2))
+    const yn = (b: boolean | null | undefined) => (b == null ? "—" : b ? "yes" : "no")
+    const tip = [`<b>Composite · ${regime.name}</b>`, `Global POC ${f(r.global.poc)} · VA ${f(r.global.val)}–${f(r.global.vah)}`,
+                 `Macro ${f(r.tiers.macro?.poc)} · Meso ${f(r.tiers.meso?.poc)} · Micro ${f(r.tiers.micro?.poc)}`,
+                 `ε ${f(r.epsilon)} (c ${ss.composite.c} × ATR15 ${f(r.atr15)}) · ΔPOC Macro–Meso ${f(r.anchor?.deltaPoc)}`,
+                 `Anchor ${r.anchor?.converged ? `${f(r.anchor.low)}–${f(r.anchor.high)} · core ${f(r.anchor.core)}` : "not converged"} · tight ${yn(r.anchor?.tight)}`,
+                 `ΔPOC tiers ${f(r.spread?.deltaPocTiers)} · MAD ${f(r.spread?.mad)} · aligned ${yn(r.spread?.aligned)}`,
+                 `Value overlap ${r.overlap?.valid ? `${f(r.overlap.val)}–${f(r.overlap.vah)}` : "none"} · R ${r.overlap?.ratio == null ? "—" : `${Math.round(r.overlap.ratio * 100)}%`}`,
+                 `Skew ${r.skew == null ? "—" : r.skew.toFixed(2)}`].join("<br>")
+    data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [r.global.poc, r.global.poc], name: "Composite Global POC",
+                line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, hovertext: [tip, tip], hoverinfo: "text",
+                showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
+    annotations.push({ x: sc.from, y: Math.max(r.global.vah, r.anchor?.high ?? -Infinity), xref: "x", yref: "y",
+                       text: regime.name, showarrow: false, xanchor: "left", yanchor: "bottom", hovertext: tip,
+                       font: { size: 10, color: regime.color }, bgcolor: "rgba(11,12,16,0.85)", borderpad: 2 } as Partial<Annotations>)
   }
   const emaClusterBox = emaClusterOn ? (i: number) => {
     const inside = clusters.find((c) => i >= c.from && i <= c.to)
@@ -3147,6 +3200,13 @@ export function CandlestickChart({
   if (deltaRow || cvdRow) {
     legendEntries.push({ label: "Zero line", color: LEVEL_LINE, kind: "dot", note: "dotted flat line at 0 on the Volume Delta and CVD rows" })
   }
+  if (compositeOn) {
+    legendEntries.push(
+      { label: "Composite Global POC", color: COMPOSITE_COLORS.poc, kind: "dash", note: "gold dashed line per session; hover it for every Composite number" },
+      { label: "Anchor zone", color: COMPOSITE_COLORS.anchor, kind: "band", note: "blue band where the Macro and Meso POCs converge" },
+      { label: "Value overlap", color: COMPOSITE_COLORS.overlap, kind: "dot", note: "violet dotted lines: the zone inside the Macro, Meso and Global value areas" },
+    )
+  }
   if (emaClusterOn) {
     legendEntries.push({ label: "EMA Cluster", color: ss.ema.shade, kind: "band",
                          note: "soft band where EMA 9, 20 and 50 are in compression" })
@@ -3599,6 +3659,10 @@ export function CandlestickChart({
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterOn, onChange: setEmaClusterOn,
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
+      { key: "composite", label: "Composite", aria: "Show Composite", checked: compositeOn, onChange: setCompositeOn,
+        title: "Macro · Meso · Micro · Global Volume Profile, one per session; hover a gold line for the numbers",
+        summary: `c ${ss.composite.c.toFixed(2)} · Global ${ss.composite.global === "tier" ? "50 / 35 / 15" : "all 10 equal"}`,
+        settings: <CompositeSettings /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
         title: `${vpBins} rows, value area ${vpValueArea}%`,
         summary: `${vpBins} rows · value area ${vpValueArea}% · per ${vpTimePer.toLowerCase()}`,
@@ -3682,7 +3746,7 @@ export function CandlestickChart({
           ride here moved down to the toolbar row, where the reference keeps
           every control together -- this line is the quote now, nothing else. */}
       <ChartHeader symbol={symbol} description={description} exchange={exchange}
-                   interval={interval} bars={bars} live={live} lastSignal={liveSignals[liveSignals.length - 1]} nextEvent={nextEvent} />
+                   interval={interval} bars={bars} live={live} lastSignal={liveSignals[liveSignals.length - 1]} />
       {/* THE CONTROL ROW: the studies and the chart's own tools on ONE
           line, as the reference draws them. They were two stacked rows,
           which cost the plot a strip of height to say nothing the one row

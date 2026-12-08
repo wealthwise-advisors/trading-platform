@@ -32,14 +32,6 @@ export function shortLabel(e: EconEvent): string {
   return `${name} ${e.at.slice(11, 16)}`
 }
 
-/** The soonest high-impact event within 24 hours of `nowEt` (Eastern wall-clock), or null. */
-export function nextHighImpact(list: EconEvent[], nowEt: string): { event: EconEvent; minutes: number } | null {
-  const now = ms(nowEt)
-  const ahead = list.filter((e) => e.impact === "high" && ms(e.at) > now && ms(e.at) - now <= 24 * 3600_000)
-    .sort((x, y) => ms(x.at) - ms(y.at))
-  return ahead.length ? { event: ahead[0], minutes: Math.round((ms(ahead[0].at) - now) / 60_000) } : null
-}
-
 /** Now, as an Eastern wall-clock string. */
 export function nowEastern(): string {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {

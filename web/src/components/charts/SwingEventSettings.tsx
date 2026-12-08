@@ -22,6 +22,25 @@ export function SwingCountSettings() {
   )
 }
 
+export function CompositeSettings() {
+  const v = useStudySettings((st) => st.s.composite)
+  const update = useStudySettings((st) => st.update)
+  const reset = useStudySettings((st) => st.reset)
+  return (
+    <div className="space-y-2">
+      <FieldGroup title="Composite">
+        <ChoiceField label="c (ε = c × ATR 15m)" value={String(v.c)}
+                     options={[["0.15", "0.15"], ["0.2", "0.20"], ["0.25", "0.25"]]}
+                     onChange={(c) => update("composite", { c: Number(c) })} />
+        <ChoiceField label="Global" value={v.global}
+                     options={[["tier", "50 / 35 / 15"], ["equal", "All 10 equal"]]}
+                     onChange={(g) => update("composite", { global: g as "tier" | "equal" })} />
+      </FieldGroup>
+      <ResetRow onReset={() => reset("composite")} />
+    </div>
+  )
+}
+
 export function EventsSettings() {
   const v = useStudySettings((st) => st.s.events)
   const update = useStudySettings((st) => st.update)

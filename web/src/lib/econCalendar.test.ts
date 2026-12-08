@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { chartMarks, eventsInRange, nextHighImpact, shortLabel, type EconEvent } from "./econCalendar"
+import { chartMarks, eventsInRange, shortLabel, type EconEvent } from "./econCalendar"
 
 const ev = (at: string, impact: EconEvent["impact"] = "high", title = "FOMC statement"): EconEvent =>
   ({ uid: at, source: "FOMC", title, at, impact, note: "" })
@@ -14,18 +14,6 @@ describe("economic events on the chart", () => {
     expect(shortLabel(ev("2026-11-18T14:00", "high", "FOMC statement and economic projections"))).toBe("FOMC 14:00")
     expect(shortLabel({ ...ev("2026-11-26T08:30", "high", "Gross Domestic Product, 3rd Quarter 2026"), source: "BEA" })).toBe("GDP 08:30")
     expect(shortLabel({ ...ev("2026-11-26T08:30", "high", "Personal Income and Outlays, October 2026"), source: "BEA" })).toBe("PCE 08:30")
-  })
-})
-
-describe("the next high-impact event", () => {
-  const list = [ev("2026-11-22T13:00"), ev("2026-11-22T15:00", "medium"), ev("2026-11-23T08:30")]
-  it("the soonest high one ahead, with minutes to go", () => {
-    expect(nextHighImpact(list, "2026-11-22T13:30:00")).toEqual({ event: list[2], minutes: 1140 })
-  })
-  it("nothing beyond 24 hours", () => {
-    expect(nextHighImpact(list, "2026-11-21T14:00:00")).toEqual({ event: list[0], minutes: 1380 })
-    expect(nextHighImpact(list, "2026-11-21T08:00:00")).toBeNull()                    // 29 h ahead
-    expect(nextHighImpact([ev("2026-11-30T08:30")], "2026-11-22T08:00:00")).toBeNull()
   })
 })
 
