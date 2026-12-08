@@ -247,7 +247,9 @@ const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yancho
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 // Clearly different hues (sir tells colours apart by hue): gold, blue, violet.
-const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc" }
+const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc",
+                           macro: "#fb923c", meso: "#22d3ee", micro: "#84cc16" }
+const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
@@ -2182,6 +2184,21 @@ export function CandlestickChart({
                  `ΔPOC tiers ${f(r.spread?.deltaPocTiers)} · MAD ${f(r.spread?.mad)} · aligned ${yn(r.spread?.aligned)}`,
                  `Value overlap ${r.overlap?.valid ? `${f(r.overlap.val)}–${f(r.overlap.vah)}` : "none"} · R ${r.overlap?.ratio == null ? "—" : `${Math.round(r.overlap.ratio * 100)}%`}`,
                  `Skew ${r.skew == null ? "—" : r.skew.toFixed(2)}`].join("<br>")
+    // Each tier's POC, named at the session's start (clear of the next session and the price
+    // scale), the names stacked in price order so they stay apart when the POCs converge.
+    const ranked = COMPOSITE_TIERS.filter(([k]) => r.tiers[k]).sort(([a], [b]) => r.tiers[b]!.poc - r.tiers[a]!.poc)
+    for (const [key, name] of COMPOSITE_TIERS) {
+      const tier = r.tiers[key]
+      if (!tier) continue
+      const dy = (ranked.length - 1) * 6.5 - ranked.findIndex(([k]) => k === key) * 13
+      data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [tier.poc, tier.poc], name: `Composite ${name} POC`,
+                  line: { color: COMPOSITE_COLORS[key], width: 1.3 }, hovertext: [tip, tip], hoverinfo: "text",
+                  showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
+      annotations.push({ x: sc.from, y: tier.poc, xref: "x", yref: "y", text: name, showarrow: false, yshift: dy,
+                         // Left of the line, except where the session opens the chart: there inside it.
+                         ...(sc.from <= (t[0] ?? "") ? { xanchor: "left", xshift: 2 } : { xanchor: "right", xshift: -2 }),
+                         font: { size: 10, color: COMPOSITE_COLORS[key] }, bgcolor: "rgba(11,12,16,0.8)", borderpad: 1 } as Partial<Annotations>)
+    }
     data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [r.global.poc, r.global.poc], name: "Composite Global POC",
                 line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, hovertext: [tip, tip], hoverinfo: "text",
                 showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
@@ -3203,6 +3220,9 @@ export function CandlestickChart({
   if (compositeOn) {
     legendEntries.push(
       { label: "Composite Global POC", color: COMPOSITE_COLORS.poc, kind: "dash", note: "gold dashed line per session; hover it for every Composite number" },
+      { label: "Macro POC", color: COMPOSITE_COLORS.macro, kind: "line", note: "1h · 45m · 30m, averaged" },
+      { label: "Meso POC", color: COMPOSITE_COLORS.meso, kind: "line", note: "25m · 20m · 15m · 10m, averaged" },
+      { label: "Micro POC", color: COMPOSITE_COLORS.micro, kind: "line", note: "5m · 3m · 1m, averaged" },
       { label: "Anchor zone", color: COMPOSITE_COLORS.anchor, kind: "band", note: "blue band where the Macro and Meso POCs converge" },
       { label: "Value overlap", color: COMPOSITE_COLORS.overlap, kind: "dot", note: "violet dotted lines: the zone inside the Macro, Meso and Global value areas" },
     )

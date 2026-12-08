@@ -25,8 +25,8 @@ import { Info } from "lucide-react"
 import { opensUp } from "@/lib/popPlacement"
 
 /** What is actually visible around `el`: the window, narrowed by every ancestor that clips. */
-function visibleBand(el: HTMLElement): { top: number; bottom: number } {
-  let top = 0, bottom = window.innerHeight
+function visibleBand(el: HTMLElement): { top: number; bottom: number; left: number; right: number } {
+  let top = 0, bottom = window.innerHeight, left = 0, right = window.innerWidth
   for (let n = el.parentElement; n; n = n.parentElement) {
     const cs = getComputedStyle(n)
     // overflow, or a clip-path (the start console cuts its corners with one and so clips its pop-ups)
@@ -34,9 +34,11 @@ function visibleBand(el: HTMLElement): { top: number; bottom: number } {
       const r = n.getBoundingClientRect()
       top = Math.max(top, r.top)
       bottom = Math.min(bottom, r.bottom)
+      left = Math.max(left, r.left)
+      right = Math.min(right, r.right)
     }
   }
-  return { top, bottom }
+  return { top, bottom, left, right }
 }
 
 export function InfoDot({
@@ -82,10 +84,12 @@ export function InfoDot({
     setNudge(0)
     const r = el.getBoundingClientRect()
     const dot = wrap.current.getBoundingClientRect()
-    setUp(opensUp({ dotTop: dot.top, dotBottom: dot.bottom, panelHeight: r.height }, visibleBand(wrap.current)))
+    const band = visibleBand(wrap.current)
+    setUp(opensUp({ dotTop: dot.top, dotBottom: dot.bottom, panelHeight: r.height }, band))
+    // Inside whatever clips it, not just the window: in the Studies list the column cut it off (2026-12-09).
     const pad = 8
-    if (r.right > window.innerWidth - pad) setNudge(window.innerWidth - pad - r.right)
-    else if (r.left < pad) setNudge(pad - r.left)
+    if (r.right > band.right - pad) setNudge(Math.max(band.left + pad - r.left, band.right - pad - r.right))
+    else if (r.left < band.left + pad) setNudge(band.left + pad - r.left)
   }, [open])
 
   return (
