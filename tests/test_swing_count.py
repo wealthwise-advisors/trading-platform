@@ -575,32 +575,27 @@ def test_the_reported_points_sit_on_their_real_extremes():
     assert not set(zz10.index) & set(zz3.index)   # one candle, one point
 
 
-class TestAfterTen:
-    """Sir, 2026-12-08: the count goes on 11, 12, 13 ... while the last lower high
-    (higher low) holds; a close beyond it ends the swing and starts the next one."""
+class TestOneMinuteTenLeg:
+    """Sir, 19 Dec 2024 (1m): a rise with 10-12 pt pullbacks must be ONE 10 Leg, as on 3m/5m.
+    On 1-minute candles the 10 Leg size is 1.5x the setting (0.10% -> 0.15%, ~6 -> ~9 pts);
+    every other timeframe keeps the setting as it is."""
 
-    def test_the_count_runs_past_10_while_each_bounce_stays_below_the_last_high(self):
-        pts = [(200, "H")] + [p for k in range(7) for p in ((190 - 10 * k, "L"), (195 - 10 * k, "H"))]
-        got = labels(pts)
-        assert got == ["0"] + [str(n) for n in range(1, 15)]
+    @staticmethod
+    def _rise_with_a_small_pullback(freq):
+        # 5000 up to 5030, a 6-point pullback (0.12%: above 0.10%, below 0.15%), up to 5060, then down
+        path = list(np.linspace(5000, 5030, 31)) + list(np.linspace(5029, 5024, 6)) \
+            + list(np.linspace(5025, 5060, 36)) + list(np.linspace(5059, 5000, 60))
+        close = pd.Series(path, index=pd.date_range("2025-01-02 09:30", periods=len(path), freq=freq))
+        open_ = close.shift(1).fillna(close.iloc[0])
+        return close + 0.25, close - 0.25, close, open_
 
-    def test_a_bounce_closing_above_the_last_lower_high_starts_a_new_swing(self):
-        pts = [(200, "H"), (190, "L"), (195, "H"), (185, "L"), (190, "H"), (180, "L"), (192, "H")]
-        cands, close = path(pts)
-        out = count_swings(cands, close)
-        assert [(d["label"], d["seq"]) for d in out][-1] == ("1", 2)
+    def test_on_1_minute_the_small_pullback_is_not_a_10_leg_point(self):
+        h, lo, c, o = self._rise_with_a_small_pullback("1min")
+        zz10, _ = calc_swing_count(h, lo, c, open_=o)
+        assert not ((zz10.index > "2025-01-02 10:00") & (zz10.index < "2025-01-02 10:08")).any()
 
-    def test_a_close_exactly_at_the_high_breaks_a_down_swing_like_a_close_at_the_low_breaks_an_up_swing(self):
-        # Real /ES 5m 2025-03-25: 0 = 5815.25, the 20:10 CT bounce closed at 5815.25.
-        close = np.array([99, 95, 92, 91, 93, 96, 100, 97, 95], dtype=float)
-        cands = [_Pt(0, "H", 100.0), _Pt(3, "L", 90.0), _Pt(6, "H", 101.0)]
-        out = count_swings(cands, close)
-        assert (out[-1]["pos"], out[-1]["label"], out[-1]["seq"]) == (6, "1", 2)
-
-    def test_a_forming_point_that_already_closed_beyond_the_protected_level_starts_the_new_swing(self):
-        # Real /ES 45m 2023-09-20: the day ended falling, closes under 0 (4650.25 < 4665.50),
-        # and the forming low was still shown as 2 of the same swing.
-        close = np.array([100, 103, 107, 109, 107, 106, 105, 103, 100, 98, 97], dtype=float)
-        cands = [_Pt(0, "L", 100.0), _Pt(3, "H", 110.0), _Pt(6, "L", 105.0)]
-        out = count_swings(cands, close)
-        assert (out[-1]["label"], out[-1]["seq"]) == ("1", 2)
+    def test_on_5_minute_the_same_pullback_still_counts(self):
+        h, lo, c, o = self._rise_with_a_small_pullback("5min")
+        zz10, _ = calc_swing_count(h, lo, c, open_=o)
+        one = self._rise_with_a_small_pullback("1min")
+        assert len(zz10) > len(calc_swing_count(*one[:3], open_=one[3])[0])

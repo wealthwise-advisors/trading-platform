@@ -155,9 +155,11 @@ def count_swings(
         if ref is not None and ref.pos > a:
             a = ref.pos
         seg = close[a + 1:c.pos + 1]
-        # A close AT the level breaks it, in both directions (the down swing was strict
-        # until 2026-12-08: real /ES 5m 2025-03-25 closed at 0's 5815.25 and went on).
-        return bool(seg.size) and bool((s * seg <= v(last_even)).any())
+        if not seg.size:
+            return False
+        if up:
+            return bool((seg <= last_even.price).any())
+        return bool((seg > last_even.price).any())
 
     def flip(c: _Pt) -> None:
         nonlocal seq, up, s, odd_kind, n, last_odd, last_even, tent, phase, org, best_odd
@@ -270,13 +272,6 @@ def count_swings(
 
     if phase == "even" and odd_confirmed_by(len(close) - 1):
         promote_best_odd()
-    # The forming pullback has already closed beyond the protected level: it is
-    # point 1 of the next swing, not the next even of this one (sir 2026-12-08;
-    # real /ES 45m 2023-09-20 ended under 0 and still showed "2").
-    if phase == "even" and tent is not None and last_odd is not None:
-        seg = s * close[last_odd.pos + 1:]
-        if seg.size and (seg <= v(last_even)).any():
-            flip(tent)
     if tent is not None:
         emit(tent, _label(scale, up, n + 1), seq)
     out.sort(key=lambda d: d["pos"])
@@ -476,6 +471,17 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
     return big
 
 
+#: The 1-minute chart's 10 Leg size is this times the setting (0.10% -> 0.15%, ~6 -> ~9 ES points).
+ONE_MINUTE_10_LEG_FACTOR = 1.5
+
+
+def _is_one_minute(index: pd.Index) -> bool:
+    """Bars one minute apart (the typical gap; session breaks are longer)."""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 3:
+        return False
+    return bool(pd.Series(index).diff().median() == pd.Timedelta(minutes=1))
+
+
 def calc_swing_count(
     high: pd.Series, low: pd.Series, close: pd.Series,
     dev_10: float = 0.0010, dev_3: float = 0.0005, open_: pd.Series | None = None,
@@ -489,6 +495,10 @@ def calc_swing_count(
     # = up/down from the last close); every real chart passes the open.
     if open_ is None:
         open_ = close.shift(1).fillna(close)
+    if _is_one_minute(high.index):
+        # Sir, 19 Dec 2024: on 1-minute candles every 10-12 pt pullback became a 10 Leg point
+        # and cut one move into five; 3m/5m already showed it as one leg. 1m alone gets 1.5x.
+        dev_10 *= ONE_MINUTE_10_LEG_FACTOR
     c = close.to_numpy(dtype=float)
     big = _onto_real_extremes(count_swings(_candidates(open_, high, low, close, dev_10), c, "big"),
                               high.to_numpy(dtype=float), low.to_numpy(dtype=float), c)

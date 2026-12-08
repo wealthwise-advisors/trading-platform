@@ -47,6 +47,15 @@ _TF_ALIAS = {
     "1h": "1h", "2h": "2h", "4h": "4h", "1d": "1D", "1w": "1W", "1mo": "1MS",
 }
 
+# From these instants the vendor's files label each 1-minute bar by its END, one minute late
+# (found 2026-12-08: from 2024-06-28 00:00 ET the 09:30 open spike sits at 09:31, the 08:30
+# news spike at 08:31, overnight hour bumps at :01, sessions run 18:01-17:00). The app works
+# in bar-START stamps, so those bars are moved back one minute on load.
+# shortcut: a fixed date per symbol for the files in data.external_dir; add a symbol here if
+# another file of this vendor shows the same 18:01-17:00 sessions.
+_END_STAMPED_FROM = {"ES": pd.Timestamp("2024-06-28 00:00")}
+_ONE_MIN = pd.Timedelta(minutes=1)
+
 
 class ExternalCSVProvider(DataProvider):
     """
@@ -147,9 +156,11 @@ class ExternalCSVProvider(DataProvider):
         files = self._collect_files(symbol, start, end)
         logger.info(f"Loading {symbol} from {[f.name for f in files]}")
 
+        cut = _END_STAMPED_FROM.get(symbol.upper())
         frames = []
         for f in files:
-            df = self._read_file_ranged(f, start, end)
+            # one extra minute so the last bar of the window is still there after the move back
+            df = self._read_file_ranged(f, start, end + _ONE_MIN if cut is not None else end)
             if not df.empty:
                 frames.append(df)
 
@@ -161,6 +172,11 @@ class ExternalCSVProvider(DataProvider):
 
         df = pd.concat(frames).sort_index()
         df = df[~df.index.duplicated(keep="first")]
+        if cut is not None:
+            late = df.index >= cut
+            df.index = df.index.where(~late, df.index - _ONE_MIN)
+            # The first moved bar lands on the last correct one (both 23:59-00:00): keep the correct one.
+            df = df[~(df.index.duplicated(keep=False) & late)].sort_index()
         df = df.loc[start:end]
 
         # Resample if not 1-minute
