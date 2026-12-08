@@ -155,11 +155,9 @@ def count_swings(
         if ref is not None and ref.pos > a:
             a = ref.pos
         seg = close[a + 1:c.pos + 1]
-        if not seg.size:
-            return False
-        if up:
-            return bool((seg <= last_even.price).any())
-        return bool((seg > last_even.price).any())
+        # A close AT the level breaks it, in both directions (the down swing was strict
+        # until 2026-12-08: real /ES 5m 2025-03-25 closed at 0's 5815.25 and went on).
+        return bool(seg.size) and bool((s * seg <= v(last_even)).any())
 
     def flip(c: _Pt) -> None:
         nonlocal seq, up, s, odd_kind, n, last_odd, last_even, tent, phase, org, best_odd
@@ -272,6 +270,13 @@ def count_swings(
 
     if phase == "even" and odd_confirmed_by(len(close) - 1):
         promote_best_odd()
+    # The forming pullback has already closed beyond the protected level: it is
+    # point 1 of the next swing, not the next even of this one (sir 2026-12-08;
+    # real /ES 45m 2023-09-20 ended under 0 and still showed "2").
+    if phase == "even" and tent is not None and last_odd is not None:
+        seg = s * close[last_odd.pos + 1:]
+        if seg.size and (seg <= v(last_even)).any():
+            flip(tent)
     if tent is not None:
         emit(tent, _label(scale, up, n + 1), seq)
     out.sort(key=lambda d: d["pos"])
@@ -416,9 +421,59 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
     minors = pd.DataFrame({"type": [p["kind"] for p in found], "price": [p["price"] for p in found]},
                           index=idx[[p["pos"] for p in found]])
     pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
+    # The snap above works between two neighbours, so the last point of the still-open final
+    # leg was never moved (11 Apr 2025 45m: 3 Leg i at 5386.75 when 13:30 made 5372.00).
+    # Back only, onto the extreme since the point before it -- as the 10 Leg points.
+    if b is None and len(pts) > 1 and not pts[-1][3]:
+        t, kind, price, _ = pts[-1]
+        span = high.index[(high.index > pts[-2][0]) & (high.index <= t)]
+        if len(span):
+            bt = high.loc[span].idxmax() if kind == "H" else low.loc[span].idxmin()
+            bp = float(high.loc[bt] if kind == "H" else low.loc[bt])
+            if (bp > price) if kind == "H" else (bp < price):
+                pts[-1] = (bt, kind, bp, False)
     kept = [p for p in pts if not p[3]]
     return [{"pos": int(idx.get_loc(t)), "kind": k, "price": float(pr), "label": roman(n), "seq": parent}
             for n, (t, k, pr, _) in enumerate(kept, start=1)]
+
+
+def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.ndarray) -> list[dict]:
+    """
+    Each 10 Leg point put on the real extreme of its own leg (swing report for sir, 2026-12-07:
+    132 of 5,608 points over 31 dates sat a candle or two off; 7 Apr 2025 1h 136.50 points).
+
+    BACK: sir's trigger confirms a turn a candle or two after it happens, so the point could
+    sit on the later, shallower confirming candle; it moves back to the highest high (lowest
+    low) since the previous point.
+    FORWARD, only on a close: a candle that CLOSES beyond the point takes it out (sir's rule),
+    so the point moves on to the leg's new extreme before the next point. A wick past it with
+    no close beyond leaves it where it is.
+    The neighbouring points' own candles are left out: an outside candle can be one point's
+    low and carry a higher high from before that low.
+    """
+    n = len(h)
+    # Repeated until nothing moves: a point moving widens its neighbours' legs (24 Feb 2022 3m:
+    # the low after high 13 moved on, which brought a close above 13 into 13's leg).
+    for _ in range(5):
+        moved = False
+        for k, p in enumerate(big):
+            hi = p["kind"] == "H"
+            ext = h if hi else lo
+            start = big[k - 1]["pos"] + 1 if k else 0
+            stop = big[k + 1]["pos"] if k + 1 < len(big) else n
+            if stop - start < 1:
+                continue
+            seg = ext[start:stop]
+            j = int(np.argmax(seg)) if hi else int(np.argmin(seg))
+            at, best = start + j, float(seg[j])
+            if not ((best > p["price"]) if hi else (best < p["price"])):
+                continue
+            closes = c[p["pos"] + 1:stop]   # a close beyond anywhere in the leg takes the point out
+            if at < p["pos"] or ((closes > p["price"]) if hi else (closes < p["price"])).any():
+                p["pos"], p["price"], moved = at, best, True
+        if not moved:
+            break
+    return big
 
 
 def calc_swing_count(
@@ -435,7 +490,8 @@ def calc_swing_count(
     if open_ is None:
         open_ = close.shift(1).fillna(close)
     c = close.to_numpy(dtype=float)
-    big = count_swings(_candidates(open_, high, low, close, dev_10), c, "big")
+    big = _onto_real_extremes(count_swings(_candidates(open_, high, low, close, dev_10), c, "big"),
+                              high.to_numpy(dtype=float), low.to_numpy(dtype=float), c)
     zz10 = _frame(big, high.index, lambda p: p["seq"])
 
     small: list[dict] = []

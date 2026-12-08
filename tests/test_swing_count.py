@@ -534,3 +534,73 @@ class TestCurrentSwingStretch:
     def test_a_lone_first_point_runs_to_the_latest_candle(self):
         s = current_swing_stretch(self._zz([(0, 100, "L", 1, "0")]), self.LAST)
         assert (s["from"], s["to"], s["up"]) == ("2026-11-16T09:30:00", "2026-11-16T12:00:00", True)
+
+
+# ── 10 Leg point on the real extreme of its leg (swing report for sir, 2026-12-07) ──
+# Sir's trigger confirms a turn a candle or two after it happens, and the 10 Leg point
+# stayed on the confirming candle although an earlier candle of the same leg went further.
+# 3 Jan 2023 3m: high 6 at 4149.25 when 11:21 ET made 4150.75; low 7 at 4139.00 when
+# 11:30 ET made 4135.50.
+
+def _es_3m_2023_01_03():
+    from datetime import datetime, time as t
+    from src.data.external_csv_provider import ExternalCSVProvider
+    from api.routers.replay import _apply_session
+    df = ExternalCSVProvider("data/sample", session_start=t(18)).load(
+        "ES", datetime(2023, 1, 2), datetime(2023, 1, 3, 23, 59), timeframe="3m")
+    df = _apply_session(df, t(18), t(17))
+    return df[(df.index >= datetime(2023, 1, 2, 18)) & (df.index < datetime(2023, 1, 3, 17))]
+
+
+def test_no_earlier_candle_of_its_leg_beats_a_10_leg_point():
+    df = _es_3m_2023_01_03()
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    pos = [df.index.get_loc(ts) for ts in zz10.index]
+    for k in range(1, len(pos)):
+        before = df.iloc[pos[k - 1] + 1:pos[k]]   # strictly after the previous point
+        if before.empty:
+            continue
+        row = zz10.iloc[k]
+        if row["type"] == "H":
+            assert before["high"].max() <= row["price"], f"high {row['label']} at {zz10.index[k]}"
+        else:
+            assert before["low"].min() >= row["price"], f"low {row['label']} at {zz10.index[k]}"
+
+
+def test_the_reported_points_sit_on_their_real_extremes():
+    df = _es_3m_2023_01_03()
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert zz10.loc["2023-01-03 11:21", "price"] == 4150.75
+    assert zz10.loc["2023-01-03 11:30", "price"] == 4135.50
+    assert not set(zz10.index) & set(zz3.index)   # one candle, one point
+
+
+class TestAfterTen:
+    """Sir, 2026-12-08: the count goes on 11, 12, 13 ... while the last lower high
+    (higher low) holds; a close beyond it ends the swing and starts the next one."""
+
+    def test_the_count_runs_past_10_while_each_bounce_stays_below_the_last_high(self):
+        pts = [(200, "H")] + [p for k in range(7) for p in ((190 - 10 * k, "L"), (195 - 10 * k, "H"))]
+        got = labels(pts)
+        assert got == ["0"] + [str(n) for n in range(1, 15)]
+
+    def test_a_bounce_closing_above_the_last_lower_high_starts_a_new_swing(self):
+        pts = [(200, "H"), (190, "L"), (195, "H"), (185, "L"), (190, "H"), (180, "L"), (192, "H")]
+        cands, close = path(pts)
+        out = count_swings(cands, close)
+        assert [(d["label"], d["seq"]) for d in out][-1] == ("1", 2)
+
+    def test_a_close_exactly_at_the_high_breaks_a_down_swing_like_a_close_at_the_low_breaks_an_up_swing(self):
+        # Real /ES 5m 2025-03-25: 0 = 5815.25, the 20:10 CT bounce closed at 5815.25.
+        close = np.array([99, 95, 92, 91, 93, 96, 100, 97, 95], dtype=float)
+        cands = [_Pt(0, "H", 100.0), _Pt(3, "L", 90.0), _Pt(6, "H", 101.0)]
+        out = count_swings(cands, close)
+        assert (out[-1]["pos"], out[-1]["label"], out[-1]["seq"]) == (6, "1", 2)
+
+    def test_a_forming_point_that_already_closed_beyond_the_protected_level_starts_the_new_swing(self):
+        # Real /ES 45m 2023-09-20: the day ended falling, closes under 0 (4650.25 < 4665.50),
+        # and the forming low was still shown as 2 of the same swing.
+        close = np.array([100, 103, 107, 109, 107, 106, 105, 103, 100, 98, 97], dtype=float)
+        cands = [_Pt(0, "L", 100.0), _Pt(3, "H", 110.0), _Pt(6, "L", 105.0)]
+        out = count_swings(cands, close)
+        assert (out[-1]["label"], out[-1]["seq"]) == ("1", 2)
