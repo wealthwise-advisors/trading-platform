@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { profileWindowStart as start } from "./profileWindow"
+import { profileWindowStart as start, sessionWindowStart } from "./profileWindow"
 
 const profileWindowStart = (times: string[], upto: number, tf: string) =>
   start(times.map((t) => ({ t })), upto, tf)
@@ -55,5 +55,26 @@ describe("profileWindowStart", () => {
 
   it("handles empty input", () => {
     expect(profileWindowStart([], 0, "5m")).toBe(0)
+  })
+})
+
+describe("sessionWindowStart", () => {
+  const bars = hourly(3).map((t) => ({ t }))   // 2026-10-01 00:00 .. 2026-10-03 23:00
+  const at = (upto: number, open: string) => bars[sessionWindowStart(bars, upto, open)].t
+
+  it("starts at the session open of the last bar's session (Globex 18:00)", () => {
+    // Last bar 10-03 23:00 is past 18:00, so its session opened 10-03 18:00.
+    expect(at(bars.length, "18:00")).toBe("2026-10-03T18:00:00")
+    // Last bar 10-03 10:00 is before 18:00: its session opened the evening before.
+    expect(at(24 * 2 + 11, "18:00")).toBe("2026-10-02T18:00:00")
+  })
+
+  it("uses the day's own open for a day session (09:30)", () => {
+    expect(at(24 * 2 + 15, "09:30")).toBe("2026-10-03T10:00:00")   // first bar at or after 09:30
+  })
+
+  it("never runs past upto, and handles empty input", () => {
+    expect(sessionWindowStart([], 0, "18:00")).toBe(0)
+    expect(sessionWindowStart(bars, 1, "18:00")).toBe(0)
   })
 })

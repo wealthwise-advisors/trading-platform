@@ -37,7 +37,7 @@ import { buildDeviationColorGroups, colorFor } from "@/lib/deviationColors"
 import { averageColumn, buildLevelColorMap, buildPocColumns, sideVsAverage } from "@/lib/pocColumns"
 import { avgWord, priceZone } from "@/lib/structureZones"
 import { buyerSellerSplit, loadVolumeAvgSettings, saveVolumeAvgSettings, volumeAverageAtWithContext } from "@/lib/volumeAverage"
-import { profileWindowStart } from "@/lib/profileWindow"
+import { profileWindowStart, sessionWindowStart } from "@/lib/profileWindow"
 import { InfoDot } from "@/components/ui/info-dot"
 import {
   loadPalettes, savePalettes, resetPalettes, type DeviationPalettes,
@@ -96,6 +96,7 @@ import { orderFlowNow } from "@/lib/cvdDivergence"
 import { emaClusterNow, emaDeltaFor, ZONE_WORDS } from "@/lib/emaCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import type { SwingStretch } from "@/lib/types"
+import { CompositePanel } from "@/features/replay/CompositePanel"
 
 type Status = "idle" | "loading" | "ready" | "playing" | "paused" | "done"
 
@@ -1007,14 +1008,14 @@ export function ReplayPage() {
    * over that timeframe's OWN specified days ending there, not the whole
    * shared range (see lib/profileWindow).
    */
-  const profileAtCount = (tf: string, n: number) => {
+  const profileAtCount = (tf: string, n: number, sessionOpen?: string) => {
     if (!showVp) return null
     const pane = panes[tf]
     if (!pane || pane.bars.length < 2) return null
     // pane.bars starts at the session's first bar except when a mid-session
     // addition truncated its backfill, so clamp rather than slicing past the end.
     const upto = Math.min(n, pane.bars.length)
-    const from = profileWindowStart(pane.bars, upto, tf)
+    const from = sessionOpen ? sessionWindowStart(pane.bars, upto, sessionOpen) : profileWindowStart(pane.bars, upto, tf)
     const key = `${tf}|${from}|${upto}|${vpBins}|${vpValueArea}`
     const hit = profileCache.current.get(key)
     if (hit !== undefined) return hit
@@ -1039,6 +1040,9 @@ export function ReplayPage() {
 
   /** POC / value-area for one timeframe, from the bars it has received so far. */
   const profileFor = (tf: string) => profileAtCount(tf, panes[tf]?.bars.length ?? 0)
+
+  /** The same, over the current session only (Globex 18:00 when 24 hours): the Composite's period. */
+  const sessionProfileFor = (tf: string) => profileAtCount(tf, panes[tf]?.bars.length ?? 0, session24h ? "18:00" : sessionStart)
 
   const ready = status !== "idle" && status !== "loading"
 
@@ -3102,6 +3106,9 @@ export function ReplayPage() {
                 </table>
               </div>
             </Card>
+
+            {/* Sir's Macro / Meso / Micro / Global composite of the same profiles (2026-12-08). */}
+            {showVp && <CompositePanel profileFor={sessionProfileFor} bars15={panes["15m"]?.bars} />}
 
             <Card ref={tapePanelRef}
                   className="p-0 border border-[color:var(--hairline-soft)] overflow-hidden
