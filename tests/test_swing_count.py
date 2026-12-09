@@ -146,6 +146,14 @@ def test_an_equal_low_is_a_break_point_2_must_stay_strictly_above():
     assert labels(pts) == ["0", "1", "1", "2", "3"]
 
 
+def test_a_flip_counts_the_new_swing_from_its_0():
+    # Real /ES 1m 2022-01-06: the down swing's 1 at 10:12, then a rally of higher highs and
+    # higher lows that closed above 0 only at 12:45. The new up swing counts from its 0
+    # (the 10:12 low): 1, 2, 3, 4, 5 -- not one "1" at the breaking high (2026-12-09).
+    pts = [(100, "H"), (90, "L"), (95, "H"), (92, "L"), (98, "H"), (94, "L"), (103, "H"), (99, "L")]
+    assert labels(pts) == ["0", "1", "1", "2", "3", "4", "5", "6"]
+
+
 def test_swings_are_named_by_capital_letters():
     assert [swing_name(n) for n in (1, 2, 3, 26, 27)] == ["A", "B", "C", "Z", "AA"]
 
@@ -233,17 +241,18 @@ class TestNewestPointIsNotLate:
     above C's point 1 (7542.75), 15:50 made 7559, 15:55 closed back below
     15:50's close -- sir's rules make 7559 point 3 there and then."""
 
-    def test_point_3_at_7559_shows_on_the_last_candles(self):
+    def test_the_high_at_7559_shows_on_the_last_candles(self):
+        # Point 5 since 2026-12-09: C is counted from its 0 (12:40), so 12:55 / 13:20 are 1 / 2.
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         c = zz10[zz10["swing"] == 3]
-        three = c[c["label"] == "3"]
-        assert list(three.index.strftime("%H:%M")) == ["15:50"]
-        assert three["price"].iloc[0] == 7559.0
+        five = c[c["label"] == "5"]
+        assert list(five.index.strftime("%H:%M")) == ["15:50"]
+        assert five["price"].iloc[0] == 7559.0
 
-    def test_the_pullback_after_it_is_shown_as_the_forming_point_4(self):
+    def test_the_pullback_after_it_is_shown_as_the_forming_point_6(self):
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         last = zz10.iloc[-1]
-        assert (last["label"], last["type"], last["price"]) == ("4", "L", 7542.0)
+        assert (last["label"], last["type"], last["price"]) == ("6", "L", 7542.0)
 
 
 class TestSirNov10:
@@ -261,25 +270,27 @@ class TestSirNov10:
         df = pd.DataFrame([r[1:] for r in NOV10], index=idx, columns=["open", "high", "low", "close"])
         return calc_swing_count(df["high"], df["low"], df["close"])
 
-    def test_swing_b_starts_at_the_low_that_broke_point_0(self):
+    def test_swing_b_counts_from_its_0_and_the_low_that_broke_0_is_point_3(self):
+        # Since 2026-12-09 a new swing is counted from its 0 (A's top, 10:05): the lower
+        # low 10:25 and lower high 10:30 made before the break are B's 1 and 2.
         zz10, _ = self._count()
         b = zz10[zz10["swing"] == 2]
-        one = b[b["label"] == "1"]
-        assert list(one.index.strftime("%H:%M")) == ["10:50"]
-        assert one["price"].iloc[0] == 7503.75
+        assert list(b["label"])[:5] == ["1", "2", "3", "4", "5"]
+        assert list(b.index.strftime("%H:%M"))[:5] == ["10:25", "10:30", "10:50", "11:05", "12:40"]
+        assert b[b["label"] == "3"]["price"].iloc[0] == 7503.75
 
-    def test_the_bounce_to_7530_is_point_2(self):
+    def test_the_bounce_to_7530_is_point_4(self):
         zz10, _ = self._count()
         b = zz10[zz10["swing"] == 2]
-        two = b[b["label"] == "2"]
-        assert list(two.index.strftime("%H:%M")) == ["11:05"]
-        assert two["price"].iloc[0] == 7530.0
+        four = b[b["label"] == "4"]
+        assert list(four.index.strftime("%H:%M")) == ["11:05"]
+        assert four["price"].iloc[0] == 7530.0
 
     def test_a_wick_below_1_without_a_close_is_not_a_point(self):
         zz10, _ = self._count()
         assert "11:55" not in set(zz10.index.strftime("%H:%M"))
-        three = zz10[(zz10["swing"] == 2) & (zz10["label"] == "3")]
-        assert list(three.index.strftime("%H:%M")) == ["12:40"]
+        five = zz10[(zz10["swing"] == 2) & (zz10["label"] == "5")]
+        assert list(five.index.strftime("%H:%M")) == ["12:40"]
 
 
 def test_point_3_sits_on_the_top_even_when_the_close_above_1_comes_later():

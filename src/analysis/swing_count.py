@@ -182,6 +182,14 @@ def count_swings(
             emit(top, "0", seq)
         tent = c
         phase = "odd"
+        # The new swing is counted from its 0: the turns between 0 and this break (the
+        # higher highs / higher lows the old swing took as its pullback) are walked again
+        # in the new direction (2026-12-09, real /ES 1m 2022-01-06 10:12-12:45 showed one
+        # "1" at the breaking high). `floor` only grows, so no stretch is walked twice.
+        nonlocal rewind, floor
+        j = next((k for k, q in enumerate(cands) if q.pos > top.pos), cur)
+        if floor < j < cur:
+            rewind, floor, tent = j, j, None
 
     def odd_confirmed_by(end: int) -> bool:
         """Even phase: the best odd candidate so far took out the last odd and
@@ -197,7 +205,9 @@ def count_swings(
         emit(tent, _label(scale, up, n), seq)
         last_even, tent, phase, best_odd = tent, best_odd, "odd", None
 
-    for c in cands:
+    cur, rewind, floor = 0, None, -1
+    while cur < len(cands):
+        c = cands[cur]
         again = True
         while again:             # a candidate is looked at again after a phase change
             again = False
@@ -269,6 +279,7 @@ def count_swings(
             elif best_odd is None or v(c) > v(best_odd):
                 best_odd = c
             break
+        cur, rewind = (rewind, None) if rewind is not None else (cur + 1, None)
 
     if phase == "even" and odd_confirmed_by(len(close) - 1):
         promote_best_odd()

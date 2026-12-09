@@ -176,6 +176,49 @@ def _x(v) -> str:
     return pd.Timestamp(v).strftime("%Y-%m-%d %H:%M")
 
 
+def swing_of(zz10: list[dict], t: str) -> int:
+    """The 10 Leg swing a 3 / 1 Leg point belongs to: the swing of the next 10 Leg point (the leg it sits in)."""
+    nxt = next((p for p in zz10 if p["t"] >= t), None)
+    return (nxt or zz10[-1])["swing"]
+
+
+def highest_count(zz10: list[dict]) -> int:
+    return max((int(p["label"]) for p in zz10 if p["label"].isdigit()), default=0)
+
+
+def swing_list(zz10: list[dict], zz3: list[dict], zz1: list[dict], levels: dict) -> str:
+    """Every swing in order: direction, start -> end, highest count, its levels, then each 10 / 3 / 1 Leg point."""
+    if not zz10:
+        return ""
+    rows = []
+    for s in sorted({p["swing"] for p in zz10}):
+        big = [p for p in zz10 if p["swing"] == s]
+        one = next((p for p in big if p["label"] == "1"), big[0])
+        up = one["type"] == "H"
+        start = big[0] if big[0]["label"] == "0" else {"price": prev_last_price(zz10, s), "t": None}
+        end = big[-1]
+        move = end["price"] - start["price"]
+        lv = levels.get(s)
+        lv_txt = (f" · Volume Breakeven <b>{lv[0]:,.2f}</b> · 50% Equilibrium <b>{lv[1]:,.2f}</b> · "
+                  f"Buyer Control <b style='color:{HIGH_C if lv[3] >= 50 else LOW_C}'>{lv[3]:.1f}%</b>") if lv else ""
+        rows.append(
+            f"<tr class='sh'><td colspan=6><b>Swing {swing_name(s)}</b> "
+            f"<span style='color:{HIGH_C if up else LOW_C}'>{'▲ Up' if up else '▼ Down'}</span> · "
+            f"{start['price']:,.2f} → {end['price']:,.2f} (<b>{move:+,.2f}</b> pts) · "
+            f"count reached <b>{end['label']}</b>{lv_txt}</td></tr>")
+        pts = big + [dict(p, lvl="3 Leg") for p in zz3 if swing_of(zz10, p["t"]) == s] \
+            + [dict(p, lvl="1 Leg") for p in zz1 if swing_of(zz10, p["t"]) == s]
+        for p in sorted(pts, key=lambda q: q["t"]):
+            c = HIGH_C if p["type"] == "H" else LOW_C
+            lvl = p.get("lvl", "10 Leg")
+            rows.append(f"<tr class='l{lvl.split()[0]}'><td>{pd.Timestamp(p['t']):%a %H:%M}</td><td>{lvl}</td>"
+                        f"<td><b>{html.escape(p['label'])}</b></td><td style='color:{c}'>{'High' if p['type'] == 'H' else 'Low'}</td>"
+                        f"<td>{p['price']:,.2f}</td><td style='color:{c}'><b>{html.escape(p['structure'])}</b></td></tr>")
+    return ("<details open><summary><b>Swing list</b> — every swing in order (times CT)</summary>"
+            "<table class='sl'><tr><th>Time</th><th>Leg</th><th>Point</th><th>High / Low</th><th>Price</th><th>Structure</th></tr>"
+            + "".join(rows) + "</table></details>")
+
+
 def figure(df: pd.DataFrame, zz10: list[dict], zz3: list[dict], levels: dict, tf: str,
            marks: list[dict] | None = None, zz1: list[dict] | None = None) -> dict:
     """Plotly figure as JSON, drawn as the app's chart with only the swing studies on:
@@ -327,11 +370,12 @@ def prev_last_price(zz10: list[dict], s: int) -> float:
 
 
 ONE_LEG_TOTAL = [0]   # 1 Leg points over the whole run, for the findings
+STOPS_AT_1: dict = {}   # (day, tf) -> (10 Leg swings, swings whose count stopped at 1)
 
 
 def build_day(load, day: date, out: Path) -> dict:
     """One page for one trading day. Returns {timeframe: (bars, 10 Leg, 3 Leg, issues, notes)}."""
-    tabs, summary, ones = [], {}, {}
+    tabs, summary, ones, lists, counts = [], {}, {}, {}, {}
     for tf in TIMEFRAMES:
         try:
             df = load(day, tf)
@@ -349,6 +393,13 @@ def build_day(load, day: date, out: Path) -> dict:
         summary[tf] = (len(df), len(zz10), len(zz3), issues, notes)
         tabs.append((tf, figure(df, zz10, zz3, levels, tf, marks, zz1), issues, notes, len(df), marks, len(zz10), len(zz3)))
         ones[tf] = len(zz1)
+        lists[tf] = swing_list(zz10, zz3, zz1, levels)
+        counts[tf] = (len({p["swing"] for p in zz10}), highest_count(zz10))
+        top = {}
+        for p in zz10:
+            if p["label"].isdigit():
+                top[p["swing"]] = max(top.get(p["swing"], 0), int(p["label"]))
+        STOPS_AT_1[(day, tf)] = (len(top), sum(v <= 1 for v in top.values()))
         ONE_LEG_TOTAL[0] += len(zz1)
 
     prev = day - timedelta(days=3 if day.weekday() == 0 else 1)
@@ -385,17 +436,20 @@ def build_day(load, day: date, out: Path) -> dict:
     def result(tf: str) -> str:
         v = summary[tf]
         if not v[0]:
-            return f"<tr><td>{tf}</td><td colspan=6 class='bad'>{html.escape(v[3][0])}</td></tr>"
+            return f"<tr><td>{tf}</td><td colspan=8 class='bad'>{html.escape(v[3][0])}</td></tr>"
         n_bad, n_rule = len(v[3]), len(v[4])
         res = "<span class='ok'>✔ Correct</span>" if not n_bad else f"<span class='bad'>✘ {n_bad} to check</span>"
+        n_sw, top = counts.get(tf, (0, 0))
         return (f"<tr><td><a href='#' onclick=\"show('{tf}');return false\">{tf}</a></td><td>{v[0]:,}</td>"
+                f"<td>{n_sw}</td><td>{top}</td>"
                 f"<td>{v[1]}</td><td>{v[2]}</td><td>{ones.get(tf, 0)}</td><td>{res}</td><td>{n_rule or '—'}</td></tr>")
-    overview = ("<table class='sum'><tr><th>Timeframe</th><th>Candles</th><th>10 Leg points</th><th>3 Leg points</th><th>1 Leg points</th>"
+    overview = ("<table class='sum'><tr><th>Timeframe</th><th>Candles</th><th>Swings</th><th>Highest count</th>"
+                "<th>10 Leg points</th><th>3 Leg points</th><th>1 Leg points</th>"
                 "<th>Swing count result</th><th>Correct by rule (info)</th></tr>"
                 + "".join(result(tf) for tf in TIMEFRAMES) + "</table>")
     legend = "".join(f'<div><span class="sw" style="background:{c}"></span><b>{html.escape(n)}</b> — {html.escape(t)}</div>'
                      for n, c, t in LEGEND)
-    panes = "".join(f'<div class="pane" id="p-{tf}"><div id="c-{tf}"></div>{verdict(tf, iss, rows, bars)}</div>'
+    panes = "".join(f'<div class="pane" id="p-{tf}"><div id="c-{tf}"></div>{lists.get(tf, "")}{verdict(tf, iss, rows, bars)}</div>'
                     for tf, _, iss, notes, bars, rows, *_ in tabs)
     figs = json.dumps({tf: fig for tf, fig, *_ in tabs})
     first = tabs[0][0] if tabs else ""
@@ -408,6 +462,9 @@ h1{{font-size:18px}} .tabs button{{background:#111827;color:#cbd5e1;border:1px s
 .sw{{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}} a{{color:#5eead4}}
 table.sum,table.chk{{border-collapse:collapse;margin:8px 0 14px;font-size:13px}} .sum td,.sum th,.chk td,.chk th{{border:1px solid #334155;padding:5px 10px;text-align:center;vertical-align:top}}
 .sum th,.chk th{{background:#111827;color:#cbd5e1}} .chk td.why{{text-align:left;max-width:520px;color:#e2e8f0}} .chk.issue td:first-child{{color:#f97316;font-weight:bold}}
+table.sl{{border-collapse:collapse;margin:8px 0 14px;font-size:13px;min-width:640px}} .sl td,.sl th{{border:1px solid #334155;padding:4px 10px;text-align:center}}
+.sl th{{background:#111827;color:#cbd5e1}} .sl tr.sh td{{background:#1f2937;text-align:left;color:#e2e8f0;padding:7px 10px}}
+.sl tr.l10 td{{font-weight:bold}} .sl tr.l3 td,.sl tr.l1 td{{color:#94a3b8;font-size:12px}}
 h2{{font-size:15px;margin:18px 0 4px}} h3{{font-size:14px;margin:14px 0 4px}} details{{margin:6px 0}} summary{{cursor:pointer}}</style></head><body>
 <p><a href="index.html">← All dates</a></p><h1>{title}</h1>
 <p style="font-size:12px;color:#94a3b8">Swing settings: 3 Leg {DEV_3:.2%} · 10 Leg {DEV_10:.2%} (the app's defaults). Times in CT.</p>
@@ -468,6 +525,8 @@ def findings(results: dict) -> str:
             rule += sum("Close rule:" in n for n in notes)
             open_end += sum("Session end:" in n for n in notes)
     worst.sort(reverse=True)
+    swings = sum(v[0] for v in STOPS_AT_1.values())
+    ones = sum(v[1] for v in STOPS_AT_1.values())
     return f"""<div style="max-width:1100px;line-height:1.55;margin:14px 0 22px">
 <h2 style="font-size:17px">Findings</h2>
 <p><b>{len(results)} dates × {len(TIMEFRAMES)} timeframes = {charts} charts</b>, {n10:,} 10 Leg, {n3:,} 3 Leg and {ONE_LEG_TOTAL[0]:,} 1 Leg points checked.
@@ -483,6 +542,10 @@ candle or two off the real high / low &mdash; the close-confirmation rule confir
 the confirming candle (worst: 7 Apr 2025 1h, 136.50 points). Now each 10 Leg point is placed on the highest high / lowest low of its
 own leg: back to the real extreme, and forward only when a candle <b>closes</b> beyond it (close-confirmation rule unchanged). The last
 3 Leg point of the open final leg is placed the same way.</li>
+<li><b>Fixed on 9 Dec 2026 &mdash; a new swing is counted from its 0:</b> before, when a swing flipped, the new swing started at the
+candle that closed beyond the old swing's level, and the higher highs / higher lows made before that close were dropped (6 Jan 2022 1m:
+the rally 10:12 &rarr; 12:45 showed a single "1"). On these 31 dates 548 of 1,431 swings (38%) stopped at 1 and 5,133 10 Leg points were kept.
+Now: <b style="color:#22c55e">{ones:,} of {swings:,} swings ({ones / max(swings, 1):.0%}) stop at 1</b>; those are moves that turned straight back past their 0.</li>
 <li><span style="color:#fcd34d">ⓘ {rule} points kept by the close-confirmation rule</span>: a wick went past them but no candle closed beyond,
 so they correctly stay. <span style="color:#fcd34d">ⓘ {open_end} at the session end</span>: the last leg is still open at 4:00 PM CT,
 so its newest high / low is not confirmed yet. Neither is an error.</li>
@@ -501,7 +564,9 @@ def write_index(out_dir: Path, results: dict, source: str) -> None:
                 mark += f' <span style="color:#fcd34d">ⓘ{len(notes)}</span>'
             tip = html.escape("\n".join(iss + notes) or f"{bars} candles · {n10} 10 Leg · {n3} 3 Leg · all fit")
             cells.append(f'<td title="{tip}" style="color:{colour}">{mark}<br><small>{n10} / {n3}</small></td>')
-        rows.append(f'<tr><td><a href="ES_swings_{day}.html">{day:%a %d %b %Y}</a></td>{"".join(cells)}</tr>')
+        sw, one = (sum(STOPS_AT_1.get((day, tf), (0, 0))[i] for tf in TIMEFRAMES) for i in (0, 1))
+        rows.append(f'<tr><td><a href="ES_swings_{day}.html">{day:%a %d %b %Y}</a></td>{"".join(cells)}'
+                    f'<td style="color:#fcd34d">{one} / {sw}</td></tr>')
     (out_dir / "index.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>/ES swing reports</title>
 <style>body{{background:#0e1011;color:#e2e8f0;font-family:Arial,sans-serif;margin:24px}} table{{border-collapse:collapse}}
 td,th{{border:1px solid #334155;padding:6px 12px;text-align:center}} a{{color:#5eead4}} small{{color:#94a3b8}}</style></head><body>
@@ -510,7 +575,7 @@ td,th{{border:1px solid #334155;padding:6px 12px;text-align:center}} a{{color:#5
 <span style="color:#fcd34d">ⓘ</span> points kept by the close-confirmation rule though a wick went past · small numbers = 10 Leg / 3 Leg points · hover a cell for details.</p>
 <div style="background:#111827;border:1px solid #334155;border-left:4px solid #5eead4;border-radius:6px;padding:8px 12px;margin:8px 0 12px;font-size:12.5px;color:#cbd5e1;max-width:1100px"><b style="color:#5eead4">Close-confirmation rule</b> &mdash; a swing turn is confirmed only by a candle <b>close</b>: a red candle closing below the last green candle&#8217;s close confirms a high, and a green candle closing above the last red candle&#8217;s close confirms a low. A swing point is taken out only when a candle <b>closes</b> beyond it; a wick alone does not move it.</div>
 {findings(results)}
-<table><tr><th>Date</th>{"".join(f"<th>{tf}</th>" for tf in TIMEFRAMES)}</tr>{"".join(rows)}</table></body></html>""",
+<table><tr><th>Date</th>{"".join(f"<th>{tf}</th>" for tf in TIMEFRAMES)}<th>Swings stopping at 1</th></tr>{"".join(rows)}</table></body></html>""",
                                          encoding="utf-8")
 
 
