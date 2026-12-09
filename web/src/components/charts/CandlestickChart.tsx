@@ -85,7 +85,7 @@ import {
 } from "@/lib/chartStyle"
 import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
 import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
-import { REGIMES } from "@/lib/composite"
+import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
 import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
@@ -246,9 +246,6 @@ const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yancho
                       borderwidth: 1, borderpad: 4 }
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
-// Clearly different hues (sir tells colours apart by hue): gold, blue, violet.
-const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc",
-                           macro: "#fb923c", meso: "#22d3ee", micro: "#84cc16" }
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
@@ -2202,10 +2199,60 @@ export function CandlestickChart({
     data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [r.global.poc, r.global.poc], name: "Composite Global POC",
                 line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, hovertext: [tip, tip], hoverinfo: "text",
                 showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
+    // The current session: name and price at the right edge, as the Volume Profile's
+    // POC / VAHigh are, so they show at any zoom (user, 2026-12-09: the names at the session's
+    // start were off-screen on a zoomed 1m chart). Stacked in price order so they never overlap.
+    if (sc === compositeSessions[compositeSessions.length - 1]) {
+      const lines = [{ name: "Global", poc: r.global.poc, color: COMPOSITE_COLORS.poc },
+                     ...COMPOSITE_TIERS.filter(([k]) => r.tiers[k])
+                       .map(([k, name]) => ({ name, poc: r.tiers[k]!.poc, color: COMPOSITE_COLORS[k] }))]
+        .sort((a, b) => b.poc - a.poc)
+      lines.forEach((l, i) => {
+        const yshift = (lines.length - 1) * 7 - i * 14
+        // Inside the plot's right edge, name and price together: on the price scale the live
+        // price box sat on top of them.
+        annotations.push({ x: 1, xref: "paper", xanchor: "right", y: l.poc, yref: "y", yanchor: "middle", yshift,
+                           text: `<b>${l.name}</b> ${l.poc.toFixed(2)}`, showarrow: false, font: { size: 10, color: l.color },
+                           bgcolor: "rgba(11,12,16,0.9)", bordercolor: l.color, borderwidth: 1, borderpad: 2 } as Partial<Annotations>)
+      })
+    }
     annotations.push({ x: sc.from, y: Math.max(r.global.vah, r.anchor?.high ?? -Infinity), xref: "x", yref: "y",
                        text: regime.name, showarrow: false, xanchor: "left", yanchor: "bottom", hovertext: tip,
                        font: { size: 10, color: regime.color }, bgcolor: "rgba(11,12,16,0.85)", borderpad: 2 } as Partial<Annotations>)
   }
+  // The Data panel's Composite block: the session of the candle under the cursor (user, 2026-12-09).
+  const compositeBox = compositeSessions.length ? (i: number) => {
+    const at = bars[i]?.t
+    const sc = at ? compositeSessions.find((x) => x.from <= at && at <= x.to) : undefined
+    const r = sc?.result
+    if (!r?.global) return null
+    const f = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2))
+    const yn = (b: boolean | null | undefined) => (b == null ? "—" : b ? "Yes" : "No")
+    const regime = REGIMES[r.regime]
+    return {
+      title: "Composite",
+      lines: [
+        { label: "Regime", value: regime.name, valueColor: regime.color },
+        { label: "Global POC", value: f(r.global.poc), valueColor: COMPOSITE_COLORS.poc },
+        { label: "Macro POC", value: f(r.tiers.macro?.poc), valueColor: COMPOSITE_COLORS.macro },
+        { label: "Meso POC", value: f(r.tiers.meso?.poc), valueColor: COMPOSITE_COLORS.meso },
+        { label: "Micro POC", value: f(r.tiers.micro?.poc), valueColor: COMPOSITE_COLORS.micro },
+        { label: "Global VA", value: `${f(r.global.val)} – ${f(r.global.vah)}` },
+        { label: "", value: "", kind: "divider" as const },
+        { label: "ε", value: `${f(r.epsilon)} (c ${ss.composite.c})` },
+        { label: "ΔPOC Macro–Meso", value: f(r.anchor?.deltaPoc) },
+        { label: "Anchor zone", value: r.anchor?.converged ? `${f(r.anchor.low)} – ${f(r.anchor.high)}` : "not converged",
+          valueColor: r.anchor?.converged ? COMPOSITE_COLORS.anchor : undefined },
+        { label: "Tight", value: yn(r.anchor?.tight) },
+        { label: "ΔPOC tiers · MAD", value: `${f(r.spread?.deltaPocTiers)} · ${f(r.spread?.mad)}` },
+        { label: "Aligned", value: yn(r.spread?.aligned) },
+        { label: "Value overlap", value: r.overlap?.valid ? `${f(r.overlap.val)} – ${f(r.overlap.vah)}` : "none",
+          valueColor: r.overlap?.valid ? COMPOSITE_COLORS.overlap : undefined },
+        { label: "R overlap", value: r.overlap?.ratio == null ? "—" : `${Math.round(r.overlap.ratio * 100)}%` },
+        { label: "Skew", value: r.skew == null ? "—" : r.skew.toFixed(2) },
+      ],
+    }
+  } : undefined
   const emaClusterBox = emaClusterOn ? (i: number) => {
     const inside = clusters.find((c) => i >= c.from && i <= c.to)
     const last = inside ?? [...clusters].reverse().find((c) => c.to < i)
@@ -3809,7 +3856,7 @@ export function CandlestickChart({
                        onPick={(g) => { setStudyGroup(g); setStudyExpanded(null); setStudiesOpen(false) }} />
         )}
         {studyGroup && (
-          <SettingsWindow title={`Studies · ${studyGroup}`} groups={studyGroups.filter((g) => g.title === studyGroup)}
+          <SettingsWindow title={`Settings · ${studyGroup}`} groups={studyGroups.filter((g) => g.title === studyGroup)}
                           selected={studyExpanded} onSelect={setStudyExpanded}
                           onClose={() => setStudyGroup(null)} descriptions={STUDY_DESCRIPTIONS}
                           onResetAll={() => useStudySettings.getState().resetAll()}
@@ -3903,7 +3950,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox}
+                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>

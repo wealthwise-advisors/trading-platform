@@ -4,6 +4,7 @@
 // because the swings are worked out by the backtest.
 import { useConfigStore, ZIGZAG_DEV_MAX, ZIGZAG_DEV_STEP } from "@/store/configStore"
 import { useStudySettings } from "@/store/studySettingsStore"
+import { COMPOSITE_KEY } from "@/lib/composite"
 import { ChoiceField, FieldGroup, NumberField, ResetRow } from "./StudyFields"
 
 export function SwingCountSettings() {
@@ -35,6 +36,17 @@ export function CompositeSettings() {
         <ChoiceField label="Global" value={v.global}
                      options={[["tier", "50 / 35 / 15"], ["equal", "All 10 equal"]]}
                      onChange={(g) => update("composite", { global: g as "tier" | "equal" })} />
+      </FieldGroup>
+      <FieldGroup title="On the chart">
+        {COMPOSITE_KEY.map((k) => (
+          <div key={k.name} className="flex items-center gap-2.5 py-0.5 text-[12px]">
+            <span aria-hidden className="inline-block w-6 shrink-0" style={k.look === "band"
+              ? { height: 8, background: k.color, opacity: 0.45, borderRadius: 2 }
+              : { borderTop: `2px ${k.look === "dash" ? "dashed" : k.look === "dot" ? "dotted" : "solid"} ${k.color}` }} />
+            <span className="font-semibold" style={{ color: k.color }}>{k.name}</span>
+            <span className="ml-auto text-muted-foreground">{k.tfs}</span>
+          </div>
+        ))}
       </FieldGroup>
       <ResetRow onReset={() => reset("composite")} />
     </div>

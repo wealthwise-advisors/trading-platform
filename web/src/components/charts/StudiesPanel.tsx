@@ -6,7 +6,7 @@
 // keyboard users, screen readers and the tests find the same controls as before.
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { ChevronDown, ChevronRight, Download, RotateCcw, Search, Upload, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Download, RotateCcw, Search, Settings as Gear, Upload, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { portalTarget } from "./portalTarget"
 import { InfoDot } from "@/components/ui/info-dot"
@@ -85,12 +85,13 @@ function Row({ item, depth, expanded, onExpand }: {
   )
 }
 
-/** The toolbar button: "Studies", with how many are on. */
+/** The toolbar button: "Settings" with a gear (user, 2026-12-09: they are settings, not studies), with how many are on. */
 export function StudiesButton({ open, onClick, active }: { open: boolean; onClick: () => void; active: number }) {
   return (
     <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog"
             className={cn("studies-btn", open && "studies-btn-open")}>
-      <span>Studies</span>
+      <Gear className="h-3.5 w-3.5" aria-hidden />
+      <span>Settings</span>
       <span className="studies-count" aria-label={`${active} on`}>{active}</span>
       <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} aria-hidden />
     </button>
@@ -114,7 +115,7 @@ export function StudiesMenu({ groups, onPick, onClose }: {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc) }
   }, [onClose])
   return (
-    <nav ref={box} className="studies-menu" aria-label="Studies list">
+    <nav ref={box} className="studies-menu" aria-label="Settings list">
       <StudySetsBar groups={groups} />
       {groups.filter((g) => g.items.length).map((g) => (
         <button key={g.title} type="button" className="studies-menu-item" onClick={() => onPick(g.title)}>
@@ -130,7 +131,7 @@ export function studiesOn(groups: StudyGroup[]): number {
   return groups.reduce((n, g) => n + countOn(g.items), 0)
 }
 
-export function StudiesPanel({ groups, expanded, onExpand, onClose, className, title = "Studies", inline = false }: {
+export function StudiesPanel({ groups, expanded, onExpand, onClose, className, title = "Settings", inline = false }: {
   groups: StudyGroup[]
   title?: string
   /** Sits in the page (Market Grid columns): no outside-click close. */

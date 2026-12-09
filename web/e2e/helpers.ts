@@ -50,21 +50,21 @@ export async function runBacktest(page: Page) {
  * Open the chart's Studies panel (2026-11-27): every study's switch and gear sit in
  * it now, not in a row of buttons over the chart. Does nothing when it is open.
  */
-/** Studies ▾ lists the settings by name (2026-11-30); this opens the list. */
+/** Settings ▾ lists the settings by name (2026-11-30); this opens the list. */
 export async function openStudiesMenu(page: Page) {
-  const menu = page.getByRole("navigation", { name: "Studies list" })
+  const menu = page.getByRole("navigation", { name: "Settings list" })
   if (await menu.isVisible().catch(() => false)) return menu
-  await page.getByRole("button", { name: /^Studies/ }).first().click()
+  await page.getByRole("button", { name: /^Settings/ }).first().click()
   await expect(menu).toBeVisible()
   return menu
 }
 
-/** Opens one named setting ("Price", "Order Flow" ...) from Studies ▾. */
+/** Opens one named setting ("Price", "Order Flow" ...) from Settings ▾. */
 export async function openStudies(page: Page, group = "Price") {
-  const panel = page.getByRole("dialog", { name: `Studies · ${group}` })
+  const panel = page.getByRole("dialog", { name: `Settings · ${group}` })
   if (await panel.isVisible().catch(() => false)) return
-  const open = page.getByRole("dialog", { name: /^Studies · / })
-  if (await open.isVisible().catch(() => false)) await page.getByRole("button", { name: /^Close studies/ }).click()
+  const open = page.getByRole("dialog", { name: /^Settings · / })
+  if (await open.isVisible().catch(() => false)) await page.getByRole("button", { name: /^Close settings/ }).click()
   const menu = await openStudiesMenu(page)
   await menu.getByRole("button", { name: new RegExp(`^${group}`) }).click()
   await expect(panel).toBeVisible()

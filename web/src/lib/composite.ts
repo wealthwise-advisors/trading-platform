@@ -62,6 +62,20 @@ export interface CompositeResult {
   regime: Regime
 }
 
+/** The chart's Composite lines: clearly different hues (sir tells colours apart by hue, not shade). */
+export const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc",
+                                  macro: "#fb923c", meso: "#22d3ee", micro: "#84cc16" }
+
+/** What each line is, for the key in the Composite settings. */
+export const COMPOSITE_KEY: { color: string; name: string; look: "dash" | "line" | "band" | "dot"; tfs: string }[] = [
+  { color: COMPOSITE_COLORS.poc, name: "Global POC", look: "dash", tfs: "all 10" },
+  { color: COMPOSITE_COLORS.macro, name: "Macro POC", look: "line", tfs: "1h · 45m · 30m" },
+  { color: COMPOSITE_COLORS.meso, name: "Meso POC", look: "line", tfs: "25m · 20m · 15m · 10m" },
+  { color: COMPOSITE_COLORS.micro, name: "Micro POC", look: "line", tfs: "5m · 3m · 1m" },
+  { color: COMPOSITE_COLORS.anchor, name: "Anchor zone", look: "band", tfs: "Macro ≈ Meso" },
+  { color: COMPOSITE_COLORS.overlap, name: "Value overlap", look: "dot", tfs: "Macro ∩ Meso ∩ Global VA" },
+]
+
 export const DEFAULT_C = 0.2
 /** Sir's optional tier-balanced Global: keeps 1m/5m noise from steering it. */
 export const TIER_BALANCE: Record<TierName, number> = { macro: 0.5, meso: 0.35, micro: 0.15 }
