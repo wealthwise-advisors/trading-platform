@@ -16,14 +16,14 @@ Read the market · Test the idea bar by bar · Follow the live tape
 
 </div>
 
-```mermaid
+mermaid
 flowchart LR
     A[("Market data")] --> B["Resample<br/>one aggregator"]
     B --> C["Analyze<br/>structure, order flow"]
     C --> D["Strategy<br/>arm, then trigger"]
     D --> E["Paper broker<br/>slippage + commission"]
     E --> F(["Scored, reproducible result"])
-```
+
 
 ---
 
@@ -126,7 +126,7 @@ A backtest is easy to write and very easy to fool yourself with. Four real bugs 
 
 ## 📡 Live Replay
 
-```mermaid
+mermaid
 sequenceDiagram
     participant S as Schwab
     participant API as Server
@@ -140,7 +140,7 @@ sequenceDiagram
         end
     end
     Note over API,UI: If the stream drops, poll every 15 s
-```
+
 
 <br>
 
@@ -167,7 +167,7 @@ sequenceDiagram
 
 ## 🏗 Architecture
 
-```mermaid
+mermaid
 flowchart TB
     SRC[("Schwab · CSV · Synthetic")] --> R
     subgraph CORE["src: the engine, no HTTP and no React"]
@@ -175,7 +175,7 @@ flowchart TB
     end
     BT --> API["FastAPI"] --> WEB["React dashboard"]
     BT --> CLI["Scripts and tests"]
-```
+
 
 - **The engine knows nothing about how it is called** — no HTTP, no React, no framework inside [src](src)
 - **Same answer from anywhere** — a test, the API and a script all run the identical analysis
@@ -319,13 +319,13 @@ non-determinism the shared aggregator exists to kill.
 | 🚀 | [**`breakout`**](src/strategies/breakout.py) | Range resolution on expanding volume |
 | 🎛️ | [**`regime_adaptive`**](src/strategies/regime_adaptive.py) | Switches behaviour on the [regime classifier's](src/analysis/regime.py) reading |
 
-```mermaid
+mermaid
 stateDiagram-v2
     direction LR
     [*] --> Watching
     Watching --> Armed: divergence appears
     Armed --> Entered: later close above its bar high
-```
+
 
 <br>
 
@@ -340,7 +340,7 @@ stateDiagram-v2
 
 ## ⚙️ Backtesting & Execution
 
-```mermaid
+mermaid
 sequenceDiagram
     participant M as Bar N
     participant St as Strategy
@@ -351,7 +351,7 @@ sequenceDiagram
     N->>B: Open
     B->>B: Add slippage, round to tick, charge commission
     B-->>St: Fill, position and P&L
-```
+
 
 - **Fills are charged, not assumed** — commission per contract, slippage in ticks, prices rounded to the instrument's real increment
 - **Contract specifications per instrument** — tick size, tick value and point value for ES, NQ, MES, CL and others, so P&L lands in real currency
@@ -644,19 +644,19 @@ Each directory has its own README.
 
 ### ◆ 1 · Clone and install
 
-```bash
+bash
 git clone https://github.com/wealthwise-advisors/trading-platform.git
 cd trading-platform
 
 py -3.12 -m pip install -r requirements.txt
 cd web && npm install && cd ..
-```
+
 
 ### ◆ 2 · Configure
 
-```bash
+bash
 cp config/credentials.yaml.example config/credentials.yaml
-```
+
 
 Fill in your Schwab app key and secret.
 
@@ -668,13 +668,13 @@ Fill in your Schwab app key and secret.
 
 ### ◆ 3 · Run it
 
-```bash
+bash
 # API  →  http://127.0.0.1:8000
 py -3.12 -m uvicorn api.main:app --reload
 
 # Web  →  http://localhost:5173
 cd web && npm run dev
-```
+
 
 On Windows, [`run-autotrader.cmd`](scripts/run-autotrader.cmd) does both —
 frees the ports first and pins the right Python.
@@ -739,13 +739,13 @@ that one stylesheet's rules beat another's — and each of those has reached
 production here while every other check stayed green. That is what this suite is
 for.
 
-```bash
+bash
 cd web
 npx playwright install chromium   # once, ~110 MB
 npm run test:e2e                  # ~90s, Chromium only
 npm run test:e2e:ui               # pick and step through individual tests
 npm run test:e2e:report           # open the report from the last failing run
-```
+
 
 Nothing needs to be running first. Playwright builds the app, starts a
 **throwaway API on its own SQLite file**, serves the build, registers a test
@@ -838,14 +838,14 @@ had already shipped, and checked against the commit that shipped it.
 
 ## 📦 Deployment
 
-```mermaid
+mermaid
 flowchart LR
     P["Push to master"] --> CI{"CI green?"}
     CI -- no --> X1["Stop"]
     CI -- yes --> B["Build images"] --> SH["Ship to EC2"] --> V{"Served commit<br/>= github.sha?"}
     V -- yes --> OK(["Confirmed"])
     V -- no --> X2["Run fails"]
-```
+
 
 ### ◆ What each stage guarantees
 
@@ -876,9 +876,9 @@ flowchart LR
 > **Every deploy asks the running server which commit it is serving, and fails the run
 > unless it matches `github.sha`.**
 >
-> ```
+> 
 > CONFIRMED: port 80 is served by 104bb20...
-> ```
+> 
 >
 > - ➜ **It catches the silent failure** — a container that failed to restart, or a cached image, leaves the old build serving
 > - ➜ **Without it, a deploy is green when nothing deployed** — the most expensive kind of green there is
@@ -924,10 +924,10 @@ flowchart LR
 > tree does not delete it from git history, and a tag pins the commit that still holds
 > all 519 files:
 >
-> ```bash
+> bash
 > git show archive/legacy-2026-08-28:legacy/README.md      # read it, without restoring
 > git checkout archive/legacy-2026-08-28 -- legacy/        # restore the whole folder
-> ```
+> 
 
 ---
 
