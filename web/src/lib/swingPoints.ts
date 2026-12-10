@@ -26,8 +26,13 @@ export function pointsAt(points: readonly SwingPointInfo[], barT: string, candle
   if (!points.length) return []
   const exact = points.filter((p) => p.t === barT)
   if (exact.length || !candleTimes.length) return exact
-  const [hovered] = onDisplayCandle([barT], [...candleTimes])
-  return points.filter((p) => onDisplayCandle([p.t], [...candleTimes])[0] === hovered)
+  // One lookup for all points, on the caller's own array (its parsed times are cached by
+  // identity): a copy per point re-parsed every candle per point on every mouse move, which
+  // froze the chart while it was dragged (2026-12-10).
+  const times = candleTimes as string[]
+  const [hovered] = onDisplayCandle([barT], times)
+  const at = onDisplayCandle(points.map((p) => p.t), times)
+  return points.filter((_, n) => at[n] === hovered)
 }
 
 const LEVEL_ORDER = { "10 Leg": 0, "3 Leg": 1, "1 Leg": 2 } as const

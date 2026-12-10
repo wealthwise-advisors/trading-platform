@@ -45,7 +45,7 @@ const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
 const TAG_MIN_ROW_PX = 220
 import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
-import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, windowIndices, xWindowMs } from "@/lib/chartWindow"
+import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, sliceToWindow, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
 import {
   PLOT_LABEL, applyPlotPatch, bubbleAnnotation, defaultPlotStyles, levelTrace,
@@ -1150,6 +1150,21 @@ export function CandlestickChart({
     return (candlesBefore(ms) - a + 0.25) / span
   }
 
+  // Drawn only near the screen: one screen-width either side of the visible window, so a drag
+  // still shows them and the rest appears once the view settles. Every swing box, title, number
+  // and tag of a whole run at once made each drag step freeze ~0.8 s (2 days of 1m: 831 labels,
+  // 288 boxes; 2026-12-10).
+  const nearWin = (() => {
+    const w = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
+    return w ? [w[0] - (w[1] - w[0]), w[1] + (w[1] - w[0])] as const : null
+  })()
+  const nearShown = (from: string | number, to: string | number = from) => {
+    if (!nearWin) return true
+    const a = typeof from === "number" ? from : new Date(from).getTime()
+    const b = typeof to === "number" ? to : new Date(to).getTime()
+    return b >= nearWin[0] && a <= nearWin[1]
+  }
+
   // Row layout is built dynamically: price is always row 1, then one row per
   // oscillator switched on, in the order RSI(2) / StochRSI / RSI(13) / MFI. Axis
   // suffixes are assigned by position, so a row below one that is switched off
@@ -1639,8 +1654,9 @@ export function CandlestickChart({
       const x0 = grp[0].t
       const x1 = i + 1 < swingGroups.length ? swingGroups[i + 1][1][0].t : t[t.length - 1]
       const color = SWING_COLORS[(swingNum - 1) % SWING_COLORS.length]
+      const near = nearShown(x0, x1)
 
-      shapes.push({
+      if (near) shapes.push({
         type: "rect", xref: "x", yref: "paper",
         // Price row only (user, 2026-11-29): down through every row, its edges read as two
         // stray dotted lines in the CVD panel.
@@ -1698,7 +1714,7 @@ export function CandlestickChart({
         // who was in control is coloured, in the standard green / red.
         const tone = marks.side === "sellers" ? "#ff5252" : marks.side === "buyers" ? "#00e676" : "#e5e7eb"
         const [bandLo, bandHi] = [Math.min(marks.breakeven, marks.equilibrium), Math.max(marks.breakeven, marks.equilibrium)]
-        shapes.push(
+        if (near) shapes.push(
           { type: "rect", xref: "x", yref: "y", x0, x1, y0: bandLo, y1: bandHi,
             fillcolor: tone, opacity: 0.12, line: { width: 0 }, layer: "below" },
           { type: "line", xref: "x", yref: "y", x0, x1, y0: marks.breakeven, y1: marks.breakeven,
@@ -1779,19 +1795,21 @@ export function CandlestickChart({
         return { titleX, titleAnchor, titlePx }
       }
       let titleText = headerText, at = spot(titleText)
-      let headerLevel = placeHeaderLevel(at.titlePx, titleText, !!onScreen)
-      if (headerLevel < 0) {
+      // Rows only for titles near the screen: placing every swing's title of the whole run on
+      // each redraw was the last slow part of a drag (2026-12-10).
+      let headerLevel = near ? placeHeaderLevel(at.titlePx, titleText, !!onScreen) : -1
+      if (near && headerLevel < 0) {
         titleText = `<b>Swing ${swingName(swingNum)}</b>`; at = spot(titleText)
         headerLevel = placeHeaderLevel(at.titlePx, titleText, !!onScreen)
       }
       const { titleX, titleAnchor } = at
-      if (headerLevel >= 0) annotations.push({
+      if (near && headerLevel >= 0) annotations.push({
         // The box's own padding would still poke past the edge it is pinned to.
         x: titleX, xanchor: titleAnchor, xshift: titleAnchor === "left" ? 6 : titleAnchor === "right" ? -6 : 0, y: 1.015, yshift: headerLevel * HEADER_ROW_PX, xref: "x", yref: "paper", yanchor: "bottom",
         text: titleText,
         showarrow: false, font: { color, size: 10 }, align: "center",
       })
-      data.push({
+      if (near) data.push({
         type: "scatter", mode: "markers", x: [x0], y: [grp[0].price],
         marker: { symbol: "star", size: 10, color, line: { color: "white", width: 0.6 } },
         showlegend: false, hoverinfo: "skip", xaxis: "x", yaxis: "y",
@@ -2852,7 +2870,7 @@ export function CandlestickChart({
       // Long numerals (xviii) grow their circle instead of spilling out of it.
       const sizeOf = (p: (typeof swingLabels)[number]) => lv.size + Math.max(0, p.label.length - 2) * 6 * k
       const dir = (p: (typeof swingLabels)[number]) => (p.type === "H" ? 1 : -1)
-      const pts = swingLabels.filter(lv.pick)
+      const pts = swingLabels.filter((p) => lv.pick(p) && nearShown(p.x))
       if (!pts.length) continue
       // Extra pixels outward per number, every level: the number and its HH / HL tag are placed
       // as ONE block, so neither lands on another point's number or tag. Zoomed out, two 10 Leg
@@ -2868,10 +2886,12 @@ export function CandlestickChart({
         return p.type === "H"
           ? { x0: cx - halfW, x1: cx + halfW, y0: cy - reach, y1: cy + r }
           : { x0: cx - halfW, x1: cx + halfW, y0: cy - r, y1: cy + reach }
-      }), taken, pts.map(dir), lv.size * 0.6)
+      }), taken, pts.map(dir), lv.size * 0.6, 16, [-80, plotAreaPx + 80])
       const out = new Map(pts.map((p, n) => [p, offs[n]]))
       for (const p of pts) {
         const r = sizeOf(p) / 2, o = out.get(p) ?? 0
+        const px = xPx(p.x)
+        if (px < -80 || px > plotAreaPx + 80) continue     // off screen: nothing to keep clear of
         taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5 + o))), r, r))
         if (p.structure && tagged) {
           taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (sizeOf(p) + 5 + o + tagGap))), 6 + p.structure.length * 4.5, tagH / 2))
@@ -2923,6 +2943,7 @@ export function CandlestickChart({
     // the first that covers no circle, tag or other start box and stays inside
     // the price row -- a fixed spot overlapped titles and points (2026-11-13).
     for (const st of swingStarts(zz10)) {
+      if (!nearShown(st.t)) continue
       const color = SWING_COLORS[(st.swing - 1) % SWING_COLORS.length]
       const text = `${st.up ? "▲" : "▼"} Swing ${swingName(st.swing)} starts`
       const px = xPx(onDisplayCandle([st.t], candleTimes)[0]), py = yPx(drawnEdge(st))
@@ -3945,7 +3966,7 @@ export function CandlestickChart({
           the header row, beside the key that says what each line is. */}
         <div ref={plotHostRef} className="relative" style={{ width: "100%", height: "100%" }}>
         <Plot
-          data={data}
+          data={sliceToWindow(data, nearWin)}
           layout={layout}
           config={{
             scrollZoom: false,   // the chart's own wheel handler zooms (see zoomBy)
@@ -3983,7 +4004,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleBars.map((b) => b.t)} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox}
+                        swingPoints={swingPointInfo} candleTimes={candleTimes} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>

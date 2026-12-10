@@ -127,17 +127,31 @@ export type PxBox = { x0: number; x1: number; y0: number; y1: number }
  *  now moved, never hidden. `dirs`: 1 for a high (moves up = smaller y), -1 for a low. When no
  *  step within `maxSteps` is free the last one is used: the number is still drawn. */
 export function numberOffsets(boxes: readonly PxBox[], taken: readonly PxBox[], dirs: readonly number[],
-                              stepPx: number, maxSteps = 16): number[] {
+                              stepPx: number, maxSteps = 16, view?: readonly [number, number]): number[] {
+  // Only numbers on screen (and a margin) are placed, and each is compared with the boxes in
+  // its own x-cells only: every point of the whole run against every other froze the chart
+  // while it was dragged (2026-12-10).
+  const CELL = 64
+  const grid = new Map<number, PxBox[]>()
+  const cells = (b: PxBox) => {
+    const out: number[] = []
+    for (let c = Math.floor(b.x0 / CELL); c <= Math.floor(b.x1 / CELL); c++) out.push(c)
+    return out
+  }
+  const add = (b: PxBox) => { for (const c of cells(b)) { const l = grid.get(c); if (l) l.push(b); else grid.set(c, [b]) } }
   const hit = (a: PxBox, b: PxBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-  const drawn = [...taken]
+  const free = (b: PxBox) => cells(b).every((c) => !(grid.get(c) ?? []).some((d) => hit(b, d)))
+  const shown = (b: PxBox) => !view || (b.x1 >= view[0] && b.x0 <= view[1])
+  taken.filter(shown).forEach(add)
   return boxes.map((b, n) => {
+    if (!shown(b)) return 0
     let off = 0
     for (let k = 0; k <= maxSteps; k++) {
       off = k * stepPx
       const dy = -dirs[n] * off
       const moved = { x0: b.x0, x1: b.x1, y0: b.y0 + dy, y1: b.y1 + dy }
-      if (!drawn.some((d) => hit(moved, d)) || k === maxSteps) {
-        drawn.push(moved)
+      if (free(moved) || k === maxSteps) {
+        add(moved)
         break
       }
     }
@@ -145,3 +159,34 @@ export function numberOffsets(boxes: readonly PxBox[], taken: readonly PxBox[], 
   })
 }
 
+
+type Trace = Record<string, unknown> & { x?: unknown }
+/** Every long time-series trace cut to `win` (ms) plus one point past each edge, so a line still
+ *  runs off the screen. Each array of the trace that is per point (same length as x, also inside
+ *  marker / line) is cut the same way. Plotly redrew all ~76,000 points of 2 days of 1m on every
+ *  drag step (2026-12-10). Traces shorter than `minLen` or with unsorted x are left whole. */
+export function sliceToWindow<T>(data: readonly T[], win: readonly [number, number] | null, minLen = 200): T[] {
+  if (!win) return [...data]
+  const ms = (v: unknown) => (typeof v === "number" ? v : new Date(String(v)).getTime())
+  return data.map((tr) => {
+    const x = (tr as Trace).x
+    if (!Array.isArray(x) || x.length < minLen) return tr
+    const first = ms(x[0]), last = ms(x[x.length - 1])
+    if (!(first <= last)) return tr
+    const lower = (bound: number) => { let lo = 0, hi = x.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ms(x[m]) < bound) lo = m + 1; else hi = m } return lo }
+    const a = Math.max(0, lower(win[0]) - 1), b = Math.min(x.length, lower(win[1] + 1) + 1)
+    if (a === 0 && b === x.length) return tr
+    const n = x.length
+    const cut = (o: Record<string, unknown>) => {
+      const out: Record<string, unknown> = { ...o }
+      for (const [k, v] of Object.entries(o)) if (Array.isArray(v) && v.length === n) out[k] = v.slice(a, b)
+      return out
+    }
+    const out = cut(tr as Trace)
+    for (const k of ["marker", "line", "hoverlabel"]) {
+      const sub = (tr as Trace)[k]
+      if (sub && typeof sub === "object" && !Array.isArray(sub)) out[k] = cut(sub as Record<string, unknown>)
+    }
+    return out as T
+  })
+}

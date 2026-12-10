@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  numberOffsets,
+  numberOffsets, sliceToWindow,
   xWindowMs, followLiveEdge, windowIndices,
   DEFAULT_WINDOW_BARS, DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs,
 } from "./chartWindow"
@@ -198,5 +198,31 @@ describe("numberOffsets -- a crowded number is moved out, never hidden (2026-12-
   it("with no free space it is still drawn, at the last step", () => {
     const wall = Array.from({ length: 40 }, (_, n) => box(0, -n * 10))
     expect(numberOffsets([box(0)], wall, [1], 10, 3)).toEqual([30])
+  })
+})
+
+describe("sliceToWindow -- only the data near the screen goes to Plotly (2026-12-10, drag froze)", () => {
+  const xs = Array.from({ length: 1000 }, (_, i) => i * 60_000)
+  const tr = { type: "scatter", x: xs, y: xs.map((v) => v / 1000), text: xs.map(String), marker: { size: xs.map(() => 4), color: "red" }, name: "a" }
+  it("cuts every per-point array, inside marker too, keeping one point past each edge", () => {
+    const [out] = sliceToWindow([tr], [100 * 60_000, 199 * 60_000]) as (typeof tr)[]
+    expect(out.x[0]).toBe(99 * 60_000)
+    expect(out.x[out.x.length - 1]).toBe(200 * 60_000)
+    expect(out.y.length).toBe(out.x.length)
+    expect(out.text.length).toBe(out.x.length)
+    expect(out.marker.size.length).toBe(out.x.length)
+    expect(out.marker.color).toBe("red")
+    expect(out.name).toBe("a")
+  })
+  it("leaves short traces, unsorted traces and no window alone", () => {
+    const short = { x: [1, 2, 3], y: [1, 2, 3] }
+    const back = { x: [...xs].reverse(), y: xs }
+    expect(sliceToWindow([short, back], [0, 10])).toEqual([short, back])
+    expect(sliceToWindow([tr], null)[0]).toBe(tr)
+  })
+  it("works on date strings", () => {
+    const s = { x: xs.map((v) => new Date(v).toISOString()), y: xs }
+    const [out] = sliceToWindow([s], [new Date(xs[500]).getTime(), new Date(xs[510]).getTime()]) as (typeof s)[]
+    expect(out.x.length).toBe(13)
   })
 })
