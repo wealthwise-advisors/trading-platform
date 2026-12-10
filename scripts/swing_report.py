@@ -292,7 +292,8 @@ def figure(df: pd.DataFrame, zz10: list[dict], zz3: list[dict], levels: dict, tf
             up = pts[0]["type"] == "H"   # the first point of an up swing is its first high
             annotations.append({"x": _x(x0), "y": prev_last_price(zz10, s), "showarrow": False,
                                 "text": f"{'▲' if up else '▼'} Swing {name} starts", "xanchor": "left",
-                                "yshift": -26 if up else 26, "font": {"size": 11, "color": colour},
+                                # beside the point's circle, not on it (covered "7" / "3", 2026-12-09)
+                                "xshift": 18, "yshift": -18 if up else 18, "font": {"size": 11, "color": colour},
                                 "bgcolor": "rgba(14,16,17,0.85)", "bordercolor": colour, "borderwidth": 1, "borderpad": 3})
 
     # The 1 / 3 / 10 Leg lines (dotted, as the chart), then the numbered circles and HH / HL tags.
@@ -334,7 +335,7 @@ def figure(df: pd.DataFrame, zz10: list[dict], zz3: list[dict], levels: dict, tf
             "hoverinfo": "text", "showlegend": False, "cliponaxis": False,
         })
         for n, p in enumerate(pts):
-            if p.get("structure") and lvl != "1":   # the chart tags 10 and 3 Leg only
+            if p.get("structure"):   # every level is tagged, 1 Leg included (as the chart, 2026-12-09)
                 tags.append([len(annotations), p["price"], 1 if p["type"] == "H" else -1, size + 5 + 10, lvl, n])
                 annotations.append({"x": _x(p["t"]), "y": p["price"] + (off if p["type"] == "H" else -off) * k * 1.9,
                                     "text": f"<b>{p['structure']}</b>", "showarrow": False,
@@ -486,18 +487,18 @@ const c=g.data[0],r=g._fullLayout.xaxis.range,a=Math.max(0,Math.ceil(r[0])),b=Ma
 if(b<a)return;let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){{lo=Math.min(lo,c.low[i]);hi=Math.max(hi,c.high[i])}}
 const pad=(hi-lo)*0.11||1;Plotly.relayout(g,{{'yaxis.range':[lo-pad,hi+pad]}}).then(()=>place(g))}}
 // As the chart (CandlestickChart.tsx): circles and HH / HL tags a fixed number of pixels from
-// their high / low; 10 Leg numbers always drawn, a 3 Leg number hidden only where it would land
-// on a number already drawn (numbersThatFit); swing titles on the first free row, hidden if none.
+// their high / low; a 3 / 1 Leg number that would land on one already drawn is pushed further
+// out, never hidden (numberOffsets); swing titles on the first free row, hidden if none.
 function place(g){{const L=g._fullLayout,xa=L.xaxis,ya=L.yaxis,ppx=(ya.range[1]-ya.range[0])/ya._length;
 const X=i=>xa.l2p(i),Y=v=>ya.l2p(v),hit=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1;
-const taken=[],ys=[],idx=[],hide={{'10':new Set(),'3':new Set(),'1':new Set()}};
+const taken=[],ys=[],idx=[],offs={{'10':{{}},'3':{{}},'1':{{}}}};
 g.data.forEach((t,i)=>{{if(!(t.meta&&t.meta.px))return;idx.push(i);
-ys.push(t.customdata.map((c,n)=>{{const y=c[0]+c[1]*t.meta.px*ppx,cx=X(c[2]),cy=Y(y),r=t.meta.r;
-const box={{x0:cx-r,x1:cx+r,y0:cy-r,y1:cy+r}},inView=cx>=-r&&cx<=xa._length+r;
-if(t.meta.lvl!=='10'&&inView&&taken.some(b=>hit(box,b))){{hide[t.meta.lvl].add(n);return null}}
-if(inView)taken.push(box);return y}}))}});
+ys.push(t.customdata.map((c,n)=>{{const r=t.meta.r,cx=X(c[2]),inView=cx>=-r&&cx<=xa._length+r;let o=0,y=0,box=null;
+for(let k=0;k<=8;k++){{o=k*r*1.2;y=c[0]+c[1]*(t.meta.px+o)*ppx;const cy=Y(y);box={{x0:cx-r,x1:cx+r,y0:cy-r,y1:cy+r}};
+if(t.meta.lvl==='10'||!inView||!taken.some(b=>hit(box,b)))break}}
+if(inView)taken.push(box);offs[t.meta.lvl][n]=o;return y}}))}});
 const rel={{'xaxis.type':'category','xaxis.range':xa.range.slice()}},meta=g.layout.meta||{{}};
-(meta.tags||[]).forEach(([a,p,d,px,lvl,n])=>{{rel['annotations['+a+'].y']=p+d*px*ppx;rel['annotations['+a+'].visible']=!hide[lvl].has(n)}});
+(meta.tags||[]).forEach(([a,p,d,px,lvl,n])=>{{rel['annotations['+a+'].y']=p+d*(px+(offs[lvl][n]||0))*ppx;rel['annotations['+a+'].visible']=true}});
 const rows=[-1e9,-1e9,-1e9];(meta.titles||[]).slice().sort((a,b)=>a[1]-b[1]).forEach(([a,ci,len])=>{{
 const x0=Math.max(0,X(ci)),w=len*6.4+12,r=rows.findIndex(end=>end<x0);
 rel['annotations['+a+'].visible']=r>=0&&X(ci)<xa._length;if(r>=0){{rows[r]=x0+w;rel['annotations['+a+'].y']=1+0.035*r}}}});

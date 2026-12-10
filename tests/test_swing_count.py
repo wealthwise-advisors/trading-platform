@@ -180,10 +180,16 @@ class TestBigAndSmallTogether:
             seg = df[(df.index > p[0]) & (df.index < n[0])]
             if seg.empty:
                 continue
+            # A later wick past the point with no CLOSE beyond it does not move it (close rule).
+            after = seg[seg.index > c[0]]
             if c[1] == "H":
-                assert seg["high"].max() <= c[2]
+                before = seg[seg.index < c[0]]
+                assert before["high"].max() <= c[2] if len(before) else True
+                assert not len(after) or after["high"].max() <= c[2] or after["close"].max() <= c[2]
             else:
-                assert seg["low"].min() >= c[2]
+                before = seg[seg.index < c[0]]
+                assert before["low"].min() >= c[2] if len(before) else True
+                assert not len(after) or after["low"].min() >= c[2] or after["close"].min() >= c[2]
 
     def test_small_points_count_i_ii_iii_in_order_inside_each_big_move(self):
         df = _es_like(3)
@@ -242,17 +248,18 @@ class TestNewestPointIsNotLate:
     15:50's close -- sir's rules make 7559 point 3 there and then."""
 
     def test_the_high_at_7559_shows_on_the_last_candles(self):
-        # Point 5 since 2026-12-09: C is counted from its 0 (12:40), so 12:55 / 13:20 are 1 / 2.
+        # Point 11 since 2026-12-09: C is counted from its 0 (12:40), and the 13:20-15:50 rally's
+        # higher highs / higher lows (more than 5 small waves in one leg) are its 10 Leg points.
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         c = zz10[zz10["swing"] == 3]
-        five = c[c["label"] == "5"]
-        assert list(five.index.strftime("%H:%M")) == ["15:50"]
-        assert five["price"].iloc[0] == 7559.0
+        top = c[c["label"] == "11"]
+        assert list(top.index.strftime("%H:%M")) == ["15:50"]
+        assert top["price"].iloc[0] == 7559.0
 
-    def test_the_pullback_after_it_is_shown_as_the_forming_point_6(self):
+    def test_the_pullback_after_it_is_shown_as_the_forming_point_12(self):
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         last = zz10.iloc[-1]
-        assert (last["label"], last["type"], last["price"]) == ("6", "L", 7542.0)
+        assert (last["label"], last["type"], last["price"]) == ("12", "L", 7542.0)
 
 
 class TestSirNov10:
@@ -610,3 +617,29 @@ class TestOneMinuteTenLeg:
         zz10, _ = calc_swing_count(h, lo, c, open_=o)
         one = self._rise_with_a_small_pullback("1min")
         assert len(zz10) > len(calc_swing_count(*one[:3], open_=one[3])[0])
+
+
+def _bars_through(prices, start="2026-11-09 09:30", step="5min"):
+    """5-minute candles walking 1 point per candle through the turning prices."""
+    closes = [prices[0]]
+    for a, b in zip(prices, prices[1:]):
+        n = int(abs(b - a))
+        closes += list(np.linspace(a, b, n + 1)[1:])
+    closes = np.array(closes, float)
+    opens = np.r_[closes[0], closes[:-1]]
+    idx = pd.date_range(start, periods=len(closes), freq=step)
+    return pd.DataFrame({"open": opens, "high": np.maximum(opens, closes) + 0.25,
+                         "low": np.minimum(opens, closes) - 0.25, "close": closes}, index=idx)
+
+
+def test_a_long_leg_of_small_waves_ends_at_the_low_before_the_turn_up():
+    # Sir, 2026-12-09, real /ES 1m 6 Jan 2022 19:30-01:05 CT: one 10 Leg leg held 3 Leg i..xxii.
+    # Small waves (3-4 pts, under the 10 Leg size) step down to a lowest low (sir's xv), then a
+    # higher low and higher highs. The swing ends at xv and the waves after it are 10 Leg 1, 2, 3 ...
+    df = _bars_through([5040, 5070, 5060, 5064, 5057, 5061, 5054, 5058, 5051, 5055, 5048,
+                        5052, 5049, 5053.5, 5050.5, 5055, 5052, 5040])
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    xv = zz10[zz10["price"] == zz10.loc[zz10.index < df.index[-5], "price"].min()]
+    assert len(xv) == 1 and xv["type"].iloc[0] == "L"
+    after = zz10[(zz10.index > xv.index[0]) & (zz10["swing"] == zz10["swing"].max() - 1)]
+    assert list(after["label"])[:4] == ["1", "2", "3", "4"]
