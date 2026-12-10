@@ -29,13 +29,13 @@ flowchart LR
 
 ## 👀 Quick Look
 
-The analysis engine on real ES data — price with swing structure, EMAs, VWAP bands
-and Volume Profile, then RSI(2), StochRSI, RSI(13), MFI and VolumeAvg (20) beneath
-it, all on one shared time axis and matched to thinkorswim to four decimals.
+The dashboard on real ES data (6 Jan 2025, 5m) — price with the swing count, HH / HL
+tags, EMAs and VWAP bands, then RSI(2), StochRSI, RSI(13) and MFI beneath it, all on
+one shared time axis and matched to thinkorswim to four decimals.
 Entries, exits and every labelled swing are drawn by the same code the backtest scored.
 
 <div align="center">
-<img src="docs/assets/analysis-engine.png" alt="The AutoTrader price chart: ES candles with labelled ZigZag swings, EMA9 and EMA21, VWAP bands, the Volume Profile with its POC and value area, long and short entry markers, above RSI(2), StochRSI and RSI(13) panels sharing one time axis" width="100%">
+<img src="docs/assets/analysis-engine.png" alt="The AutoTrader dashboard: backtest metric cards, the ES 5-minute chart with swings F, G and H numbered and tagged HH / HL / LH / LL, EMAs and VWAP bands above RSI(2), StochRSI, RSI(13) and MFI rows, the Data panel, watchlist, market summary and trade statistics" width="100%">
 </div>
 
 <br>
@@ -475,6 +475,10 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 | <kbd>Shift</kbd> + drag | Measure price, bars and time |
 
 </details>
+
+<div align="center">
+<img src="docs/assets/chart-swings.png" alt="Focus view of the chart: Swing G up and Swing H down, each start boxed, 10 Leg points 1 to 7 and 3 Leg points i, ii with HH / HL / LH / LL tags, and the same points marked on every study row" width="100%">
+</div>
 
 **[Full feature list → docs/CHARTING.md](docs/CHARTING.md)**
 
