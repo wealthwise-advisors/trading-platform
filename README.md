@@ -1,26 +1,29 @@
 <div align="center">
 
-<img src="docs/assets/brand-banner.png" alt="AutoTrader — Automate · Analyze · Execute · Succeed" width="100%">
+<img src="docs/assets/brand-banner.png" alt="AutoTrader: Automate, Analyze, Execute, Succeed" width="100%">
 
-<br><br>
+### Futures research that charges you for every fill
 
-**AutoTrader** is a futures research platform: it reads the market, tests an idea
-against it bar by bar, charges realistic costs for every fill, and follows the live
-tape while it does. Built at **WealthWise Advisors**.
+Read the market · Test the idea bar by bar · Follow the live tape
+
+[![CI](https://img.shields.io/badge/CI-passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white)](../../actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-3%2C033-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-83.2%25-2dd4bf?style=for-the-badge)](#-testing--quality)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-getting-started)
+[![License](https://img.shields.io/badge/license-proprietary-64748b?style=for-the-badge)](LICENSE)
+
+**[🚀 Live app](https://3-218-23-37.sslip.io)** &nbsp;·&nbsp; **[⚡ Quickstart](#-getting-started)** &nbsp;·&nbsp; **[🏗 Architecture](#-architecture)** &nbsp;·&nbsp; **[📈 Charting](docs/CHARTING.md)** &nbsp;·&nbsp; **[🔌 API](#-api-reference)**
 
 </div>
 
-<br>
-
-<div align="center">
-<img src="docs/assets/overview.svg" alt="AutoTrader overview: a futures trading research platform. Market data, prepare, analyze, test strategy, simulate trades, results. Built with Python, FastAPI, React, TypeScript, Vite, pandas, Tailwind, Docker, AWS EC2 and Schwab. CI passing, deployed live, 3,033 tests passing, 83.2% coverage, proprietary licence." width="100%">
-</div>
-
-<br>
-
-<div align="center">
-<img src="docs/assets/pipeline.svg" alt="Market data flows through resampling, analysis, strategy and the paper broker to a scored result" width="100%">
-</div>
+```mermaid
+flowchart LR
+    A[("Market data")] --> B["Resample<br/>one aggregator"]
+    B --> C["Analyze<br/>structure, order flow"]
+    C --> D["Strategy<br/>arm, then trigger"]
+    D --> E["Paper broker<br/>slippage + commission"]
+    E --> F(["Scored, reproducible result"])
+```
 
 ---
 
@@ -52,46 +55,12 @@ Entries, exits and every labelled swing are drawn by the same code the backtest 
 
 ## 📑 Table of Contents
 
-<table>
-<tr><td valign="top" width="33%">
-
-**◆ Understanding it**
-- [Quick Look](#-quick-look)
-- [About the Platform](#-about-the-platform)
-- [Who This Is For](#-who-this-is-for)
-- [Why It Exists](#-why-it-exists)
-- [What Makes It Different](#-what-makes-it-different)
-- [Highlights](#-highlights)
-- [Live Replay](#-live-replay)
-
-</td><td valign="top" width="33%">
-
-**◆ How it works**
-- [Architecture](#-architecture)
-- [Project Workflow](#-project-workflow)
-- [Project Status](#-project-status)
-- [Market Intelligence](#-market-intelligence)
-- [Strategy Engine](#-strategy-engine)
-- [Backtesting & Execution](#-backtesting--execution)
-- [Database](#-database)
-- [Dashboard](#-dashboard)
-- [Charting](#-charting)
-- [Access](#-access)
-- [API Reference](#-api-reference)
-
-</td><td valign="top" width="33%">
-
-**◆ Working with it**
-- [Technology Stack](#-technology-stack)
-- [Folder Structure](#-folder-structure)
-- [Getting Started](#-getting-started)
-- [Testing & Quality](#-testing--quality)
-- [Deployment](#-deployment)
-- [Repository Ecosystem](#-repository-ecosystem)
-- [Documentation](#-documentation)
-
-</td></tr>
-</table>
+| Understand | How it works | Work with it |
+|---|---|---|
+| [Quick Look](#-quick-look) | [Architecture](#-architecture) | [Getting Started](#-getting-started) |
+| [About](#-about-the-platform) | [Live Replay](#-live-replay) | [Testing & Quality](#-testing--quality) |
+| [Why It Exists](#-why-it-exists) | [Strategy Engine](#-strategy-engine) | [Deployment](#-deployment) |
+| [Highlights](#-highlights) | [Backtesting & Execution](#-backtesting--execution) | [Documentation](#-documentation) |
 
 ---
 
@@ -157,9 +126,21 @@ A backtest is easy to write and very easy to fool yourself with. Four real bugs 
 
 ## 📡 Live Replay
 
-<div align="center">
-<img src="docs/assets/live-tape.svg" alt="Candles arriving on their own as the market prints them, with VWAP and its two-sigma bands, the forming bar withheld, and the polling loop that decides when the tape advances" width="100%">
-</div>
+```mermaid
+sequenceDiagram
+    participant S as Schwab
+    participant API as Server
+    participant UI as Chart
+    loop While the run is live
+        S->>API: 1-minute bars and quotes
+        alt Bar has closed
+            API->>UI: Append bar and run strategy
+        else Bar still forming
+            API->>UI: Hold it back and say so
+        end
+    end
+    Note over API,UI: If the stream drops, poll every 15 s
+```
 
 <br>
 
@@ -186,9 +167,15 @@ A backtest is easy to write and very easy to fool yourself with. Four real bugs 
 
 ## 🏗 Architecture
 
-<div align="center">
-<img src="docs/assets/architecture.svg" alt="Data sources feed one core engine, which the interfaces read; the engine imports nothing from them" width="100%">
-</div>
+```mermaid
+flowchart TB
+    SRC[("Schwab · CSV · Synthetic")] --> R
+    subgraph CORE["src: the engine, no HTTP and no React"]
+        R["resample.py"] --> AN["analysis"] --> ST["strategies"] --> BT["backtesting + broker"]
+    end
+    BT --> API["FastAPI"] --> WEB["React dashboard"]
+    BT --> CLI["Scripts and tests"]
+```
 
 - **The engine knows nothing about how it is called** — no HTTP, no React, no framework inside [src](src)
 - **Same answer from anywhere** — a test, the API and a script all run the identical analysis
@@ -332,9 +319,13 @@ non-determinism the shared aggregator exists to kill.
 | 🚀 | [**`breakout`**](src/strategies/breakout.py) | Range resolution on expanding volume |
 | 🎛️ | [**`regime_adaptive`**](src/strategies/regime_adaptive.py) | Switches behaviour on the [regime classifier's](src/analysis/regime.py) reading |
 
-<div align="center">
-<img src="docs/assets/divergence.svg" alt="Price prints a lower low while RSI prints a higher low; the divergence arms the setup, and a later close above the divergence bar's high is the entry" width="100%">
-</div>
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Watching
+    Watching --> Armed: divergence appears
+    Armed --> Entered: later close above its bar high
+```
 
 <br>
 
@@ -349,9 +340,18 @@ non-determinism the shared aggregator exists to kill.
 
 ## ⚙️ Backtesting & Execution
 
-<div align="center">
-<img src="docs/assets/execution.svg" alt="Bars produce a strategy signal, the paper broker fills it with slippage and commission, and the position becomes P&L and metrics" width="100%">
-</div>
+```mermaid
+sequenceDiagram
+    participant M as Bar N
+    participant St as Strategy
+    participant B as Paper broker
+    participant N as Bar N+1
+    M->>St: Close
+    St->>B: Order
+    N->>B: Open
+    B->>B: Add slippage, round to tick, charge commission
+    B-->>St: Fill, position and P&L
+```
 
 - **Fills are charged, not assumed** — commission per contract, slippage in ticks, prices rounded to the instrument's real increment
 - **Contract specifications per instrument** — tick size, tick value and point value for ES, NQ, MES, CL and others, so P&L lands in real currency
@@ -462,6 +462,19 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 | **Workflow** | Data panel, candle pinning, measure tool, study sets, templates, drawing tools |
 | **Live** | Streaming bars, live strategy signals, server-side price alerts |
 | **Beyond the chart** | Market Grid, Scanner, Economic calendar, Research, Paper Trading |
+
+<details>
+<summary><b>⌨️ Chart shortcuts</b></summary>
+<br>
+
+| Keys | Action |
+|---|---|
+| <kbd>F</kbd> | Fullscreen on and off |
+| <kbd>←</kbd> <kbd>→</kbd> | Pin a candle and step one bar |
+| <kbd>Esc</kbd> | Let go of the pinned candle |
+| <kbd>Shift</kbd> + drag | Measure price, bars and time |
+
+</details>
 
 **[Full feature list → docs/CHARTING.md](docs/CHARTING.md)**
 
@@ -825,37 +838,13 @@ had already shipped, and checked against the commit that shipped it.
 
 ## 📦 Deployment
 
-<div align="center">
-
-[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/wealthwise-advisors/trading-platform)
-[![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](.github/workflows)
-[![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
-[![AWS EC2](https://img.shields.io/badge/AWS_EC2-FF9900?style=flat-square&logo=amazonec2&logoColor=white)](.github/workflows/deploy.yml)
-[![Nginx](https://img.shields.io/badge/Nginx-009639?style=flat-square&logo=nginx&logoColor=white)](web/nginx.conf)
-
-</div>
-
-<br>
-
-### ◆ The pipeline
-
-<div align="center">
-<img src="docs/assets/deploy.svg" alt="Pull request, CI, merge to master, deploy workflow and AWS EC2; the run then checks whether the served commit equals github.sha, confirming the deployment only if it does and failing otherwise" width="100%">
-</div>
-
-```
-   push to master
-        │
-        ▼
-   ┌──────────┐   green   ┌──────────┐   ┌──────────────┐   ┌─────────────┐
-   │    CI    │ ────────► │  build   │ ─►│  ship to EC2 │ ─►│   VERIFY    │
-   │  tests   │           │  images  │   │  compose up  │   │  which sha? │
-   └──────────┘           └──────────┘   └──────────────┘   └──────┬──────┘
-                                                                   │
-                                    ┌──────────────────────────────┴───────┐
-                                    ▼                                      ▼
-                        sha == github.sha                        sha != github.sha
-                        ✅ CONFIRMED                              ❌ RUN FAILS
+```mermaid
+flowchart LR
+    P["Push to master"] --> CI{"CI green?"}
+    CI -- no --> X1["Stop"]
+    CI -- yes --> B["Build images"] --> SH["Ship to EC2"] --> V{"Served commit<br/>= github.sha?"}
+    V -- yes --> OK(["Confirmed"])
+    V -- no --> X2["Run fails"]
 ```
 
 ### ◆ What each stage guarantees
