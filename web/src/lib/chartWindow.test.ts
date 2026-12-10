@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  numbersThatFit,
+  numberOffsets,
   xWindowMs, followLiveEdge, windowIndices,
   DEFAULT_WINDOW_BARS, DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs,
 } from "./chartWindow"
@@ -181,17 +181,22 @@ describe("xWindowMs keeps the view's width at the ends of the data (2026-11-30)"
   })
 })
 
-describe("numbersThatFit -- each number drawn unless it lands on another (2026-12-05, numbers gone again)", () => {
+describe("numberOffsets -- a crowded number is moved out, never hidden (2026-12-09, v and ix missing)", () => {
   const box = (x: number, y = 0) => ({ x0: x - 11, x1: x + 11, y0: y - 11, y1: y + 11 })
-  it("a crowded chart keeps every number that has its own space -- never all-or-nothing", () => {
-    // 3 points 15 px apart (crowded) then 3 well spaced: the old rule hid all six.
-    const keep = numbersThatFit([box(0), box(15), box(30), box(200), box(260), box(320)], [])
-    expect(keep).toEqual([true, false, true, true, true, true])
+  it("a number with its own space stays where it is", () => {
+    expect(numberOffsets([box(0), box(200)], [], [1, -1], 10)).toEqual([0, 0])
   })
-  it("a number never covers one already drawn (the 10 Leg circles go first)", () => {
-    expect(numbersThatFit([box(100), box(300)], [box(105)])).toEqual([false, true])
+  it("a high on top of another number moves up until it is clear", () => {
+    // the drawn circle spans y -11..11; a 22 px circle at y 0 must move up past it: 3 steps of 10 px
+    expect(numberOffsets([box(5)], [box(0)], [1], 10)).toEqual([30])
   })
-  it("a high above and a low below at the same time both fit", () => {
-    expect(numbersThatFit([box(50, -40), box(50, 40)], [])).toEqual([true, true])
+  it("a low moves down, and the numbers moved first are avoided too", () => {
+    const offs = numberOffsets([box(0), box(5)], [box(0, 0)], [-1, -1], 10)
+    expect(offs[0]).toBe(30)
+    expect(offs[1]).toBeGreaterThan(offs[0])
+  })
+  it("with no free space it is still drawn, at the last step", () => {
+    const wall = Array.from({ length: 40 }, (_, n) => box(0, -n * 10))
+    expect(numberOffsets([box(0)], wall, [1], 10, 3)).toEqual([30])
   })
 })

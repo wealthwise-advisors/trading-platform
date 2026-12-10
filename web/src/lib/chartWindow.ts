@@ -121,16 +121,27 @@ export function xWindowMs(
 
 export type PxBox = { x0: number; x1: number; y0: number; y1: number }
 
-/** Which swing numbers to draw (2026-12-05, sir: "where are those numbers", the third time).
- *  Each is drawn unless its circle would land on one already drawn (`taken`, then the ones
- *  kept before it, in order). It replaced an all-or-nothing count that hid EVERY 3 Leg
- *  number once a few were crowded, even the ones with space of their own. */
-export function numbersThatFit(boxes: readonly PxBox[], taken: readonly PxBox[]): boolean[] {
+/** How many pixels to push each swing number outward (above a high, below a low) so that it
+ *  lands on no number already drawn (`taken`, then the ones placed before it). Sir, 2026-12-09:
+ *  numbers v and ix were missing on 6 Jan 2022 1m -- dropped for overlapping -- so a number is
+ *  now moved, never hidden. `dirs`: 1 for a high (moves up = smaller y), -1 for a low. When no
+ *  step within `maxSteps` is free the last one is used: the number is still drawn. */
+export function numberOffsets(boxes: readonly PxBox[], taken: readonly PxBox[], dirs: readonly number[],
+                              stepPx: number, maxSteps = 16): number[] {
   const hit = (a: PxBox, b: PxBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
   const drawn = [...taken]
-  return boxes.map((b) => {
-    if (drawn.some((d) => hit(b, d))) return false
-    drawn.push(b)
-    return true
+  return boxes.map((b, n) => {
+    let off = 0
+    for (let k = 0; k <= maxSteps; k++) {
+      off = k * stepPx
+      const dy = -dirs[n] * off
+      const moved = { x0: b.x0, x1: b.x1, y0: b.y0 + dy, y1: b.y1 + dy }
+      if (!drawn.some((d) => hit(moved, d)) || k === maxSteps) {
+        drawn.push(moved)
+        break
+      }
+    }
+    return off
   })
 }
+

@@ -27,23 +27,13 @@ export interface PlacedTitle {
   level: number
 }
 
-/**
- * The lowest row (0 first) where a title centred at `xPx` overlaps nothing
- * already placed; with every row taken, the row whose nearest neighbour is
- * furthest away.
- */
-// Three rows: two left titles touching when zoomed out (2026-11-14); still capped, so no staircase.
-export function titleLevel(placed: ReadonlyArray<PlacedTitle>, xPx: number, widthPx: number, maxLevels = 3): number {
-  const colliders = placed.filter((p) => Math.abs(p.xPx - xPx) < (p.widthPx + widthPx) / 2 + GAP_PX)
-  const taken = new Set(colliders.map((p) => p.level))
+/** The lowest free row below `maxLevels`, or -1 when the title would overlap a neighbour on every
+ *  row: then the caller tries a shorter title, and with none fitting leaves it out -- two titles
+ *  written over each other read as neither (zoomed out, 9 Mar 2022 3m, 2026-12-10). */
+export function freeTitleLevel(placed: ReadonlyArray<PlacedTitle>, xPx: number, widthPx: number, maxLevels = 4): number {
+  const taken = new Set(placed.filter((p) => Math.abs(p.xPx - xPx) < (p.widthPx + widthPx) / 2 + GAP_PX).map((p) => p.level))
   for (let level = 0; level < maxLevels; level++) if (!taken.has(level)) return level
-  let best = 0
-  let bestGap = -1
-  for (let level = 0; level < maxLevels; level++) {
-    const gap = Math.min(...colliders.filter((p) => p.level === level).map((p) => Math.abs(p.xPx - xPx)))
-    if (gap > bestGap) { bestGap = gap; best = level }
-  }
-  return best
+  return -1
 }
 
 /**

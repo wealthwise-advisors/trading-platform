@@ -45,7 +45,7 @@ const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
 const TAG_MIN_ROW_PX = 220
 import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
-import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numbersThatFit, windowIndices, xWindowMs } from "@/lib/chartWindow"
+import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
 import {
   PLOT_LABEL, applyPlotPatch, bubbleAnnotation, defaultPlotStyles, levelTrace,
@@ -77,7 +77,7 @@ import { ChartCrosshair } from "@/components/charts/ChartCrosshair"
 import { RowResizeHandles } from "@/components/charts/RowResizeHandles"
 import { fibShapes, lastDrawingSize } from "@/lib/fibonacci"
 import { dominantTitle, swingBreakeven, swingLevelMarks, type SwingSpan } from "@/lib/swingStrength"
-import { swingName, titleLevel, titleWidthPx, type PlacedTitle } from "@/lib/swingHeaders"
+import { swingName, freeTitleLevel, titleWidthPx, type PlacedTitle } from "@/lib/swingHeaders"
 import { swingStarts, type SwingPointInfo } from "@/lib/swingPoints"
 import { arrowNote, channelShapes, measureShape } from "@/lib/drawingTools"
 import {
@@ -1029,8 +1029,10 @@ export function CandlestickChart({
     else if (typeof y0 === "number" && typeof y1 === "number" && !logScale && priceYRangeRef.current) {
       const [c0, c1] = manualY ?? priceYRangeRef.current
       const span = c1 - c0
-      const sameSpan = Math.abs((y1 - y0) - span) < span * 0.01
-      if (sameSpan && Math.abs(y0 - c0) > span * 0.03) setManualY([y0, y1])
+      // Moved OR stretched on the price axis alone: kept, and the swing numbers / tags are
+      // spaced for it. A stretch was not kept, so they were spaced for the old range and sat
+      // on the candles and on each other (2026-12-10).
+      if (Math.abs(y0 - c0) > span * 0.03 || Math.abs(y1 - c1) > span * 0.03) setManualY([y0, y1])
     }
     const r0 = e["xaxis.range[0]"]
     const r1 = e["xaxis.range[1]"]
@@ -1533,7 +1535,7 @@ export function CandlestickChart({
     } as unknown as Data)
     const xs = onCandle(zz1)
     zz1.forEach((p, i) => swingLabels.push({ x: xs[i], price: p.price, type: p.type, label: p.label, big: false, fine: true,
-                                             t: p.t, swing: p.swing }))
+                                             t: p.t, swing: p.swing, structure: p.structure }))
     data.push({
       type: "scatter", mode: "markers", x: xs, y: zz1.map((p) => p.price),
       marker: { symbol: "circle", size: 4, color: FINE_PINK },
@@ -1624,7 +1626,8 @@ export function CandlestickChart({
     const placedTitles: PlacedTitle[] = []
     function placeHeaderLevel(xPx: number, html: string, onScreen: boolean): number {
       const widthPx = titleWidthPx(html)
-      const level = titleLevel(placedTitles, xPx, widthPx)
+      const level = freeTitleLevel(placedTitles, xPx, widthPx)
+      if (level < 0) return -1
       placedTitles.push({ xPx, widthPx, level })
       // Only titles on screen decide the rows reserved above the chart: a
       // second row kept for an off-screen swing left a blank band (2026-11-13).
@@ -1753,29 +1756,39 @@ export function CandlestickChart({
       // edge, "Swing A" hung off the side and read "wing A" (2026-11-12). A
       // title that would cross an edge is pinned to that edge instead --
       // only for a swing that is on screen.
-      const halfMs = (titleWidthPx(headerText) / 2 + 6) / pxPerMs
-      const midMs = new Date(xMid).getTime()
-      let titleX = xMid
-      let titleAnchor: "center" | "left" | "right" = "center"
-      let titleCentreMs = midMs
       const onScreen = shownWin && new Date(x1).getTime() >= shownWin[0] && new Date(x0).getTime() <= shownWin[1]
-      const halfFrac = (titleWidthPx(headerText) / 2 + 14) / plotAreaPx
-      const midFrac = screenFraction(midMs, shownWin)
-      if (shownWin && onScreen && midFrac != null && midFrac - halfFrac < 0) {
-        titleX = toNaiveString(shownWin[0]); titleAnchor = "left"; titleCentreMs = shownWin[0] + halfMs
-      } else if (shownWin && onScreen && midFrac != null && midFrac + halfFrac > 1) {
-        titleX = toNaiveString(shownWin[1]); titleAnchor = "right"; titleCentreMs = shownWin[1] - halfMs
+      // Where a title of this text sits; tried with the full title, then the short one.
+      const spot = (headerText: string) => {
+        const halfMs = (titleWidthPx(headerText) / 2 + 6) / pxPerMs
+        const midMs = new Date(xMid).getTime()
+        let titleX = xMid
+        let titleAnchor: "center" | "left" | "right" = "center"
+        let titleCentreMs = midMs
+        const halfFrac = (titleWidthPx(headerText) / 2 + 14) / plotAreaPx
+        const midFrac = screenFraction(midMs, shownWin)
+        if (shownWin && onScreen && midFrac != null && midFrac - halfFrac < 0) {
+          titleX = toNaiveString(shownWin[0]); titleAnchor = "left"; titleCentreMs = shownWin[0] + halfMs
+        } else if (shownWin && onScreen && midFrac != null && midFrac + halfFrac > 1) {
+          titleX = toNaiveString(shownWin[1]); titleAnchor = "right"; titleCentreMs = shownWin[1] - halfMs
+        }
+        // Spaced by where the titles land ON SCREEN, counted in drawn candles: by the
+        // clock, hidden weekends and nights put 4h titles on top of each other (2026-11-13).
+        const titlePx = titleAnchor === "left" ? titleWidthPx(headerText) / 2 + 6
+          : titleAnchor === "right" ? plotAreaPx - titleWidthPx(headerText) / 2 - 6
+          : midFrac != null ? midFrac * plotAreaPx : titleCentreMs * pxPerMs
+        return { titleX, titleAnchor, titlePx }
       }
-      // Spaced by where the titles land ON SCREEN, counted in drawn candles: by the
-      // clock, hidden weekends and nights put 4h titles on top of each other (2026-11-13).
-      const titlePx = titleAnchor === "left" ? titleWidthPx(headerText) / 2 + 6
-        : titleAnchor === "right" ? plotAreaPx - titleWidthPx(headerText) / 2 - 6
-        : midFrac != null ? midFrac * plotAreaPx : titleCentreMs * pxPerMs
-      const headerLevel = placeHeaderLevel(titlePx, headerText, !!onScreen)
-      annotations.push({
+      let titleText = headerText, at = spot(titleText)
+      let headerLevel = placeHeaderLevel(at.titlePx, titleText, !!onScreen)
+      if (headerLevel < 0) {
+        titleText = `<b>Swing ${swingName(swingNum)}</b>`; at = spot(titleText)
+        headerLevel = placeHeaderLevel(at.titlePx, titleText, !!onScreen)
+      }
+      const { titleX, titleAnchor } = at
+      if (headerLevel >= 0) annotations.push({
         // The box's own padding would still poke past the edge it is pinned to.
         x: titleX, xanchor: titleAnchor, xshift: titleAnchor === "left" ? 6 : titleAnchor === "right" ? -6 : 0, y: 1.015, yshift: headerLevel * HEADER_ROW_PX, xref: "x", yref: "paper", yanchor: "bottom",
-        text: headerText,
+        text: titleText,
         showarrow: false, font: { color, size: 10 }, align: "center",
       })
       data.push({
@@ -2517,8 +2530,11 @@ export function CandlestickChart({
           // (xxxviii) scrolled in and out the room changed and the price scale
           // wobbled while zooming (2026-11-14).
           const longestLabelExtra = Math.max(0, ...[...zigzag.zigzag_10, ...zigzag.zigzag_3].map((p) => p.label.length - 2))
-          const reachPx = Math.min(rowPx * 0.2, markScale(rowPx) *
-            (5 + 26 + (rowPx >= TAG_MIN_ROW_PX ? 19 : 0) + longestLabelExtra * 6))
+          // Matches the drawing below: gap 5, the circle, then the tag (its font has an 8 px floor).
+          const mk = markScale(rowPx), tagFontR = Math.max(8, 10.5 * mk)
+          // + one push step: a number moved out of a crowd (numberOffsets) still fits (14 Feb 2022 1m "9").
+          const reachPx = Math.min(rowPx * 0.2, 5 + mk * (26 + longestLabelExtra * 6) + mk * 26 * 0.6 +
+            (rowPx >= TAG_MIN_ROW_PX ? tagFontR * 1.3 + 6 + 3 : 0))
           const perPx = (hi - lo) / Math.max(40, rowPx - 2 * reachPx)
           const highs = inWin.filter((p) => p.type === "H").map(drawnEdge)
           const lows = inWin.filter((p) => p.type === "L").map(drawnEdge)
@@ -2779,9 +2795,9 @@ export function CandlestickChart({
   // 76: three lines of title (Swing + tag, 10 Leg Dev, 3 Leg Dev) above the plot.
   const marginTop = hasSwingHeaders ? 34 + extraHeaderRows * HEADER_ROW_PX : 38
 
-  // Zoomed out, the 3 Leg circles piled on top of each other (2026-11-14). Each one is
-  // now dropped only where it would land on a number already drawn (numbersThatFit);
-  // the rest stay, so a crowded stretch never empties the whole chart (2026-12-05).
+  // Zoomed out, the 3 Leg circles piled on top of each other (2026-11-14). A 3 Leg number
+  // that would land on one already drawn is pushed further out (numberOffsets), never
+  // dropped: sir found v and ix missing on 6 Jan 2022 1m (2026-12-09).
 
   // ── Swing numbers: white, in a circle, just outside the candle ──────────
   // Sir, 2026-11-12: one style for every number (white, in a round circle),
@@ -2795,7 +2811,11 @@ export function CandlestickChart({
     const hostH = plotHostRef.current?.clientHeight || 700
     const priceRowPx = measuredPriceRowPx ?? Math.max(60, (hostH - marginTop - 18) * (domains[0][1] - domains[0][0]))
     // On a log scale a pixel is a constant RATIO of price, not an amount.
-    const lo = Math.max(1e-9, priceYRange[0]), hi = Math.max(lo * 1.000001, priceYRange[1])
+    // The range the price axis really draws: a price axis dragged / zoomed by hand (manualY)
+    // used to be ignored here, so every number and tag was spaced for the wrong scale and
+    // landed on its wick dot and its neighbour (2026-12-10, "candles not tagged properly").
+    const yDrawn = manualY && !logScale ? manualY : priceYRange
+    const lo = Math.max(1e-9, yDrawn[0]), hi = Math.max(lo * 1.000001, yDrawn[1])
     const pricePerPx = (hi - lo) / priceRowPx
     const log10PerPx = (Math.log10(hi) - Math.log10(lo)) / priceRowPx
     const shifted = (price: number, px: number) =>
@@ -2808,6 +2828,10 @@ export function CandlestickChart({
       ? (p.type === "H" ? Math.max(p.price, drawnCandleAt.get(p.x)!.h) : Math.min(p.price, drawnCandleAt.get(p.x)!.l))
       : p.price
     const k = markScale(priceRowPx)
+    // A tag's font has a floor (8 px) while the circles shrink with k: its centre sits half
+    // its real height plus 3 px beyond the circle, so the two never touch at any size.
+    // A tag's real height: its text line (1.3 x font) plus borderpad and border (measured ~19 px at 10.5).
+    const tagFont = Math.max(8, 10.5 * k), tagH = tagFont * 1.3 + 6, tagGap = tagH / 2 + 3
     const LEVELS = [
       { name: "10 Leg", pick: (p: (typeof swingLabels)[number]) => p.big && !p.fine, size: 26 * k, font: 13 * k, fill: "#1e2327", ring: 2.2 },
       { name: "3 Leg", pick: (p: (typeof swingLabels)[number]) => !p.big && !p.fine, size: 22 * k, font: 11.5 * k, fill: "#2b250c", ring: 1.8 },
@@ -2828,27 +2852,35 @@ export function CandlestickChart({
       // Long numerals (xviii) grow their circle instead of spilling out of it.
       const sizeOf = (p: (typeof swingLabels)[number]) => lv.size + Math.max(0, p.label.length - 2) * 6 * k
       const dir = (p: (typeof swingLabels)[number]) => (p.type === "H" ? 1 : -1)
-      let pts = swingLabels.filter(lv.pick)
-      if (lv.name === "3 Leg") {
-        const circle = (p: (typeof swingLabels)[number]) => {
-          const r = sizeOf(p) / 2
-          return around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5))), r, r)
-        }
-        const keep = numbersThatFit(pts.map(circle), taken)
-        pts = pts.filter((_, n) => keep[n])
-      }
+      const pts = swingLabels.filter(lv.pick)
       if (!pts.length) continue
-      for (const p of pts) {
+      // Extra pixels outward per number, every level: the number and its HH / HL tag are placed
+      // as ONE block, so neither lands on another point's number or tag. Zoomed out, two 10 Leg
+      // numbers on one merged candle overlapped, and a 3 Leg xx sat on a neighbour's LH tag
+      // (all 31 dates x 11 timeframes checked in the app, 2026-12-10).
+      const tagged = priceRowPx >= TAG_MIN_ROW_PX
+      const offs = numberOffsets(pts.map((p) => {
         const r = sizeOf(p) / 2
-        taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5))), r, r))
-        if (p.structure && lv.name !== "1 Leg" && priceRowPx >= TAG_MIN_ROW_PX) {
-          taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (sizeOf(p) + 5 + 10 * k))), 4 + p.structure.length * 4, 9 * k))
+        const cx = xPx(p.x), cy = yPx(shifted(edge(p), dir(p) * (r + 5)))
+        if (!(p.structure && tagged)) return around(cx, cy, r, r)
+        const reach = r + tagGap + tagH / 2          // circle centre to the tag's outer edge
+        const halfW = Math.max(r, 6 + p.structure.length * 4.5)
+        return p.type === "H"
+          ? { x0: cx - halfW, x1: cx + halfW, y0: cy - reach, y1: cy + r }
+          : { x0: cx - halfW, x1: cx + halfW, y0: cy - r, y1: cy + reach }
+      }), taken, pts.map(dir), lv.size * 0.6)
+      const out = new Map(pts.map((p, n) => [p, offs[n]]))
+      for (const p of pts) {
+        const r = sizeOf(p) / 2, o = out.get(p) ?? 0
+        taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5 + o))), r, r))
+        if (p.structure && tagged) {
+          taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (sizeOf(p) + 5 + o + tagGap))), 6 + p.structure.length * 4.5, tagH / 2))
         }
       }
       data.push({
         type: "scatter", mode: "text+markers",
         x: pts.map((p) => p.x),
-        y: pts.map((p) => shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5))),
+        y: pts.map((p) => shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0)))),
         marker: { symbol: "circle", size: pts.map(sizeOf), color: lv.fill,
                   line: { color: pts.map((p) => (p.type === "H" ? HIGH_C : LOW_C)), width: lv.ring } },
         text: pts.map((p) => p.label), textposition: "middle center",
@@ -2858,13 +2890,14 @@ export function CandlestickChart({
         showlegend: false, cliponaxis: false, hoverinfo: "skip",
         xaxis: "x", yaxis: "y",
       } as unknown as Data)
-      // HH / HL / LH / LL as a coloured tag beyond the circle (10 Leg and 3 Leg).
-      if (lv.name !== "1 Leg" && priceRowPx >= TAG_MIN_ROW_PX) {
+      // HH / HL / LH / LL as a coloured tag beyond the circle, on every level: the 1 Leg a, b
+      // had none and read as untagged candles (2026-12-09).
+      if (priceRowPx >= TAG_MIN_ROW_PX) {
         for (const p of pts.filter((q) => q.structure)) {
           annotations.push({
-            x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) + 5 + 10 * k)), yref: "y",
+            x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) + 5 + (out.get(p) ?? 0) + tagGap)), yref: "y",
             text: `<b>${p.structure}</b>`, showarrow: false, yanchor: "middle",
-            font: { size: Math.max(8, 10.5 * k), color: "white", family: "Arial" },
+            font: { size: tagFont, color: "white", family: "Arial" },
             bgcolor: p.type === "H" ? HIGH_C : LOW_C, borderpad: 2,
           } as Partial<Annotations>)
         }
