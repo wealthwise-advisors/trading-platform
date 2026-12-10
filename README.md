@@ -7,8 +7,8 @@
 Read the market · Test the idea bar by bar · Follow the live tape
 
 [![CI](https://img.shields.io/badge/CI-passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white)](../../actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-3%2C033-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
-[![Coverage](https://img.shields.io/badge/coverage-83.2%25-2dd4bf?style=for-the-badge)](#-testing--quality)
+[![Tests](https://img.shields.io/badge/tests-3%2C464-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-90.4%25-2dd4bf?style=for-the-badge)](#-testing--quality)
 [![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-getting-started)
 [![License](https://img.shields.io/badge/license-proprietary-64748b?style=for-the-badge)](LICENSE)
 
@@ -16,14 +16,14 @@ Read the market · Test the idea bar by bar · Follow the live tape
 
 </div>
 
-mermaid
+```mermaid
 flowchart LR
     A[("Market data")] --> B["Resample<br/>one aggregator"]
     B --> C["Analyze<br/>structure, order flow"]
     C --> D["Strategy<br/>arm, then trigger"]
     D --> E["Paper broker<br/>slippage + commission"]
     E --> F(["Scored, reproducible result"])
-
+```
 
 ---
 
@@ -44,7 +44,7 @@ Entries, exits and every labelled swing are drawn by the same code the backtest 
 
 | | | | |
 |:---:|:---:|:---:|:---:|
-| **3,033** | **83.2%** | **3.12** | **5** |
+| **3,464** | **90.4%** | **3.12** | **5** |
 | tests passing | coverage | Python | strategies |
 
 <sub>Verified by the runners, not typed from memory — see [Testing & Quality](#-testing--quality).</sub>
@@ -72,7 +72,7 @@ Most trading tools tell you what to buy. This one tells you whether you should h
 
 | Read the market | Test the idea | Trust the number |
 |---|---|---|
-| Elliott Wave structure and swing pivots | Bar-by-bar replay with a paper broker | 3,033 tests |
+| Elliott Wave structure and swing pivots | Bar-by-bar replay with a paper broker | 3,464 tests |
 | Chart and candlestick patterns | Commission per contract | Deterministic runs |
 | VWAP bands and Volume Profile | Slippage in ticks | One shared bar aggregator |
 | Trending / ranging / volatile regime | Tick-size rounding | Deploys verified against the running commit |
@@ -126,7 +126,7 @@ A backtest is easy to write and very easy to fool yourself with. Four real bugs 
 
 ## 📡 Live Replay
 
-mermaid
+```mermaid
 sequenceDiagram
     participant S as Schwab
     participant API as Server
@@ -140,7 +140,7 @@ sequenceDiagram
         end
     end
     Note over API,UI: If the stream drops, poll every 15 s
-
+```
 
 <br>
 
@@ -167,7 +167,7 @@ sequenceDiagram
 
 ## 🏗 Architecture
 
-mermaid
+```mermaid
 flowchart TB
     SRC[("Schwab · CSV · Synthetic")] --> R
     subgraph CORE["src: the engine, no HTTP and no React"]
@@ -175,7 +175,7 @@ flowchart TB
     end
     BT --> API["FastAPI"] --> WEB["React dashboard"]
     BT --> CLI["Scripts and tests"]
-
+```
 
 - **The engine knows nothing about how it is called** — no HTTP, no React, no framework inside [src](src)
 - **Same answer from anywhere** — a test, the API and a script all run the identical analysis
@@ -234,8 +234,8 @@ How a change actually travels from an idea to the live URL.
 
 [![CI](https://img.shields.io/badge/CI-passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white)](../../actions/workflows/ci.yml)
 [![Deploy](https://img.shields.io/badge/deploy-live-ff9900?style=for-the-badge&logo=amazonaws&logoColor=white)](../../actions/workflows/deploy.yml)
-[![Tests](https://img.shields.io/badge/tests-3%2C033%20passing-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
-[![Coverage](https://img.shields.io/badge/coverage-83.2%25-2dd4bf?style=for-the-badge&logo=codecov&logoColor=white)](#-testing--quality)
+[![Tests](https://img.shields.io/badge/tests-3%2C464%20passing-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-90.4%25-2dd4bf?style=for-the-badge&logo=codecov&logoColor=white)](#-testing--quality)
 
 [![License](https://img.shields.io/badge/license-proprietary-64748b?style=flat-square)](LICENSE)
 
@@ -245,7 +245,7 @@ How a change actually travels from an idea to the live URL.
 <tr><th width="18%" align="left">Signal</th><th align="left">What it actually measures</th></tr>
 <tr><td><b>CI</b></td><td>The workflow's own conclusion on <code>master</code> — lint, type check, unit tests, security audit, frontend tests and a package build</td></tr>
 <tr><td><b>Deploy</b></td><td>Live at <a href="https://3-218-23-37.sslip.io">3-218-23-37.sslip.io</a>. The deploy asserts the commit answering on port 80 equals <code>github.sha</code>, so a green tick cannot hide a stale build</td></tr>
-<tr><td><b>Tests</b></td><td><b>3,033</b>: 2,293 Python and 740 web. Counted from <code>pytest</code> and <code>vitest</code>, not estimated</td></tr>
+<tr><td><b>Tests</b></td><td><b>3,464</b>: 2,511 Python and 953 web. Counted from <code>pytest</code> and <code>vitest</code>, not estimated</td></tr>
 <tr><td><b>Coverage</b></td><td>Line coverage of <code>src</code> and <code>api</code>, from the TOTAL row of <code>pytest --cov=src --cov=api</code>. The CI gate is <b>70%</b></td></tr>
 <tr><td><b>License</b></td><td>Proprietary — see <a href="LICENSE">LICENSE</a></td></tr>
 </table>
@@ -319,13 +319,13 @@ non-determinism the shared aggregator exists to kill.
 | 🚀 | [**`breakout`**](src/strategies/breakout.py) | Range resolution on expanding volume |
 | 🎛️ | [**`regime_adaptive`**](src/strategies/regime_adaptive.py) | Switches behaviour on the [regime classifier's](src/analysis/regime.py) reading |
 
-mermaid
+```mermaid
 stateDiagram-v2
     direction LR
     [*] --> Watching
     Watching --> Armed: divergence appears
     Armed --> Entered: later close above its bar high
-
+```
 
 <br>
 
@@ -340,7 +340,7 @@ stateDiagram-v2
 
 ## ⚙️ Backtesting & Execution
 
-mermaid
+```mermaid
 sequenceDiagram
     participant M as Bar N
     participant St as Strategy
@@ -351,7 +351,7 @@ sequenceDiagram
     N->>B: Open
     B->>B: Add slippage, round to tick, charge commission
     B-->>St: Fill, position and P&L
-
+```
 
 - **Fills are charged, not assumed** — commission per contract, slippage in ticks, prices rounded to the instrument's real increment
 - **Contract specifications per instrument** — tick size, tick value and point value for ES, NQ, MES, CL and others, so P&L lands in real currency
@@ -700,10 +700,10 @@ frees the ports first and pins the right Python.
 
 <div align="center">
 
-![tests](https://img.shields.io/badge/tests-3%2C033-22c55e?style=flat-square)
-![python](https://img.shields.io/badge/python-2%2C293-3776AB?style=flat-square&logo=python&logoColor=white)
-![web](https://img.shields.io/badge/web-740-61DAFB?style=flat-square&logo=react&logoColor=white)
-![coverage](https://img.shields.io/badge/coverage-83.2%25-0ea5e9?style=flat-square)
+![tests](https://img.shields.io/badge/tests-3%2C464-22c55e?style=flat-square)
+![python](https://img.shields.io/badge/python-2%2C511-3776AB?style=flat-square&logo=python&logoColor=white)
+![web](https://img.shields.io/badge/web-953-61DAFB?style=flat-square&logo=react&logoColor=white)
+![coverage](https://img.shields.io/badge/coverage-90.4%25-0ea5e9?style=flat-square)
 ![gate](https://img.shields.io/badge/gate-70%25-7c6cf5?style=flat-square)
 
 </div>
@@ -712,7 +712,7 @@ frees the ports first and pins the right Python.
 
 ### ◆ Commands
 
-Four checks. Each answers a different question, and none substitutes for another.
+Six checks. Each answers a different question, and none substitutes for another.
 
 | ▶ Command | ➜ Answers |
 |:---|:---|
@@ -772,14 +772,14 @@ on ports 5173/8000 are never touched.
 
 | Suite | Count | ➜ Covers |
 |:---|---:|:---|
-| 🐍 **Python** | **2,293** | Engine · analysis · API · providers · replay · accounts |
-| ⚛️ **Web** | **740** | Pure logic in [`lib`](web/src/lib) |
-| 📦 **Total** | **3,033** | |
-| 📊 **Coverage** | **83.2%** | `src` and `api`, measured on every push |
+| 🐍 **Python** | **2,511** | Engine · analysis · API · providers · replay · accounts |
+| ⚛️ **Web** | **953** | Pure logic in [`lib`](web/src/lib) |
+| 📦 **Total** | **3,464** | |
+| 📊 **Coverage** | **90.4%** | `src` and `api`, measured on every push |
 
 </div>
 
-- **Gated at 70%**, deliberately below the current 83.2% — a threshold pinned to today's number gets lowered the first time it fails
+- **Gated at 70%**, deliberately below the current 90.4% — a threshold pinned to today's number gets lowered the first time it fails
 - **Excludes the vendored Schwab client**, as [`ruff`](pyproject.toml) and `mypy` already do — it is third-party code nobody here will change
 - **Runs in the same CI step as the tests**, so coverage cannot silently stop being measured
 
@@ -838,14 +838,14 @@ had already shipped, and checked against the commit that shipped it.
 
 ## 📦 Deployment
 
-mermaid
+```mermaid
 flowchart LR
     P["Push to master"] --> CI{"CI green?"}
     CI -- no --> X1["Stop"]
     CI -- yes --> B["Build images"] --> SH["Ship to EC2"] --> V{"Served commit<br/>= github.sha?"}
     V -- yes --> OK(["Confirmed"])
     V -- no --> X2["Run fails"]
-
+```
 
 ### ◆ What each stage guarantees
 
@@ -927,7 +927,7 @@ flowchart LR
 > bash
 > git show archive/legacy-2026-08-28:legacy/README.md      # read it, without restoring
 > git checkout archive/legacy-2026-08-28 -- legacy/        # restore the whole folder
-> 
+> ```
 
 ---
 
