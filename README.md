@@ -455,7 +455,7 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 
 | Area | What you get |
 |---|---|
-| **Studies** | EMA and EMA Cluster, VWAP bands, Volume Profile and Composite, RSI, StochRSI, MFI, VolumeAvg |
+| **Studies** | EMA 9 / 20 / 50 (each switchable) and EMA Cluster, VWAP bands, Volume Profile and Composite, RSI, StochRSI, MFI, VolumeAvg |
 | **Swings** | 10 / 3 / 1 Leg counts with HH / HL / LH / LL, Volume Breakeven, 50% Equilibrium, Buyer Control |
 | **Order flow** | Volume Delta, CVD and CVD Divergence, built from 1-minute candles |
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |

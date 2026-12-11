@@ -246,7 +246,7 @@ const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
-const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels"
+const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels", EMA_LINES_KEY = "autotrader.studies.emalines"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
   // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
   ROW_WEIGHTS_KEY = "autotrader.chart.rowweights.v2"
@@ -484,6 +484,14 @@ export function CandlestickChart({
     try { return localStorage.getItem(SWING_LABELS_KEY) !== "0" } catch { return true }
   })
   useEffect(() => { try { localStorage.setItem(SWING_LABELS_KEY, swingLabelsOn ? "1" : "0") } catch { /* still works */ } }, [swingLabelsOn])
+  // EMA 9 / 20 / 50 lines, each its own switch (2026-12-11); on unless switched off.
+  const [emaOn, setEmaOn] = useState(() => {
+    let saved: Partial<Record<"ema9" | "ema20" | "ema50", boolean>> = {}
+    try { saved = JSON.parse(localStorage.getItem(EMA_LINES_KEY) ?? "{}") } catch { /* defaults */ }
+    return { ema9: studies0.ema9 ?? saved.ema9 ?? true, ema20: studies0.ema20 ?? saved.ema20 ?? true,
+             ema50: studies0.ema50 ?? saved.ema50 ?? true }
+  })
+  useEffect(() => { try { localStorage.setItem(EMA_LINES_KEY, JSON.stringify(emaOn)) } catch { /* still works */ } }, [emaOn])
   // CVD as bars by default (sir, 2026-11-27); the line stays one click away.
   const [cvdStyle, setCvdStyle] = useState<CvdStyle>(() => {
     try { return localStorage.getItem(CVD_STYLE_KEY) === "line" ? "line" : "bars" } catch { return "bars" }
@@ -616,7 +624,7 @@ export function CandlestickChart({
   const loadTemplates = () => api.listTemplates().then(setTemplates).catch(() => setTemplates([]))
   const studiesNow = (): Studies => ({
     vwap: vwapOn, swingLevels: swingLevelsOn, volumeProfile: vpOn, events: eventsOn,
-    rsi2: osc.rsi2, stochrsi: osc.stochrsi, rsi13: osc.rsi13, mfi: osc.mfi,
+    rsi2: osc.rsi2, stochrsi: osc.stochrsi, rsi13: osc.rsi13, mfi: osc.mfi, ...emaOn,
   })
   const templateAction = async (what: string, run: () => Promise<unknown>) => {
     try { await run(); setTemplateNote(what); await loadTemplates() }
@@ -1283,7 +1291,7 @@ export function CandlestickChart({
   // stay the primary price representation, but clearly visible in their
   // own right rather than faded out. EMA 21 removed on request (2026-10-28);
   // the API still sends it, nothing draws it.
-  data.push(
+  if (emaOn.ema9) data.push(
     { type: "scatter", mode: "lines", x: t, y: indicators.ema9, name: "EMA9",
       line: { color: "#ffab40", width: 1.0 }, opacity: 0.85, xaxis: "x", yaxis: "y" } as unknown as Data,
   )
@@ -1292,7 +1300,7 @@ export function CandlestickChart({
   // green/red candles. Skipped when an older response has no such series.
   for (const [key, name, color] of [["ema20", "EMA20", EMA20_COLOR], ["ema50", "EMA50", EMA50_COLOR]] as const) {
     const y = indicators[key]
-    if (y?.length) {
+    if (y?.length && emaOn[key]) {
       data.push({ type: "scatter", mode: "lines", x: t, y, name,
         line: { color, width: 1.0 }, opacity: 0.85, xaxis: "x", yaxis: "y" } as unknown as Data)
     }
@@ -3200,15 +3208,15 @@ export function CandlestickChart({
    * is a key you have to second-guess.
    */
   const legendEntries: LegendEntry[] = []
-  legendEntries.push(
+  if (emaOn.ema9) legendEntries.push(
     { label: "EMA 9", color: "#ffab40", kind: "line",
       value: fmtPrice(lastReading(indicators.ema9)) },
   )
-  if (indicators.ema20?.length) {
+  if (indicators.ema20?.length && emaOn.ema20) {
     legendEntries.push({ label: "EMA 20", color: EMA20_COLOR, kind: "line",
                          value: fmtPrice(lastReading(indicators.ema20)) })
   }
-  if (indicators.ema50?.length) {
+  if (indicators.ema50?.length && emaOn.ema50) {
     legendEntries.push({ label: "EMA 50", color: EMA50_COLOR, kind: "line",
                          value: fmtPrice(lastReading(indicators.ema50)) })
   }
@@ -3765,6 +3773,11 @@ export function CandlestickChart({
         title: `Deviations ${vwapLevels.map((l) => `±${l.toFixed(1)}`).join(" ") || "none"}`,
         summary: `Bands ${vwapLevels.map((l) => `±${l}`).join(" ") || "none"} · resets each session`,
         settings: vwapSettings, settingsLabel: "VWAP settings" },
+      ...(["ema9", "ema20", "ema50"] as const).map((k) => {
+        const n = k.slice(3)
+        return { key: k, label: `EMA ${n}`, aria: `Show EMA ${n}`, checked: emaOn[k],
+                 onChange: (on: boolean) => setEmaOn((s) => ({ ...s, [k]: on })), title: `${n}-period EMA line on price` }
+      }),
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterOn, onChange: setEmaClusterOn,
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },

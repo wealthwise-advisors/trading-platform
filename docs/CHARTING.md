@@ -86,3 +86,4 @@ Every chart, Market Grid and dashboard feature in detail. The [README](../README
 - ➜ **HH / HL / LH / LL on every point** — the tags are drawn at any chart height; under a 220 px price row they were all left off, and three rows of swing titles were enough to cross that
 - ➜ **Swing labels switch** — Settings → Swings → Swing labels hides each swing's title (Swing A, Dominant %) and its "Swing A starts" box and keeps the numbers, tags and lines; Swing labels and Swing levels can be switched off at any time (they were locked while Swing count was off)
 - ➜ **Loading dial counts to 100** — the Backtest dial climbs without jumping to 90% and counts up to 100% before the chart appears
+- ➜ **EMA switches** — Settings → Price → EMA 9, EMA 20 and EMA 50 each switch their line (and its Legend row) on or off; remembered, saved in chart templates, and off with "Candles only"

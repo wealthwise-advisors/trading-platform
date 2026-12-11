@@ -46,7 +46,7 @@ export const SETTING_STORE_KEYS: Record<string, string> = {
 /** The part of the settings a chart template carries, plus its studies. */
 export const TEMPLATE_SETTINGS = ["chartStyle", "vwapLevels", "volumeAvg", "volumeProfile", "deviationColors"] as const
 
-export type Studies = Partial<Record<"vwap" | "bb" | "swingLevels" | "volumeProfile" | "rsi2" | "stochrsi" | "rsi13" | "mfi" | "events", boolean>>
+export type Studies = Partial<Record<"vwap" | "bb" | "swingLevels" | "volumeProfile" | "rsi2" | "stochrsi" | "rsi13" | "mfi" | "events" | "ema9" | "ema20" | "ema50", boolean>>
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }
