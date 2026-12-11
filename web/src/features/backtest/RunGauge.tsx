@@ -19,13 +19,19 @@ export function eased(ms: number, from: number, to: number, tau: number) {
 }
 
 // shortcut: one backtest is a single request that reports no progress, so the dial eases
-// toward 90% while it runs and 99% while results load, then shows 100 when they are in;
-// drive it from the server if the API ever streams progress.
-export function stagePct(stage: RunStage, ms: number) {
+// toward 90% while it runs and 99% while results load, then counts up to 100 when they are
+// in; drive it from the server if the API ever streams progress.
+/** How long the dial takes to count up to 100 once results are in. */
+export const DONE_MS = 500
+/** `from` is where the dial stood when this stage began, so it never jumps (2026-12-11). */
+export function stagePct(stage: RunStage, ms: number, from = 0) {
   if (stage === "idle") return 0
-  if (stage === "done") return 100
-  return stage === "running" ? eased(ms, 0, 90, 3000) : eased(ms, 90, 99, 1500)
+  if (stage === "done") return from + (100 - from) * Math.min(1, Math.max(0, ms) / DONE_MS)
+  return stage === "running" ? eased(ms, 0, 90, 3000) : eased(ms, from, 99, 1500)
 }
+/** The dial's last value. The first run's dial and the one laid over the chart are two
+ *  components, so the second picks up from here instead of starting at 90 or 100. */
+let lastPct = 0
 
 const CAPTION: Record<RunStage, string> = { idle: "IDLE", running: "RUNNING", loading: "LOADING", done: "COMPLETE" }
 
@@ -111,15 +117,18 @@ export function Dial({ pct, caption, busy }: { pct: number; caption: string; bus
 export function RunGauge({ stage }: { stage: RunStage }) {
   const [t0, setT0] = useState(() => performance.now())
   const [now, setNow] = useState(t0)
+  const [from, setFrom] = useState(() => (stage === "running" ? 0 : lastPct))
   useEffect(() => {
     const start = performance.now()
-    setT0(start); setNow(start)
-    if (stage !== "running" && stage !== "loading") return
-    const id = setInterval(() => setNow(performance.now()), 100)
-    return () => clearInterval(id)
+    setT0(start); setNow(start); setFrom(stage === "running" ? 0 : lastPct)
+    if (stage === "idle") return
+    const id = setInterval(() => setNow(performance.now()), stage === "done" ? 30 : 100)
+    const stop = stage === "done" ? setTimeout(() => clearInterval(id), DONE_MS + 100) : undefined
+    return () => { clearInterval(id); clearTimeout(stop) }
   }, [stage])
 
-  const pct = stagePct(stage, now - t0)
+  const pct = stagePct(stage, now - t0, from)
+  lastPct = pct
   return (
     <div className="run-hud" data-testid="run-gauge" data-stage={stage}>
       <div className="run-hud-frame">

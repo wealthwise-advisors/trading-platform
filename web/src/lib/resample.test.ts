@@ -12,7 +12,7 @@
 //      the visible axis. See isoTime.test.ts.
 
 import { describe, it, expect } from "vitest"
-import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
+import { resampleOHLC, onDisplayCandle } from "@/lib/resample"
 import type { OHLCVRecord } from "@/lib/types"
 import { toNaiveString } from "@/lib/isoTime"
 
@@ -153,121 +153,6 @@ describe("resampleOHLC — OHLCV aggregation", () => {
   })
 })
 
-
-describe("displayBucketMinutes — candle legibility at any zoom", () => {
-  // Plotly draws a candle body at roughly half its slot, measured on the real
-  // chart. A ~1100px panel therefore needs the on-screen candle count held
-  // near 90 for a ~6px body. These tests assert that invariant directly
-  // rather than a particular bucket size, so retuning MAX_VISIBLE_CANDLES
-  // does not make them vacuous.
-  const PANEL_PX = 1103
-  const MIN_BODY_PX = 4
-
-  /** Candles that fall inside `windowMs`, given the chosen bucket. */
-  function visibleCount(bars: OHLCVRecord[], windowMs: number): number {
-    const out = resampleOHLC(bars, displayBucketMinutes(bars, windowMs))
-    const last = Date.parse(out[out.length - 1].t)
-    return out.filter((b) => Date.parse(b.t) >= last - windowMs).length
-  }
-
-  function bodyPx(bars: OHLCVRecord[], windowMs: number): number {
-    return (PANEL_PX / Math.max(1, visibleCount(bars, windowMs))) * 0.49
-  }
-
-  it.each([
-    { label: "2h window, 5m bars", bars: makeBars(430, 5), windowMs: 2 * 3600e3 },
-    { label: "37h Globex range, 5m bars", bars: makeBars(430, 5), windowMs: 37 * 3600e3 },
-    { label: "1 RTH day, 5m bars", bars: makeBars(78, 5), windowMs: 6.5 * 3600e3 },
-    { label: "1 week, 5m bars", bars: makeBars(2000, 5), windowMs: 7 * 24 * 3600e3 },
-    { label: "1 month, 15m bars", bars: makeBars(2000, 15), windowMs: 30 * 24 * 3600e3 },
-    { label: "intraday zoom, 1m bars", bars: makeBars(1000, 1), windowMs: 30 * 60e3 },
-  ])("$label -> candle body stays legible", ({ bars, windowMs }) => {
-    const px = bodyPx(bars, windowMs)
-    expect(px).toBeGreaterThanOrEqual(MIN_BODY_PX)
-  })
-
-  it("THE BUG: the old fixed 9-minute bucket fails the wide-zoom case", () => {
-    // Documents what regressed, so the assertions above cannot quietly stop
-    // testing anything. 430 5m bars over 37h at a fixed 9m target produced
-    // 217 candles -> ~5px slot -> ~2.5px body.
-    const bars = makeBars(430, 5)
-    const fixed = resampleOHLC(bars, 9)
-    const fixedBody = (PANEL_PX / fixed.length) * 0.49
-    expect(fixedBody).toBeLessThan(MIN_BODY_PX)
-
-    const adaptive = resampleOHLC(bars, displayBucketMinutes(bars, 37 * 3600e3))
-    expect((PANEL_PX / adaptive.length) * 0.49).toBeGreaterThanOrEqual(MIN_BODY_PX)
-  })
-
-  it("never aggregates below the data's own interval", () => {
-    for (const interval of [1, 5, 15]) {
-      const bars = makeBars(200, interval)
-      // A window so small it holds fewer than MAX_VISIBLE_CANDLES bars.
-      expect(displayBucketMinutes(bars, 10 * 60e3)).toBeGreaterThanOrEqual(interval)
-      expect(displayBucketMinutes(bars, 10 * 60e3) % interval).toBe(0)
-    }
-  })
-
-  it("zooming in never produces coarser candles than zooming out", () => {
-    const bars = makeBars(2000, 5)
-    const windows = [30 * 60e3, 2 * 3600e3, 12 * 3600e3, 24 * 3600e3, 7 * 24 * 3600e3]
-    const buckets = windows.map((w) => displayBucketMinutes(bars, w))
-    expect(buckets).toEqual([...buckets].sort((a, b) => a - b))
-  })
-
-  it("output stays uniformly spaced at every zoom level", () => {
-    const bars = makeBars(430, 5)
-    for (const w of [2 * 3600e3, 12 * 3600e3, 37 * 3600e3]) {
-      const out = resampleOHLC(bars, displayBucketMinutes(bars, w))
-      expect(gapMinutes(out)).toHaveLength(1)
-    }
-  })
-
-  it("output keeps the input's timestamp convention at every zoom level", () => {
-    const bars = makeBars(430, 5)
-    for (const w of [2 * 3600e3, 37 * 3600e3]) {
-      for (const b of resampleOHLC(bars, displayBucketMinutes(bars, w))) {
-        expect(b.t).not.toMatch(/Z$/)
-      }
-    }
-  })
-})
-
-describe("displayBucketMinutes -- smooth zooming (2026-11-14)", () => {
-  // Zooming 1m shook the chart: at a fixed 90 candles it re-merged every
-  // 90 minutes of window (87 candles -> 62 -> 87 ...).
-  const NICE = [1, 2, 3, 5, 10, 15, 30, 60, 120, 240, 480, 960]
-
-  it("a wider chart keeps the bars' own candles for longer", () => {
-    const bars = makeBars(1000, 1)
-    expect(displayBucketMinutes(bars, 180 * 60e3, 1800)).toBe(1)
-    expect(displayBucketMinutes(bars, 180 * 60e3, 1103)).toBeGreaterThan(1)
-  })
-
-  it("merges only into tidy sizes, so it switches rarely", () => {
-    const bars = makeBars(3000, 1)
-    for (let min = 30; min <= 3000; min += 37) {
-      expect(NICE).toContain(displayBucketMinutes(bars, min * 60e3, 1800))
-    }
-  })
-
-  it("never draws more candles than stay legible on that width", () => {
-    const bars = makeBars(3000, 1)
-    for (let min = 30; min <= 3000; min += 37) {
-      const m = displayBucketMinutes(bars, min * 60e3, 1800)
-      expect(((1800 / (min / m)) * 0.49)).toBeGreaterThanOrEqual(4)
-    }
-  })
-
-  it("does not flip back to finer candles until there is clear room (no back-and-forth)", () => {
-    const bars = makeBars(3000, 1)
-    const max = Math.floor((1800 * 0.49) / 4)          // 220 candles on 1800px
-    const w = Math.round(max * 0.9) * 60e3              // 1m would just fit...
-    expect(displayBucketMinutes(bars, w, 1800)).toBe(1)
-    expect(displayBucketMinutes(bars, w, 1800, 2)).toBe(2)   // ...but coming from 2m, stay 2m
-    expect(displayBucketMinutes(bars, Math.round(max * 0.7) * 60e3, 1800, 2)).toBe(1)
-  })
-})
 
 describe("onDisplayCandle", () => {
   const candles = ["2026-11-10T09:30:00", "2026-11-10T09:32:00", "2026-11-10T09:34:00"]

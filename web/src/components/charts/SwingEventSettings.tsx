@@ -14,9 +14,9 @@ export function SwingCountSettings() {
       <FieldGroup title="Deviation %">
         <NumberField label="10 Leg (Swing A, B, C)" value={cfg.zigzagDev10} min={ZIGZAG_DEV_STEP} max={ZIGZAG_DEV_MAX}
                      step={ZIGZAG_DEV_STEP} aria="10 Leg deviation" onChange={(v) => cfg.setField("zigzagDev10", v)} />
-        <NumberField label="3 Leg (1, 2, 3)" value={cfg.zigzagDev3} min={ZIGZAG_DEV_STEP} max={ZIGZAG_DEV_MAX}
+        <NumberField label="3 Leg (i, ii, iii)" value={cfg.zigzagDev3} min={ZIGZAG_DEV_STEP} max={ZIGZAG_DEV_MAX}
                      step={ZIGZAG_DEV_STEP} aria="3 Leg deviation" onChange={(v) => cfg.setField("zigzagDev3", v)} />
-        <NumberField label="1 Leg (i, ii, iii)" value={cfg.zigzagDev1} min={0} max={ZIGZAG_DEV_MAX}
+        <NumberField label="1 Leg (a, b, c)" value={cfg.zigzagDev1} min={0} max={ZIGZAG_DEV_MAX}
                      step={ZIGZAG_DEV_STEP} aria="1 Leg deviation" onChange={(v) => cfg.setField("zigzagDev1", v)} />
       </FieldGroup>
     </div>

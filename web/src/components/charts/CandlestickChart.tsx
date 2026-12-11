@@ -33,7 +33,7 @@ import { useSelectInterval } from "@/features/backtest/useSelectInterval"
 import { ChevronDown, ChevronLeft, ChevronRight, Maximize, Minimize, Save, X } from "lucide-react"
 import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
-import { resampleOHLC, displayBucketMinutes, onDisplayCandle } from "@/lib/resample"
+import { onDisplayCandle } from "@/lib/resample"
 import { swingStatus } from "@/lib/swingStatus"
 import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
@@ -41,8 +41,6 @@ import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, d
  *  ~150px row they took the room the candles needed, and the price scale blew
  *  out to 7500-7700 for a 10-point move (2026-11-13). Full size from 420px. */
 const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
-/** Below this the HH / HL tags are left off; the ring's colour and the hover still say it. */
-const TAG_MIN_ROW_PX = 220
 import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
 import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, sliceToWindow, windowIndices, xWindowMs } from "@/lib/chartWindow"
@@ -248,7 +246,7 @@ const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
-const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount"
+const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
   // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
   ROW_WEIGHTS_KEY = "autotrader.chart.rowweights.v2"
@@ -481,6 +479,11 @@ export function CandlestickChart({
   })
   useEffect(() => { try { localStorage.setItem(SWING_COUNT_KEY, swingCountOn ? "1" : "0") } catch { /* still works */ } }, [swingCountOn])
   const showZigzag = showZigzagProp && swingCountOn
+  // The swing titles and "Swing B starts" boxes, switchable apart from the numbers (user, 2026-12-11).
+  const [swingLabelsOn, setSwingLabelsOn] = useState(() => {
+    try { return localStorage.getItem(SWING_LABELS_KEY) !== "0" } catch { return true }
+  })
+  useEffect(() => { try { localStorage.setItem(SWING_LABELS_KEY, swingLabelsOn ? "1" : "0") } catch { /* still works */ } }, [swingLabelsOn])
   // CVD as bars by default (sir, 2026-11-27); the line stays one click away.
   const [cvdStyle, setCvdStyle] = useState<CvdStyle>(() => {
     try { return localStorage.getItem(CVD_STYLE_KEY) === "line" ? "line" : "bars" } catch { return "bars" }
@@ -703,8 +706,6 @@ export function CandlestickChart({
     prevLastBarMs.current = lastBarMs
     setVisibleRange((v) => followLiveEdge(v, prev, lastBarMs))
   }, [lastBarMs])
-  /** The last display candle size, for displayBucketMinutes' dead band. */
-  const lastBucketRef = useRef<number | undefined>(undefined)
   // Each wheel notch is its own relayout; rebuilding the chart for every one froze it
   // for seconds on 1m data. Plotly has already moved the axis, so the rebuild waits
   // for the burst to end (2026-11-20).
@@ -716,7 +717,7 @@ export function CandlestickChart({
   const xRangeRef = useRef<string[] | undefined>(undefined)
   /** The fitted price range of the last draw, for telling a drag from a zoom. */
   const priceYRangeRef = useRef<[number, number] | undefined>(undefined)
-  useEffect(() => { setManualY(null); lastBucketRef.current = undefined }, [runKey])
+  useEffect(() => { setManualY(null) }, [runKey])
   const compareQ = useQuery({
     queryKey: ["compare", chartStyle.compare, runKey],
     queryFn: () => fetchCompare!(chartStyle.compare!),
@@ -1074,16 +1075,7 @@ export function CandlestickChart({
     : row === "mfi" ? `MoneyFlowIndex (${ss.mfi.oversold}, ${ss.mfi.overbought}, ${ss.mfi.length}, 1)`
     : `RSI (${ss[row].length}, ${ss[row].overbought}, ${ss[row].oversold}, CLOSE, WILDERS)`
   const defaultWindow = defaultWindowMs(t)
-  // Display candles are aggregated to suit the VISIBLE window, not to a fixed
-  // bucket. This used to be resampleOHLC(bars, 9), which is comfortable in the
-  // default 2-hour window but collapses when zoomed out: a 37-hour Globex
-  // range put 217 candles in the panel at 2.48px each, so they read as
-  // hairlines under the 12px trade markers. The window used here must match
-  // the one xRange applies below, or the aggregation and the axis disagree
-  // about what is on screen.
-  // The default view is handed over as a bar count for 2h and 4h bars (see
-  // defaultAggregationSpanMs): the clock window spans overnight gaps, which the
-  // aggregation would count as bars and merge 2h candles into 4h ones.
+  // The span on screen (the default view, or the user's zoom), for the axis ticks below.
   const aggregationDefault = defaultAggregationSpanMs(t)
   const displayWindowMs = (() => {
     if (bars.length < 2) return aggregationDefault
@@ -1094,11 +1086,9 @@ export function CandlestickChart({
     }
     return Math.min(aggregationDefault, last - first || aggregationDefault)
   })()
-  // Sized to the chart's real width, and remembering the last size so a zoom
-  // near a threshold does not flip the candles back and forth (2026-11-14).
-  const bucketMinutes = displayBucketMinutes(bars, displayWindowMs, Math.max(200, plotWidthPx - 90), lastBucketRef.current)
-  lastBucketRef.current = bucketMinutes
-  const candleBars = resampleOHLC(bars, bucketMinutes)
+  // Every real candle is drawn at every zoom, as thinkorswim does. Merging them into
+  // 2m / 3m display candles when zoomed out made 1m look as if it skipped minutes (2026-12-11).
+  const candleBars = bars
   // Merged candles start on their own grid, so the first one can begin before
   // the first bar (09:10 for bars from 09:30). The window has to start at the
   // first DRAWN candle, or that candle is half cut and anything on it (the
@@ -1797,8 +1787,8 @@ export function CandlestickChart({
       let titleText = headerText, at = spot(titleText)
       // Rows only for titles near the screen: placing every swing's title of the whole run on
       // each redraw was the last slow part of a drag (2026-12-10).
-      let headerLevel = near ? placeHeaderLevel(at.titlePx, titleText, !!onScreen) : -1
-      if (near && headerLevel < 0) {
+      let headerLevel = near && swingLabelsOn ? placeHeaderLevel(at.titlePx, titleText, !!onScreen) : -1
+      if (near && swingLabelsOn && headerLevel < 0) {
         titleText = `<b>Swing ${swingName(swingNum)}</b>`; at = spot(titleText)
         headerLevel = placeHeaderLevel(at.titlePx, titleText, !!onScreen)
       }
@@ -2399,7 +2389,7 @@ export function CandlestickChart({
     Math.min(rsi13Fit[0], rsi13Levels.oversold - 3), Math.max(rsi13Fit[1], rsi13Levels.overbought + 3),
   ]
 
-  const hasSwingHeaders = showZigzag && zz10.length > 0
+  const hasSwingHeaders = showZigzag && swingLabelsOn && zz10.length > 0
   // maxHeaderLevel (set above by placeHeaderLevel() while building swing
   // headers) is how many EXTRA rows collision avoidance actually needed --
   // 0 when no two headers were ever close enough to collide. Everything
@@ -2552,7 +2542,7 @@ export function CandlestickChart({
           const mk = markScale(rowPx), tagFontR = Math.max(8, 10.5 * mk)
           // + one push step: a number moved out of a crowd (numberOffsets) still fits (14 Feb 2022 1m "9").
           const reachPx = Math.min(rowPx * 0.2, 5 + mk * (26 + longestLabelExtra * 6) + mk * 26 * 0.6 +
-            (rowPx >= TAG_MIN_ROW_PX ? tagFontR * 1.3 + 6 + 3 : 0))
+            tagFontR * 1.3 + 6 + 3)
           const perPx = (hi - lo) / Math.max(40, rowPx - 2 * reachPx)
           const highs = inWin.filter((p) => p.type === "H").map(drawnEdge)
           const lows = inWin.filter((p) => p.type === "L").map(drawnEdge)
@@ -2876,11 +2866,10 @@ export function CandlestickChart({
       // as ONE block, so neither lands on another point's number or tag. Zoomed out, two 10 Leg
       // numbers on one merged candle overlapped, and a 3 Leg xx sat on a neighbour's LH tag
       // (all 31 dates x 11 timeframes checked in the app, 2026-12-10).
-      const tagged = priceRowPx >= TAG_MIN_ROW_PX
       const offs = numberOffsets(pts.map((p) => {
         const r = sizeOf(p) / 2
         const cx = xPx(p.x), cy = yPx(shifted(edge(p), dir(p) * (r + 5)))
-        if (!(p.structure && tagged)) return around(cx, cy, r, r)
+        if (!p.structure) return around(cx, cy, r, r)
         const reach = r + tagGap + tagH / 2          // circle centre to the tag's outer edge
         const halfW = Math.max(r, 6 + p.structure.length * 4.5)
         return p.type === "H"
@@ -2893,7 +2882,7 @@ export function CandlestickChart({
         const px = xPx(p.x)
         if (px < -80 || px > plotAreaPx + 80) continue     // off screen: nothing to keep clear of
         taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5 + o))), r, r))
-        if (p.structure && tagged) {
+        if (p.structure) {
           taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (sizeOf(p) + 5 + o + tagGap))), 6 + p.structure.length * 4.5, tagH / 2))
         }
       }
@@ -2911,16 +2900,15 @@ export function CandlestickChart({
         xaxis: "x", yaxis: "y",
       } as unknown as Data)
       // HH / HL / LH / LL as a coloured tag beyond the circle, on every level: the 1 Leg a, b
-      // had none and read as untagged candles (2026-12-09).
-      if (priceRowPx >= TAG_MIN_ROW_PX) {
-        for (const p of pts.filter((q) => q.structure)) {
-          annotations.push({
-            x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) + 5 + (out.get(p) ?? 0) + tagGap)), yref: "y",
-            text: `<b>${p.structure}</b>`, showarrow: false, yanchor: "middle",
-            font: { size: tagFont, color: "white", family: "Arial" },
-            bgcolor: p.type === "H" ? HIGH_C : LOW_C, borderpad: 2,
-          } as Partial<Annotations>)
-        }
+      // had none and read as untagged candles (2026-12-09). At any row height: under 220 px they
+      // were all dropped, and three rows of swing titles crossed that (2026-12-11, "vacant candles").
+      for (const p of pts.filter((q) => q.structure)) {
+        annotations.push({
+          x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) + 5 + (out.get(p) ?? 0) + tagGap)), yref: "y",
+          text: `<b>${p.structure}</b>`, showarrow: false, yanchor: "middle",
+          font: { size: tagFont, color: "white", family: "Arial" },
+          bgcolor: p.type === "H" ? HIGH_C : LOW_C, borderpad: 2,
+        } as Partial<Annotations>)
       }
     }
 
@@ -2942,7 +2930,7 @@ export function CandlestickChart({
     // price, so it is usually empty), then higher and further out, and takes
     // the first that covers no circle, tag or other start box and stays inside
     // the price row -- a fixed spot overlapped titles and points (2026-11-13).
-    for (const st of swingStarts(zz10)) {
+    for (const st of swingLabelsOn ? swingStarts(zz10) : []) {
       if (!nearShown(st.t)) continue
       const color = SWING_COLORS[(st.swing - 1) % SWING_COLORS.length]
       const text = `${st.up ? "▲" : "▼"} Swing ${swingName(st.swing)} starts`
@@ -3793,8 +3781,10 @@ export function CandlestickChart({
       { key: "count", label: "Swing count", aria: "Show swing count", checked: swingCountOn, onChange: setSwingCountOn,
         summary: `Deviation 10 Leg ${zzDev.d10} · 3 Leg ${zzDev.d3} · 1 Leg ${zzDev.d1}`, settings: <SwingCountSettings />,
         title: "10 Leg / 3 Leg / 1 Leg numbers, HH / HL / LH / LL tags and the zigzag lines" },
+      { key: "labels", label: "Swing labels", aria: "Show swing labels", checked: swingLabelsOn, onChange: setSwingLabelsOn,
+        title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
       { key: "levels", label: "Swing levels", aria: "Show swing levels", checked: swingLevelsOn, onChange: setSwingLevelsOn,
-        disabled: !swingCountOn, title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
+        title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
     ] : [] },
     { title: "Oscillators", items: [
       { key: "rsi", label: "RSI", aria: "Show RSI", checked: osc.rsi2 || osc.rsi13,
