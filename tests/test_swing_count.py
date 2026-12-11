@@ -248,18 +248,19 @@ class TestNewestPointIsNotLate:
     15:50's close -- sir's rules make 7559 point 3 there and then."""
 
     def test_the_high_at_7559_shows_on_the_last_candles(self):
-        # Point 11 since 2026-12-09: C is counted from its 0 (12:40), and the 13:20-15:50 rally's
-        # higher highs / higher lows (more than 5 small waves in one leg) are its 10 Leg points.
+        # Point 9 since the audit fix (2026-12-11): C is counted from its 0 (12:40); the 13:20-15:50
+        # rally's higher highs / higher lows are its 10 Leg points, each leg the 10 Leg size or more.
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         c = zz10[zz10["swing"] == 3]
-        top = c[c["label"] == "11"]
+        top = c[c["label"] == "9"]
         assert list(top.index.strftime("%H:%M")) == ["15:50"]
         assert top["price"].iloc[0] == 7559.0
 
-    def test_the_pullback_after_it_is_shown_as_the_forming_point_12(self):
+    def test_the_pullback_after_it_is_shown_as_the_forming_point_10(self):
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         last = zz10.iloc[-1]
-        assert (last["label"], last["type"], last["price"]) == ("12", "L", 7542.0)
+        assert (last["label"], last["type"], last["price"]) == ("10", "L", 7542.0)
+        assert _legs_too_small(zz10, 0.0010) == []
 
 
 class TestSirNov10:
@@ -632,14 +633,125 @@ def _bars_through(prices, start="2026-11-09 09:30", step="5min"):
                          "low": np.minimum(opens, closes) - 0.25, "close": closes}, index=idx)
 
 
-def test_a_long_leg_of_small_waves_ends_at_the_low_before_the_turn_up():
-    # Sir, 2026-12-09, real /ES 1m 6 Jan 2022 19:30-01:05 CT: one 10 Leg leg held 3 Leg i..xxii.
-    # Small waves (3-4 pts, under the 10 Leg size) step down to a lowest low (sir's xv), then a
-    # higher low and higher highs. The swing ends at xv and the waves after it are 10 Leg 1, 2, 3 ...
+def test_a_slow_slide_of_small_waves_is_one_leg_with_its_waves_in_order():
+    # Sir, 2026-12-09, real /ES 1m 6 Jan 2022: a slide in small waves (3-4 pts, under the 10 Leg
+    # size). Since the audit of 2026-12-11 it is one 10 Leg leg -- no wave reaches the 10 Leg size
+    # -- and its waves are 3 Leg points that step down (each high and each low below the last).
     df = _bars_through([5040, 5070, 5060, 5064, 5057, 5061, 5054, 5058, 5051, 5055, 5048,
                         5052, 5049, 5053.5, 5050.5, 5055, 5052, 5040])
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _legs_too_small(zz10, 0.0010) == []
+    assert _3_leg_breaks(zz10, zz3) == []
+    assert len(zz3[(zz3.index > zz10.index[1]) & (zz3.index < zz10.index[2])]) >= 6
+
+
+def _legs_too_small(zz10, size):
+    """Finished 10 Leg legs (the last, still forming, left out) smaller than `size` of price."""
+    p = list(zz10["price"])
+    return [(a, b) for a, b in zip(p[:-2], p[1:-1]) if abs(b - a) < size * a * 0.999]
+
+
+def test_small_waves_in_a_long_leg_are_not_10_leg_points():
+    # Audit 2026-12-11 (1,382 days, 2008-2026): inside long legs every small wave became a 10 Leg
+    # point -- 58% of 1m legs under the 10 Leg size. A rise in 3-point steps (5m: 10 Leg = 0.10%,
+    # ~5 pts) is one 10 Leg leg with its waves as 3 Leg points, however many there are.
+    prices = [5000]
+    for _ in range(9):
+        prices += [prices[-1] + 6, prices[-1] + 3]
+    df = _bars_through(prices + [prices[-1] - 40])
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _legs_too_small(zz10, 0.0010) == []
+    assert len(zz3) > 6
+
+
+def _3_leg_breaks(zz10, zz3):
+    """3 Leg points inside each 10 Leg leg that break the 10 Leg rules: in an up leg a high not
+    above the leg's previous small high, or a low not above its previous small low (mirror down)."""
+    bad = []
+    times = list(zz10.index)
+    for a, b in zip(times, times[1:]):
+        legs = zz3[(zz3.index > a) & (zz3.index < b)]
+        sign = 1 if zz10.loc[b, "type"] == "H" else -1
+        for kind in ("H", "L"):
+            p = list(legs.loc[legs["type"] == kind, "price"])
+            bad += [(a, kind, x, y) for x, y in zip(p, p[1:]) if sign * (y - x) <= 0]
+    return bad
+
+
+@pytest.mark.parametrize("seed", [3, 11, 29])
+def test_3_leg_points_follow_the_10_leg_rules(seed):
+    # Audit 2026-12-11: 1 in 8 3 Leg points was a lower high / lower low still numbered (e.g.
+    # vii under v in a rising leg). Inside a leg the 3 Leg follows the 10 Leg rules: each high
+    # above the last, each low above the last (mirror in a falling leg).
+    df = _es_like(seed)
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert len(zz3) > 10
+    assert _3_leg_breaks(zz10, zz3) == []
+
+
+# Real /ES 1h, Globex 7 Mar 2019 17:00 ET to 8 Mar 16:00 ET (the audit's case).
+MAR8_2019_1H = [
+    ("07 18:00", 3040.25, 3042.0, 3038.75, 3042.0),
+    ("07 19:00", 3042.0, 3042.5, 3036.0, 3036.0),
+    ("07 20:00", 3036.0, 3039.0, 3034.25, 3038.75),
+    ("07 21:00", 3038.75, 3041.25, 3036.75, 3039.25),
+    ("07 22:00", 3039.0, 3040.25, 3036.0, 3036.75),
+    ("07 23:00", 3036.75, 3036.75, 3033.0, 3034.25),
+    ("08 00:00", 3034.25, 3035.5, 3032.0, 3033.75),
+    ("08 01:00", 3033.5, 3034.25, 3029.5, 3030.75),
+    ("08 02:00", 3030.75, 3031.75, 3026.5, 3027.0),
+    ("08 03:00", 3027.25, 3033.25, 3027.0, 3029.25),
+    ("08 04:00", 3029.0, 3033.0, 3028.75, 3029.5),
+    ("08 05:00", 3029.5, 3031.0, 3025.75, 3029.0),
+    ("08 06:00", 3029.0, 3031.25, 3027.0, 3027.5),
+    ("08 07:00", 3027.75, 3030.0, 3026.5, 3026.5),
+    ("08 08:00", 3026.5, 3029.75, 3015.75, 3018.75),
+    ("08 09:00", 3018.75, 3023.25, 3013.5, 3018.25),
+    ("08 10:00", 3018.0, 3027.25, 3012.25, 3020.5),
+    ("08 11:00", 3020.25, 3027.0, 3018.25, 3021.0),
+    ("08 12:00", 3020.75, 3021.25, 3013.25, 3014.0),
+    ("08 13:00", 3014.0, 3020.0, 3013.25, 3018.75),
+    ("08 14:00", 3018.75, 3030.5, 3016.0, 3026.25),
+    ("08 15:00", 3026.5, 3035.25, 3021.25, 3033.75),
+    ("08 16:00", 3033.75, 3039.5, 3032.75, 3039.5),
+]
+
+
+def test_the_forming_point_past_the_held_level_starts_the_next_swing():
+    # Audit 2026-12-11 (real /ES 1h 8 Mar 2019): a falling swing held 4 at 3033.25, 15:00 closed
+    # at 3033.75 and 16:00 made 3039.50 -- moved onto that high, the last point read "6" of the old
+    # swing. Past the level the swing must hold, the newest point starts the next swing as its 1.
+    idx = pd.to_datetime([f"2019-03-{r[0]}" for r in MAR8_2019_1H])
+    df = pd.DataFrame([r[1:] for r in MAR8_2019_1H], index=idx, columns=["open", "high", "low", "close"])
     zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
-    xv = zz10[zz10["price"] == zz10.loc[zz10.index < df.index[-5], "price"].min()]
-    assert len(xv) == 1 and xv["type"].iloc[0] == "L"
-    after = zz10[(zz10.index > xv.index[0]) & (zz10["swing"] == zz10["swing"].max() - 1)]
-    assert list(after["label"])[:4] == ["1", "2", "3", "4"]
+    last, prev = zz10.iloc[-1], zz10.iloc[-2]
+    assert last["price"] == 3039.5
+    assert (last["label"], last["swing"]) == ("1", prev["swing"] + 1)
+
+
+def test_no_swing_is_only_a_0():
+    # Audit 2026-12-11 (real /ES 1m 2 Jan 2008 18:00-18:49): the session's first swing flipped
+    # before its high was confirmed, and that high was shown as the NEXT swing's "0" -- the first
+    # swing was a lone "0". The turn between two swings carries the old swing's last number.
+    for seed in (3, 11, 29, 41):
+        df = _es_like(seed)
+        zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+        assert all((g["label"] != "0").any() for _, g in zz10.groupby("swing")), seed
+    # Inside a long leg the first move (2 pts, under the 10 Leg size) is no swing: a close back at
+    # the start moves the start, it does not flip.
+    cands = [_Pt(0, "L", 1572.0), _Pt(8, "H", 1574.0), _Pt(49, "L", 1572.0)]
+    close = np.interp(np.arange(50), [0, 8, 49], [1572.0, 1574.0, 1572.0])
+    out = count_swings(cands, close, split=np.ones(50, dtype=bool), min_move=0.0015)
+    assert {d["seq"] for d in out} == {1} and [d["label"] for d in out] == ["0"]
+
+
+def test_the_newest_1_leg_point_sits_on_the_real_extreme():
+    # Audit 2026-12-11 (real /ES 15m 14 May 2025): the chart's newest 1 Leg point "a" sat at 16:15
+    # 5910.25, the candle after the real high (16:00 5911.25). As for the 3 Leg, the still-open
+    # last point moves back onto the extreme since the point before it.
+    from src.analysis.swing_count import _last_onto_extreme
+    idx = pd.date_range("2025-05-14 15:30", periods=4, freq="15min")
+    high = pd.Series([5905.0, 5911.25, 5910.25, 5908.0], index=idx)
+    low = high - 3
+    pts = [(idx[0], "L", 5902.0, True), (idx[2], "H", 5910.25, False)]
+    assert _last_onto_extreme(pts, high, low)[-1][:3] == (idx[1], "H", 5911.25)

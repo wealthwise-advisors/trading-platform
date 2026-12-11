@@ -84,15 +84,17 @@ def count_swings(
     scale: str = "big",
     origin: _Pt | None = None,
     split: np.ndarray | None = None,
+    min_move: float = 0.0,
 ) -> list[dict]:
     """
     Walk alternating candidate turning points and tag them by the rules above.
 
     `origin` forces the starting point and direction (used for the small count
     inside one big swing); without it the first candidate is the origin.
-    `split` marks the candles of long legs (more than MAX_SMALL_WAVES small waves): there a
-    pullback that turns into a trend of its own -- a failed push, then a close beyond the
-    pullback's extreme -- ends the swing by structure (sir, 2026-12-09).
+    `split` marks the candles of long legs (more than MAX_SMALL_WAVES small waves): there the
+    small turns are candidates too, and a turn confirms a point without the extreme candle's
+    own close being passed. `min_move` (a fraction of price, the 10 Leg size): such a small
+    turn counts only once it moves this far; smaller waves stay 3 Leg points (audit 2026-12-11).
     Returns dicts {pos, kind, price, label, seq} in time order, where `seq`
     counts the run of one direction (1 first; +1 at every flip). The last
     point still forming is included with its would-be label.
@@ -121,17 +123,15 @@ def count_swings(
     tent: _Pt | None = None
     best_odd: _Pt | None = None      # even phase: highest odd candidate not yet closed beyond
     phase = "odd"
-    # Odd phase inside a long leg: the last small low after the forming top (fwd_low) and a
-    # failed push after it (fwd_push), for the structure turn on the way to the next point.
-    fwd_low: _Pt | None = None
-    fwd_push: _Pt | None = None
-    # Even phase inside a long leg: the first bounce after the pullback's extreme (pb_hi) and a
-    # higher low after it (pb_hl), for the pullback ending as a swing of its own.
-    pb_hi: _Pt | None = None
-    pb_hl: _Pt | None = None
 
     def v(p: _Pt) -> float:
         return s * p.price
+
+    def big_enough(a: _Pt, b: _Pt) -> bool:
+        """Outside a long leg every candidate already moved the 10 Leg size; inside one, the
+        small turns must too, or every 3 Leg wave becomes a 10 Leg point (audit 2026-12-11:
+        58% of 1m legs under the 10 Leg size, 2008-2026)."""
+        return split is None or not split[b.pos] or abs(b.price - a.price) >= min_move * a.price
 
     def closes_beyond(a: int, b: int, level: float) -> bool:
         """Some close in bars (a, b] is beyond `level` in v space.
@@ -207,7 +207,8 @@ def count_swings(
         """Even phase: the best odd candidate so far took out the last odd and
         some close beyond the last odd came after the even point, by bar `end`."""
         return (best_odd is not None and tent is not None and last_odd is not None
-                and v(best_odd) > v(last_odd) and closes_beyond(tent.pos - 1, end, v(last_odd)))
+                and v(best_odd) > v(last_odd) and big_enough(tent, best_odd)
+                and closes_beyond(tent.pos - 1, end, v(last_odd)))
 
     def promote_best_odd() -> None:
         """Confirm the even point; the best odd candidate becomes the forming odd."""
@@ -227,9 +228,7 @@ def count_swings(
             if phase == "odd":
                 if is_odd:
                     if tent is None or v(c) > v(tent):
-                        tent, fwd_low, fwd_push = c, None, None
-                    elif fwd_low is not None and c.pos > fwd_low.pos:
-                        fwd_push = c
+                        tent = c
                     break
                 # an even-type point after a tentative odd
                 if tent is None:
@@ -251,35 +250,28 @@ def count_swings(
                 # (a candle closing back past the last opposite-colour close); the stricter "close
                 # back past the extreme candle's own close" left a steady slide with 12 small
                 # waves as one leg (5 Aug 2024 5m 23:00-01:20, 2026-12-09).
-                pulled_back = closes_back(tent.pos, c.pos, s * close[tent.pos]) or bool(
-                    split is not None and split[c.pos])
+                pulled_back = (closes_back(tent.pos, c.pos, s * close[tent.pos]) or bool(
+                    split is not None and split[c.pos])) and big_enough(tent, c)
                 if valid and pulled_back:
                     n += 1
                     emit(tent, _label(scale, up, n), seq)
                     last_odd, tent, phase = tent, None, "even"
                     best_odd = None
                     # fall through: c is the first candidate for the pullback
+                elif (n == 0 and not big_enough(org, tent) and v(c) <= v(org)
+                        and out and out[-1]["pos"] == org.pos and out[-1]["label"] == "0"):
+                    # No point yet and the move from the start is under the 10 Leg size: no swing,
+                    # the start moves (audit 2026-12-11: a lone "0" at 2 Jan 2008 18:00, 1m).
+                    shown.discard(org.pos)
+                    out.pop()
+                    emit(c, "0", seq)
+                    org = last_even = c
+                    tent = None
+                    break
                 elif breaks(c):
                     flip(c)
                     break
                 else:
-                    # Inside a long leg, on the way to the next point: a failed push (a lower high
-                    # in an up swing) and then a close beyond the last small low is a structure turn
-                    # -- the swing ended at its extreme and the new one counts from there (sir's xv
-                    # rule, the forward-leg side: 14 Feb 2022 5m 21:25-02:55 held 32 small waves).
-                    top = tent if last_odd is None or v(tent) > v(last_odd) else last_odd
-                    if (split is not None and split[c.pos] and fwd_low is not None and fwd_push is not None
-                            and tent.pos < fwd_low.pos < fwd_push.pos < c.pos
-                            and closes_back(fwd_push.pos, c.pos, v(fwd_low))):
-                        j = next((k for k, q in enumerate(cands) if q.pos > top.pos), cur)
-                        if floor < j < cur:
-                            # points after the swing's extreme are counted again in the new swing
-                            out[:] = [d for d in out if d["pos"] <= top.pos]
-                            shown.intersection_update({d["pos"] for d in out})
-                            fwd_low = fwd_push = None
-                            flip(c)
-                            break
-                    fwd_low, fwd_push = c, None
                     break
 
             # phase == "even"
@@ -296,42 +288,20 @@ def count_swings(
                 # the next push is judged on its own -- "takes out AND closes
                 # beyond" is one move (real /ES 3m 2026-11-10: 10:48 wicked under
                 # point 3, bounced 26 points, and only the NEXT push closed beyond).
-                # Inside a long leg, a pullback with a failed push (a lower high in an up
-                # swing) and then a close beyond its own extreme (a lower low) is a swing
-                # of its own: the swing ends at its last odd point (sir, 2026-12-09).
-                if (split is not None and split[c.pos] and best_odd is not None and last_odd is not None
-                        and tent is not None and c.pos > best_odd.pos and v(best_odd) < v(last_odd)
-                        and closes_back(best_odd.pos, c.pos, v(tent))):
-                    flip(c)
-                    break
+                # The three structure flips of 2026-12-09/10 (xv, vi and the forward-leg turn) were
+                # removed after the audit of 2026-12-11: once small waves need the 10 Leg size they
+                # split no long leg, and they cut ranges into swings that stop at 1 (45% of 1m swings).
                 if best_odd is not None and c.pos > best_odd.pos:
                     best_odd = None
                 if breaks(c):
                     flip(c)
                 elif tent is None or v(c) < v(tent):
-                    tent, pb_hi, pb_hl = c, None, None
-                elif pb_hi is not None and c.pos > pb_hi.pos:
-                    pb_hl = c
+                    tent = c
                 break
             if tent is None:
                 break
             assert last_odd is not None   # the even phase begins only once an odd point exists
-            # Inside a long leg: a pullback of more than MAX_SMALL_WAVES turns that then turns back
-            # (a higher low, then a close past the bounce after its extreme) is a swing of its own
-            # (sir's vi rule): this swing ends at its last odd point, the pullback is counted as the
-            # new swing, and it ends at its extreme when the existing structure rule flips it back
-            # (14 Feb 2022 5m: 3 at 4776, 8 small waves down to 4758, then 32 waves in one leg).
-            if (split is not None and split[c.pos] and pb_hi is not None and pb_hl is not None
-                    and tent.pos < pb_hi.pos < pb_hl.pos < c.pos and v(c) <= v(last_odd)
-                    and sum(1 for q in cands if last_odd.pos < q.pos <= tent.pos) > MAX_SMALL_WAVES
-                    and closes_beyond(pb_hl.pos, c.pos, v(pb_hi))
-                    and floor < next((k for k, q in enumerate(cands) if q.pos > last_odd.pos), cur) < cur):
-                pb_hi = pb_hl = None
-                flip(c)          # re-walks from just after last_odd (always, by the check above)
-                break
-            if pb_hi is None or (pb_hl is None and v(c) > v(pb_hi)):
-                pb_hi = c
-            if v(c) > v(last_odd) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)):
+            if v(c) > v(last_odd) and big_enough(tent, c) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)):
                 # The new odd point is the TOP of the move since the even point,
                 # even when the candle that closed beyond came later and lower.
                 if best_odd is None or v(c) >= v(best_odd):
@@ -488,20 +458,71 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
     minors = pd.DataFrame({"type": [p["kind"] for p in found], "price": [p["price"] for p in found]},
                           index=idx[[p["pos"] for p in found]])
     pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
+    # The 10 Leg rules on the 3 Leg points, then onto the real extremes between the new
+    # neighbours again, until nothing changes (audit 2026-12-11).
+    for _ in range(10):
+        held = _hold_structure([p for p in pts if not p[3]], up=a["kind"] == "L")
+        if len(held) == sum(1 for p in pts if not p[3]):
+            break
+        minors = pd.DataFrame({"type": [p[1] for p in held], "price": [p[2] for p in held]},
+                              index=pd.DatetimeIndex([p[0] for p in held]))
+        pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
     # The snap above works between two neighbours, so the last point of the still-open final
     # leg was never moved (11 Apr 2025 45m: 3 Leg i at 5386.75 when 13:30 made 5372.00).
     # Back only, onto the extreme since the point before it -- as the 10 Leg points.
-    if b is None and len(pts) > 1 and not pts[-1][3]:
-        t, kind, price, _ = pts[-1]
-        span = high.index[(high.index > pts[-2][0]) & (high.index <= t)]
-        if len(span):
-            bt = high.loc[span].idxmax() if kind == "H" else low.loc[span].idxmin()
-            bp = float(high.loc[bt] if kind == "H" else low.loc[bt])
-            if (bp > price) if kind == "H" else (bp < price):
-                pts[-1] = (bt, kind, bp, False)
-    kept = [p for p in pts if not p[3]]
+    if b is None:
+        pts = _last_onto_extreme(pts, high, low)
+    kept = _hold_structure([p for p in pts if not p[3]], up=a["kind"] == "L")
     return [{"pos": int(idx.get_loc(t)), "kind": k, "price": float(pr), "label": roman(n), "seq": parent}
             for n, (t, k, pr, _) in enumerate(kept, start=1)]
+
+
+def _last_onto_extreme(pts: list[tuple], high: pd.Series, low: pd.Series) -> list[tuple]:
+    """The still-open last point (time, kind, price, is_major) moved back onto the highest high /
+    lowest low since the point before it: the trigger confirms a turn a candle or two late, and
+    with no next point the snap between neighbours never moves the last one."""
+    if len(pts) < 2 or pts[-1][3]:
+        return pts
+    t, kind, price, _ = pts[-1]
+    span = high.index[(high.index > pts[-2][0]) & (high.index <= t)]
+    if len(span):
+        bt = high.loc[span].idxmax() if kind == "H" else low.loc[span].idxmin()
+        bp = float(high.loc[bt] if kind == "H" else low.loc[bt])
+        if (bp > price) if kind == "H" else (bp < price):
+            pts = pts[:-1] + [(bt, kind, bp, False)]
+    return pts
+
+
+def _hold_structure(pts: list[tuple], up: bool) -> list[tuple]:
+    """The 10 Leg rules on the 3 Leg points of one leg (audit 2026-12-11: 1 in 8 3 Leg points, a
+    lower high or lower low, was numbered). In a rising leg each high must clear the last high and
+    each low hold above the last low (mirror when falling). A lower high goes with the higher of
+    the lows beside it; a lower low takes the earlier low with the lower of the highs beside it --
+    the real extremes stay and the line still alternates high, low, high. `pts` are (time, kind,
+    price, ...) in time order."""
+    s = 1 if up else -1
+    odd = "H" if up else "L"
+    pts = list(pts)
+    changed = True
+    while changed:
+        changed = False
+        for i, p in enumerate(pts):
+            j = next((k for k in range(i - 1, -1, -1) if pts[k][1] == p[1]), None)
+            if j is None or s * (p[2] - pts[j][2]) > 0:    # clears the last high / holds the last low
+                continue
+            if p[1] == odd:                      # lower high: drop it and the higher low beside it
+                drop = {i, i - 1}
+                if i + 1 < len(pts) and s * (pts[i + 1][2] - pts[i - 1][2]) > 0:
+                    drop = {i, i + 1}
+                elif i + 1 >= len(pts):
+                    drop = {i}
+            else:                                # lower low: drop the earlier low and the lower high beside it
+                lo_hi = j - 1 if j - 1 >= 0 and s * (pts[j - 1][2] - pts[j + 1][2]) < 0 else j + 1
+                drop = {j, lo_hi}
+            pts = [q for k, q in enumerate(pts) if k not in drop]
+            changed = True
+            break
+    return pts
 
 
 def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.ndarray) -> list[dict]:
@@ -540,6 +561,33 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
                 p["pos"], p["price"], moved = at, best, True
         if not moved:
             break
+    return big
+
+
+def _restart_past_held(big: list[dict], c: np.ndarray) -> list[dict]:
+    """The newest point, moved onto the leg's real extreme after the count, can land past the
+    level its swing must hold (the last even point, or the swing's 0). A close beyond that level
+    after the swing's last odd point ends the swing by the count's own rule, so the newest point
+    starts the next swing as its 1 (audit 2026-12-11, real /ES 1h 8 Mar 2019: "6" at 3039.50
+    with 4 at 3033.25 closed above at 15:00)."""
+    if len(big) < 3 or not big[-1]["label"].isdigit():
+        return big
+    p = big[-1]
+    n = int(p["label"])
+    if n == 0 or n % 2:                                   # only an even point can break its own swing
+        return big
+    swing = [q for q in big[:-1] if q["seq"] == p["seq"]]
+    held = next((q for q in reversed(swing) if q["label"].isdigit() and int(q["label"]) == n - 2), None)
+    if held is None and n == 2:                           # 2 holds the swing's 0: the point before its 1
+        first = next((k for k, q in enumerate(big) if q["seq"] == p["seq"] and q["label"] == "1"), None)
+        held = big[first - 1] if first else None
+    last_odd = next((q for q in reversed(swing) if q["label"] == str(n - 1)), None)
+    if held is None or last_odd is None:
+        return big
+    seg = c[last_odd["pos"] + 1:p["pos"] + 1]
+    up = p["kind"] == "L"                                 # an even low belongs to a rising swing
+    if seg.size and ((seg <= held["price"]).any() if up else (seg > held["price"]).any()):
+        p["seq"], p["label"] = p["seq"] + 1, "1"
     return big
 
 
@@ -634,10 +682,9 @@ def calc_swing_count(
     big = _onto_real_extremes(count_swings(cands, c, "big"), h, lo_, c)
     small = _small_points(big, open_, high, low, close, dev_3, fit=False)
     split = np.zeros(len(c), dtype=bool)
-    # Sir, 2026-12-09 (6 Jan 2022 1m, 3 Leg i..xxii in one 10 Leg leg for 5 hours): a 10 Leg
-    # leg with more than 5 small waves (a "vi") is not one leg. Its small turns become 10 Leg
-    # candidates and the swing rules decide, by structure, where a swing ends -- the low
-    # before a higher low and a close above the last lower high (xv), then 1, 2, 3 ...
+    # Sir, 2026-12-09 (6 Jan 2022 1m, 3 Leg i..xxii in one 10 Leg leg for 5 hours): in a 10 Leg
+    # leg with more than 5 small waves the small turns become 10 Leg candidates -- those that
+    # move the 10 Leg size (min_move) split the leg; smaller ones stay 3 Leg points.
     for _ in range(MAX_SPLIT_PASSES):
         long_pts = _in_long_legs(big, small)
         wider = split.copy()
@@ -647,8 +694,9 @@ def calc_swing_count(
         if len(merged) == len(cands) and (wider == split).all():
             break
         cands, split = merged, wider
-        big = _onto_real_extremes(count_swings(cands, c, "big", split=split), h, lo_, c)
+        big = _onto_real_extremes(count_swings(cands, c, "big", split=split, min_move=dev_10), h, lo_, c)
         small = _small_points(big, open_, high, low, close, dev_3, fit=False)
+    big = _restart_past_held(big, c)
     small = _small_points(big, open_, high, low, close, dev_3)
     zz10 = _frame(big, high.index, lambda p: p["seq"])
     small.sort(key=lambda d: d["pos"])
@@ -702,7 +750,10 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
                               index=idx[[e[0] for e in ends]])
         minors = pd.DataFrame({"type": [p.kind for p in found], "price": [p.price for p in found]},
                               index=idx[[p.pos + a for p in found]])
-        kept = [p for p in _snap_to_extremes(_alternate_with_majors(majors, minors), high, low) if not p[3]]
+        snapped = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
+        if b is None:      # the chart's newest 1 Leg point, as the 3 Leg (audit 2026-12-11, 14 May 2025 15m)
+            snapped = _last_onto_extreme(snapped, high, low)
+        kept = [p for p in snapped if not p[3]]
         parent = b[3] if b is not None else sw
         rows += [{"pos": pos[t], "kind": k, "price": float(pr), "label": spreadsheet_letter(n).lower(), "seq": parent}
                  for n, (t, k, pr, _) in enumerate(kept, start=1)]

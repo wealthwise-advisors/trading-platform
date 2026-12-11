@@ -40,7 +40,6 @@ import { MultiChartGrid } from "@/features/backtest/MultiChartGrid"
 import { useFollowLive } from "@/features/backtest/useFollowLive"
 import { useLiveSession } from "@/features/live/useLiveSession"
 import { PaperTradingPanel } from "@/features/live/PaperTradingPanel"
-import { nowEastern } from "@/lib/econCalendar"
 import { ResearchPanel } from "@/features/backtest/ResearchPanel"
 import { RunGauge } from "@/features/backtest/RunGauge"
 import { RUN_BACKTEST_KEY } from "@/features/backtest/useRunBacktest"
@@ -156,8 +155,11 @@ export function ResultsPage() {
     queryFn: () => {
       const next = new Date(`${calTo}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 2)
       const end = next.toISOString().slice(0, 10)
-      const today = nowEastern().slice(0, 10)
-      return api.calendar(calFrom!, end > today ? end : today)
+      // The server takes at most 400 days: stretching to today refused every chart of an
+      // old date (2026-12-11), and a years-long chart gets its last 400 days of events.
+      next.setUTCDate(next.getUTCDate() - 400)
+      const floor = next.toISOString().slice(0, 10)
+      return api.calendar(calFrom! < floor ? floor : calFrom!, end)
     },
     enabled: !!calFrom && !!calTo, staleTime: 30 * 60_000,
   })
