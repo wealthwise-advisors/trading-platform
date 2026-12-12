@@ -461,21 +461,15 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
     minors = pd.DataFrame({"type": [p["kind"] for p in found], "price": [p["price"] for p in found]},
                           index=idx[[p["pos"] for p in found]])
     pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
-    # The 10 Leg rules on the 3 Leg points, then onto the real extremes between the new
-    # neighbours again, until nothing changes (audit 2026-12-11).
-    for _ in range(10):
-        held = _hold_structure([p for p in pts if not p[3]], up=a["kind"] == "L")
-        if len(held) == sum(1 for p in pts if not p[3]):
-            break
-        minors = pd.DataFrame({"type": [p[1] for p in held], "price": [p[2] for p in held]},
-                              index=pd.DatetimeIndex([p[0] for p in held]))
-        pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
     # The snap above works between two neighbours, so the last point of the still-open final
     # leg was never moved (11 Apr 2025 45m: 3 Leg i at 5386.75 when 13:30 made 5372.00).
     # Back only, onto the extreme since the point before it -- as the 10 Leg points.
     if b is None:
         pts = _last_onto_extreme(pts, high, low)
-    kept = _hold_structure([p for p in pts if not p[3]], up=a["kind"] == "L")
+    # Every 3 Leg swing inside the leg is numbered, i, ii, iii ... with no gaps (sir, 2026-12-12,
+    # 7 Apr 2025 1m: a filter that dropped 3 Leg turns against the leg's direction left them as
+    # 1 Leg letters and gaps in the count -- removed).
+    kept = [p for p in pts if not p[3]]
     return [{"pos": int(idx.get_loc(t)), "kind": k, "price": float(pr), "label": roman(n), "seq": parent}
             for n, (t, k, pr, _) in enumerate(kept, start=1)]
 
@@ -496,38 +490,6 @@ def _last_onto_extreme(pts: list[tuple], high: pd.Series, low: pd.Series) -> lis
     return pts
 
 
-def _hold_structure(pts: list[tuple], up: bool) -> list[tuple]:
-    """The 10 Leg rules on the 3 Leg points of one leg (audit 2026-12-11: 1 in 8 3 Leg points, a
-    lower high or lower low, was numbered). In a rising leg each high must clear the last high and
-    each low hold above the last low (mirror when falling). A lower high goes with the higher of
-    the lows beside it; a lower low takes the earlier low with the lower of the highs beside it --
-    the real extremes stay and the line still alternates high, low, high. `pts` are (time, kind,
-    price, ...) in time order."""
-    s = 1 if up else -1
-    odd = "H" if up else "L"
-    pts = list(pts)
-    changed = True
-    while changed:
-        changed = False
-        for i, p in enumerate(pts):
-            j = next((k for k in range(i - 1, -1, -1) if pts[k][1] == p[1]), None)
-            if j is None or s * (p[2] - pts[j][2]) > 0:    # clears the last high / holds the last low
-                continue
-            if p[1] == odd:                      # lower high: drop it and the higher low beside it
-                drop = {i, i - 1}
-                if i + 1 < len(pts) and s * (pts[i + 1][2] - pts[i - 1][2]) > 0:
-                    drop = {i, i + 1}
-                elif i + 1 >= len(pts):
-                    drop = {i}
-            else:                                # lower low: drop the earlier low and the lower high beside it
-                lo_hi = j - 1 if j - 1 >= 0 and s * (pts[j - 1][2] - pts[j + 1][2]) < 0 else j + 1
-                drop = {j, lo_hi}
-            pts = [q for k, q in enumerate(pts) if k not in drop]
-            changed = True
-            break
-    return pts
-
-
 def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.ndarray) -> list[dict]:
     """
     Each 10 Leg point put on the real extreme of its own leg (swing report for sir, 2026-12-07:
@@ -536,9 +498,10 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
     BACK: sir's trigger confirms a turn a candle or two after it happens, so the point could
     sit on the later, shallower confirming candle; it moves back to the highest high (lowest
     low) since the previous point.
-    FORWARD, only on a close: a candle that CLOSES beyond the point takes it out (sir's rule),
-    so the point moves on to the leg's new extreme before the next point. A wick past it with
-    no close beyond leaves it where it is.
+    FORWARD too, on a wick or a close: the point is the lowest low / highest high of its own
+    leg (sir on Zoom, 2026-12-12, 11 Apr 2025 1m: 3 at 5372.00 while 13:21 wicked to 5368.00 --
+    the lower low was drawn as a 3 Leg "ii" below the 10 Leg 3). Only the swing's END needs a
+    close beyond the held level; where a point sits is its leg's real extreme.
     The neighbouring points' own candles are left out: an outside candle can be one point's
     low and carry a higher high from before that low.
     """
@@ -559,9 +522,7 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
             at, best = start + j, float(seg[j])
             if not ((best > p["price"]) if hi else (best < p["price"])):
                 continue
-            closes = c[p["pos"] + 1:stop]   # a close beyond anywhere in the leg takes the point out
-            if at <= p["pos"] or ((closes > p["price"]) if hi else (closes < p["price"])).any():   # <=: a point on its extreme candle takes the real high / low
-                p["pos"], p["price"], moved = at, best, True
+            p["pos"], p["price"], moved = at, best, True
         if not moved:
             break
     return big

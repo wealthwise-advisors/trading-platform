@@ -641,7 +641,6 @@ def test_a_slow_slide_of_small_waves_is_one_leg_with_its_waves_in_order():
                         5052, 5049, 5053.5, 5050.5, 5055, 5052, 5040])
     zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     assert _legs_too_small(zz10, 0.0010) == []
-    assert _3_leg_breaks(zz10, zz3) == []
     assert len(zz3[(zz3.index > zz10.index[1]) & (zz3.index < zz10.index[2])]) >= 6
 
 
@@ -664,29 +663,18 @@ def test_small_waves_in_a_long_leg_are_not_10_leg_points():
     assert len(zz3) > 6
 
 
-def _3_leg_breaks(zz10, zz3):
-    """3 Leg points inside each 10 Leg leg that break the 10 Leg rules: in an up leg a high not
-    above the leg's previous small high, or a low not above its previous small low (mirror down)."""
-    bad = []
-    times = list(zz10.index)
-    for a, b in zip(times, times[1:]):
-        legs = zz3[(zz3.index > a) & (zz3.index < b)]
-        sign = 1 if zz10.loc[b, "type"] == "H" else -1
-        for kind in ("H", "L"):
-            p = list(legs.loc[legs["type"] == kind, "price"])
-            bad += [(a, kind, x, y) for x, y in zip(p, p[1:]) if sign * (y - x) <= 0]
-    return bad
-
-
-@pytest.mark.parametrize("seed", [3, 11, 29])
-def test_3_leg_points_follow_the_10_leg_rules(seed):
-    # Audit 2026-12-11: 1 in 8 3 Leg points was a lower high / lower low still numbered (e.g.
-    # vii under v in a rising leg). Inside a leg the 3 Leg follows the 10 Leg rules: each high
-    # above the last, each low above the last (mirror in a falling leg).
-    df = _es_like(seed)
-    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
-    assert len(zz3) > 10
-    assert _3_leg_breaks(zz10, zz3) == []
+def test_3_leg_numbers_every_swing_inside_a_leg_without_gaps():
+    # Sir, 2026-12-12 (7 Apr 2025 1m): inside a 10 Leg leg every 3 Leg-size swing is numbered --
+    # a filter dropped the ones against the leg's direction (a higher low in a falling leg) and they
+    # showed as 1 Leg letters with gaps in the count. Each fitted 3 Leg turn stays a 3 Leg point.
+    for seed in (3, 11, 29):
+        df = _es_like(seed)
+        zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+        assert len(zz3) > 10
+        # high, low, high ... through the 10 Leg and 3 Leg points together: no two in a row
+        both = pd.concat([zz10[["type"]], zz3[["type"]]]).sort_index()
+        both = both[~both.index.duplicated()]
+        assert not (both["type"] == both["type"].shift()).any()
 
 
 # Real /ES 1h, Globex 7 Mar 2019 17:00 ET to 8 Mar 16:00 ET (the audit's case).
@@ -902,3 +890,60 @@ def test_the_newest_point_shows_once_a_close_takes_out_the_last_one():
     zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     last = zz10.iloc[-1]
     assert (last["label"], last["type"], last["price"]) == ("3", "L", 1177.0)
+
+
+# Real /ES 1m, 11 Apr 2025 12:40-14:40 CT (sir on Zoom, 2026-12-12).
+APR11_2025_1M = """
+    5380.0 5395.5 5379.0 5390.5 | 5390.5 5391.25 5380.25 5385.75 | 5385.75 5396.0 5382.75 5395.0 | 5395.25 5409.75 5395.0 5409.0
+    5408.75 5414.5 5405.75 5406.75 | 5407.0 5408.0 5396.75 5401.5 | 5400.75 5405.75 5392.75 5395.25 | 5395.75 5395.75 5384.75 5391.5
+    5391.75 5399.5 5391.0 5399.5 | 5399.5 5402.75 5396.75 5400.0 | 5399.75 5402.75 5394.25 5402.75 | 5402.5 5403.75 5395.5 5401.0
+    5401.0 5406.25 5396.75 5402.25 | 5402.25 5411.0 5400.25 5410.75 | 5410.75 5418.25 5409.5 5410.5 | 5410.75 5410.75 5403.5 5406.75
+    5406.5 5411.75 5399.5 5399.75 | 5400.0 5407.25 5396.5 5404.75 | 5405.0 5407.5 5397.5 5398.75 | 5398.75 5400.75 5394.25 5399.5
+    5399.5 5403.0 5392.5 5394.5 | 5394.5 5395.75 5391.0 5395.25 | 5395.5 5401.0 5393.25 5396.5 | 5397.0 5399.5 5389.5 5399.0
+    5399.25 5402.0 5396.5 5400.25 | 5400.25 5401.75 5393.75 5395.25 | 5395.5 5395.75 5386.75 5389.25 | 5389.25 5390.25 5381.0 5386.25
+    5386.5 5393.0 5385.75 5389.5 | 5389.5 5390.75 5386.0 5386.0 | 5386.0 5387.5 5379.75 5385.0 | 5385.25 5393.75 5384.75 5390.25
+    5390.5 5392.5 5387.0 5391.0 | 5391.75 5395.25 5386.5 5390.5 | 5390.75 5392.5 5386.75 5388.0 | 5388.25 5393.75 5387.25 5392.5
+    5392.75 5393.75 5385.25 5387.75 | 5387.75 5388.5 5380.25 5383.5 | 5383.75 5384.0 5377.5 5380.5 | 5380.5 5380.5 5372.0 5376.25
+    5376.25 5381.5 5375.0 5377.5 | 5377.5 5377.5 5368.0 5373.75 | 5373.75 5384.25 5372.5 5384.0 | 5384.0 5385.0 5375.0 5378.75
+    5378.75 5382.25 5377.0 5381.25 | 5381.5 5382.75 5375.0 5376.75 | 5376.5 5382.0 5376.0 5379.25 | 5379.5 5380.25 5370.5 5375.5
+    5375.25 5379.5 5372.75 5377.75 | 5377.75 5385.25 5376.75 5384.0 | 5384.25 5388.25 5381.75 5385.75 | 5385.5 5386.0 5378.75 5382.25
+    5382.5 5385.0 5378.5 5385.0 | 5385.0 5387.5 5383.5 5385.5 | 5385.5 5386.0 5378.75 5382.5 | 5382.5 5384.5 5376.25 5384.25
+    5384.25 5390.5 5382.75 5389.75 | 5390.0 5393.25 5385.5 5385.75 | 5386.0 5387.0 5377.75 5380.0 | 5380.25 5386.75 5379.25 5385.5
+    5385.5 5392.5 5385.0 5390.25 | 5390.25 5395.25 5387.75 5389.75 | 5390.0 5392.25 5383.5 5388.0 | 5388.0 5390.0 5384.5 5388.25
+    5388.25 5390.25 5386.0 5389.5 | 5389.25 5395.0 5387.5 5393.5 | 5393.25 5393.75 5389.25 5391.25 | 5391.25 5392.25 5388.0 5390.5
+    5390.75 5398.25 5389.5 5394.5 | 5394.5 5395.5 5390.75 5394.0 | 5394.5 5396.0 5390.5 5392.5 | 5392.25 5392.25 5380.0 5380.75
+    5380.5 5385.0 5372.0 5383.5 | 5383.5 5390.75 5382.25 5388.0 | 5388.0 5394.75 5388.0 5388.75 | 5388.5 5392.25 5383.0 5384.0
+    5384.0 5387.75 5379.5 5380.0 | 5380.0 5382.25 5374.25 5377.0 | 5377.0 5379.75 5374.75 5378.5 | 5378.5 5380.5 5372.75 5374.5
+    5374.5 5382.25 5373.25 5381.5 | 5381.5 5384.5 5377.75 5383.75 | 5383.5 5394.0 5380.25 5393.75 | 5393.75 5395.75 5391.75 5392.25
+    5392.25 5395.25 5390.0 5390.0 | 5390.0 5392.0 5383.5 5384.25 | 5384.25 5395.75 5383.25 5394.5 | 5394.5 5398.75 5394.0 5397.75
+    5397.75 5399.25 5394.0 5394.75 | 5394.75 5400.75 5394.25 5399.5 | 5399.5 5400.75 5394.5 5400.25 | 5400.0 5403.75 5398.5 5399.5
+    5399.25 5402.0 5397.5 5400.25 | 5400.0 5405.75 5399.75 5404.75 | 5404.75 5406.0 5401.5 5402.75 | 5402.75 5405.0 5395.5 5397.25
+    5397.0 5400.25 5396.25 5399.0 | 5398.75 5399.5 5391.5 5391.5 | 5391.5 5398.5 5388.5 5397.0 | 5396.5 5403.75 5396.5 5402.25
+    5402.25 5403.5 5397.5 5401.25 | 5401.0 5404.0 5399.0 5402.0 | 5402.0 5405.25 5399.75 5403.75 | 5403.75 5408.5 5401.75 5408.0
+    5407.75 5409.0 5404.0 5405.0 | 5405.0 5408.0 5402.0 5403.5 | 5403.25 5406.25 5398.75 5406.0 | 5406.0 5410.0 5402.5 5403.75
+    5403.75 5405.0 5398.25 5399.0 | 5399.0 5401.75 5396.5 5399.75 | 5399.5 5400.0 5393.25 5395.0 | 5394.75 5399.25 5393.75 5395.5
+    5395.25 5401.25 5391.75 5399.25 | 5399.5 5403.75 5396.75 5402.75 | 5402.75 5404.25 5400.0 5402.25 | 5402.0 5402.25 5392.25 5394.75
+    5395.0 5400.25 5394.0 5397.5 | 5397.25 5397.25 5387.0 5388.25 | 5388.0 5394.0 5387.75 5391.25 | 5391.25 5398.5 5390.5 5398.25
+    5398.0 5403.0 5396.25 5396.5
+"""
+
+
+def test_a_10_leg_point_sits_on_its_own_legs_real_extreme():
+    # Sir on Zoom (2026-12-12, 11 Apr 2025 1m): 3 sat at 13:19 (5372.00) though 13:21 wicked to
+    # 5368.00 in the same leg -- the lower low was drawn as the 3 Leg "ii" below the 10 Leg 3.
+    # A 10 Leg point is the lowest low / highest high of its own leg, wick or close; the close rule
+    # decides only when a swing ends.
+    rows = [[float(x) for x in r.split()] for r in APR11_2025_1M.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2025-04-11 12:40", periods=len(rows), freq="1min"))
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    pts = list(zz10.itertuples())
+    for a, b in zip(pts, pts[1:]):
+        leg = df[(df.index > a.Index) & (df.index < b.Index)]
+        if leg.empty:
+            continue
+        if a.type == "L":
+            assert leg["low"].min() >= a.price, (a.Index, a.price, leg["low"].min())
+        else:
+            assert leg["high"].max() <= a.price, (a.Index, a.price, leg["high"].max())
+    assert ((zz10["type"] == "L") & (zz10["price"] == 5368.0)).any()
