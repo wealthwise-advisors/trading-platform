@@ -2957,7 +2957,9 @@ export function CandlestickChart({
     const gap10 = gapPx(swingLabels.filter((q) => q.big && !q.fine && onScreen(q)).length)
     const gap3 = gapPx(swingLabels.filter((q) => !q.big && !q.fine && onScreen(q)).length)
     const gap1 = gapPx(swingLabels.filter((q) => q.fine && onScreen(q)).length)
-    const show3 = gap3 >= 34, show1 = gap1 >= 30, showTags = gap10 >= 46 && (show3 || gap10 >= 60), showStarts = gap10 >= 70
+    // the circle sizes (3 Leg ~22 px, 1 Leg ~18 px): 34 / 30 hid every 3 Leg number on an
+    // ordinary 75-minute 1m view once every swing was counted (11 Apr 2025, 2026-12-12)
+    const show3 = gap3 >= 22, show1 = gap1 >= 18, showTags = gap10 >= 46 && (show3 || gap10 >= 60), showStarts = gap10 >= 70
     // Swing tags off (or too crowded for them): the numbers are placed and drawn without their HH / HL tag.
     if (!swingTagsOn || !showTags) for (const q of swingLabels) q.structure = undefined
     for (const lv of LEVELS) {
