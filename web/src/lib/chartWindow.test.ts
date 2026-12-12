@@ -226,3 +226,20 @@ describe("sliceToWindow -- only the data near the screen goes to Plotly (2026-12
     expect(out.x.length).toBe(13)
   })
 })
+
+describe("sliceToWindow with breaks in a line (2026-12-12)", () => {
+  it("keeps a line's points around the window when the line has gaps (null x)", () => {
+    // the 3 Leg line breaks (null) at every 10 Leg point; the search went wrong on null and
+    // left the yellow line with one point
+    const x: (string | null)[] = []
+    for (let i = 0; i < 300; i++) { x.push(new Date(Date.UTC(2025, 3, 11, 0, i)).toISOString()); if (i % 3 === 1) x.push(null) }   // the real line: 1 1 0 1 1 0 ...
+    const tr = { x, y: x.map((v, i) => (v === null ? null : i)) }
+    const win: [number, number] = [Date.UTC(2025, 3, 11, 4, 0), Date.UTC(2025, 3, 11, 5, 0)]   // near the end, as on 11 Apr 2025
+    const [out] = sliceToWindow([tr], win) as { x: (string | null)[] }[]
+    const kept = new Set(out.x.filter((v): v is string => v !== null))
+    // every point of the line inside the window is kept
+    const inWin = x.filter((v): v is string => v !== null && new Date(v).getTime() >= win[0] && new Date(v).getTime() <= win[1])
+    expect(inWin.length).toBeGreaterThan(0)
+    expect(inWin.every((v) => kept.has(v))).toBe(true)
+  })
+})

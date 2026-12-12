@@ -73,6 +73,19 @@ def _label(scale: str, up: bool, n: int) -> str:
     return str(n) if scale == "big" else roman(n)
 
 
+FINE_LETTERS = "abcdefghjkmnopqrstuwyz"   # no i, l, v, x: they read as 3 Leg numerals (user, 2026-12-12)
+
+
+def fine_letter(n: int) -> str:
+    """1 Leg label: 1 -> a, 8 -> h, 9 -> j (no i), 22 -> z, 23 -> aa ... never i, l, v or x,
+    which beside the 3 Leg's i, ii, iv, v, x read as 3 Leg points (11 Apr 2025 1m)."""
+    out = ""
+    while n > 0:
+        n, r = divmod(n - 1, len(FINE_LETTERS))
+        out = FINE_LETTERS[r] + out
+    return out
+
+
 def swing_name(run: int) -> str:
     """Run 1 -> "A", 2 -> "B", 27 -> "AA": the name in a swing's title."""
     return spreadsheet_letter(run)
@@ -291,6 +304,15 @@ def count_swings(
             break
         cur, rewind = (rewind, None) if rewind is not None else (cur + 1, None)
 
+    # The chart's last candles: a close already past the last odd point makes the next odd point,
+    # forming at the furthest close since the even point (moved onto the real high / low after),
+    # even before a turn back gives it a candidate (random check 2026-12-12, 7 Jun 2010 30m RTH:
+    # closed below 1 at 15:00, but the chart stopped at 2).
+    if phase == "even" and tent is not None and last_odd is not None and tent.pos + 1 < len(close):
+        tail = s * close[tent.pos + 1:]
+        j = tent.pos + 1 + int(np.argmax(tail))
+        if s * close[j] > v(last_odd) and (best_odd is None or s * close[j] > v(best_odd)):
+            best_odd = _Pt(j, odd_kind, float(close[j]))
     if phase == "even" and odd_confirmed_by(len(close) - 1):
         promote_best_odd()
     if tent is not None:
@@ -538,7 +560,7 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
             if not ((best > p["price"]) if hi else (best < p["price"])):
                 continue
             closes = c[p["pos"] + 1:stop]   # a close beyond anywhere in the leg takes the point out
-            if at < p["pos"] or ((closes > p["price"]) if hi else (closes < p["price"])).any():
+            if at <= p["pos"] or ((closes > p["price"]) if hi else (closes < p["price"])).any():   # <=: a point on its extreme candle takes the real high / low
                 p["pos"], p["price"], moved = at, best, True
         if not moved:
             break
@@ -686,7 +708,7 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
             snapped = _last_onto_extreme(snapped, high, low)
         kept = [p for p in snapped if not p[3]]
         parent = b[3] if b is not None else sw
-        rows += [{"pos": pos[t], "kind": k, "price": float(pr), "label": spreadsheet_letter(n).lower(), "seq": parent}
+        rows += [{"pos": pos[t], "kind": k, "price": float(pr), "label": fine_letter(n), "seq": parent}
                  for n, (t, k, pr, _) in enumerate(kept, start=1)]
     rows.sort(key=lambda d: d["pos"])
     return _frame(rows, idx, lambda p: p["seq"])

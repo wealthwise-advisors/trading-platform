@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.analysis.swing_count import _Pt, calc_swing_count, count_swings, current_swing_stretch, roman, swing_name
+from src.analysis.swing_count import _Pt, calc_swing_count, count_swings, current_swing_stretch, fine_letter, roman, swing_name
 
 STEP = 4  # bars between turning points
 
@@ -504,7 +504,7 @@ class TestOneLeg:
         anchors = sorted(list(zz10.index) + list(zz3.index))
         for a, b in zip(anchors, anchors[1:] + [zz1.index.max() + pd.Timedelta("1min")]):
             inside = zz1[(zz1.index > a) & (zz1.index < b)]["label"].tolist()
-            assert inside == [chr(97 + i) for i in range(len(inside))]
+            assert inside == [fine_letter(i + 1) for i in range(len(inside))]   # a, b, c ... without i, l, v, x
 
     def test_10_and_3_leg_points_carry_their_hh_hl_label(self):
         _, zz10, zz3, _ = self._run()
@@ -872,3 +872,33 @@ def test_the_first_leg_of_a_chart_is_a_full_10_leg_move():
     df = _bars_through([5000, 5001.5, 5001, 5002, 4970, 4990, 4960], step="5min")
     zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     assert _legs_too_small(zz10, 0.0010) == []
+
+
+def test_1_leg_letters_never_look_like_3_leg_numbers():
+    # User 2026-12-12 (11 Apr 2025 1m): a 1 Leg "i" beside the 3 Leg "i" read as the same point.
+    from src.analysis.swing_count import fine_letter
+    assert [fine_letter(n) for n in range(1, 10)] == ["a", "b", "c", "d", "e", "f", "g", "h", "j"]
+    assert not any(ch in fine_letter(n) for n in range(1, 400) for ch in "ilvx")
+    assert len({fine_letter(n) for n in range(1, 400)}) == 399
+
+
+# Real /ES 30m, RTH 7 Jun 2010 09:30-15:30 ET (random check in the app, 2026-12-12).
+JUN7_2010_30M = """
+    1195.0 1197.25 1188.75 1195.75 | 1195.75 1199.0 1194.25 1196.25 | 1196.25 1196.5 1186.5 1187.25
+    1187.25 1190.5 1185.75 1189.5 | 1189.5 1193.25 1189.0 1193.25 | 1193.25 1196.0 1192.0 1192.5
+    1192.5 1195.25 1192.0 1194.25 | 1194.5 1196.25 1192.5 1196.25 | 1196.25 1197.0 1189.75 1191.0
+    1191.0 1192.75 1188.0 1190.25 | 1190.25 1191.25 1184.5 1186.25 | 1186.25 1189.75 1179.75 1179.75
+    1179.75 1183.0 1177.0 1178.0
+"""
+
+
+def test_the_newest_point_shows_once_a_close_takes_out_the_last_one():
+    # Random check in the app (2026-12-12, 7 Jun 2010 30m RTH): falling swing, 1 at 1185.75, 2 at
+    # 1197.00; 15:00 closed at 1179.75, below 1 -- the next low (3) already stands, forming at the
+    # low so far (1177.00), but the chart stopped at 2 until price turned back up.
+    rows = [[float(x) for x in r.split()] for r in JUN7_2010_30M.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2010-06-07 09:30", periods=len(rows), freq="30min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    last = zz10.iloc[-1]
+    assert (last["label"], last["type"], last["price"]) == ("3", "L", 1177.0)

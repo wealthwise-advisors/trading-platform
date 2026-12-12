@@ -171,9 +171,14 @@ export function sliceToWindow<T>(data: readonly T[], win: readonly [number, numb
   return data.map((tr) => {
     const x = (tr as Trace).x
     if (!Array.isArray(x) || x.length < minLen) return tr
-    const first = ms(x[0]), last = ms(x[x.length - 1])
+    // A null x is a break in a line (the 3 Leg line breaks at every 10 Leg point): it takes the time
+    // of the point before it, or the search below lands on it and keeps two points of the line
+    // (2026-12-12, 2 of 329 kept).
+    const keys: number[] = []
+    for (let i = 0; i < x.length; i++) keys.push(x[i] == null ? (i ? keys[i - 1] : -Infinity) : ms(x[i]))
+    const first = keys[0], last = keys[keys.length - 1]
     if (!(first <= last)) return tr
-    const lower = (bound: number) => { let lo = 0, hi = x.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ms(x[m]) < bound) lo = m + 1; else hi = m } return lo }
+    const lower = (bound: number) => { let lo = 0, hi = x.length; while (lo < hi) { const m = (lo + hi) >> 1; if (keys[m] < bound) lo = m + 1; else hi = m } return lo }
     const a = Math.max(0, lower(win[0]) - 1), b = Math.min(x.length, lower(win[1] + 1) + 1)
     if (a === 0 && b === x.length) return tr
     const n = x.length

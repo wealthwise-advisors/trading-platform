@@ -34,6 +34,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Maximize, Minimize, Save, X } f
 import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { onDisplayCandle } from "@/lib/resample"
+import { joinWithin } from "@/lib/swingLines"
 import { swingStatus } from "@/lib/swingStatus"
 import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
@@ -246,7 +247,7 @@ const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
-const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels", EMA_LINES_KEY = "autotrader.studies.emalines"
+const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels", SWING_TAGS_KEY = "autotrader.studies.swingtags", EMA_LINES_KEY = "autotrader.studies.emalines"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
   // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
   ROW_WEIGHTS_KEY = "autotrader.chart.rowweights.v2"
@@ -484,6 +485,11 @@ export function CandlestickChart({
     try { return localStorage.getItem(SWING_LABELS_KEY) !== "0" } catch { return true }
   })
   useEffect(() => { try { localStorage.setItem(SWING_LABELS_KEY, swingLabelsOn ? "1" : "0") } catch { /* still works */ } }, [swingLabelsOn])
+  // HH / HL / LH / LL tags on their own switch (user, 2026-12-12): numbers and lines without tags.
+  const [swingTagsOn, setSwingTagsOn] = useState(() => {
+    try { return localStorage.getItem(SWING_TAGS_KEY) !== "0" } catch { return true }
+  })
+  useEffect(() => { try { localStorage.setItem(SWING_TAGS_KEY, swingTagsOn ? "1" : "0") } catch { /* still works */ } }, [swingTagsOn])
   // EMA 9 / 20 / 50 lines, each its own switch (2026-12-11); on unless switched off.
   const [emaOn, setEmaOn] = useState(() => {
     let saved: Partial<Record<"ema9" | "ema20" | "ema50", boolean>> = {}
@@ -1500,10 +1506,20 @@ export function CandlestickChart({
   // points alone it joined a small high to the next small high across the big
   // low between them, floating over the candles (2026-11-12).
   const zzLine = [...zz10, ...zz3].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
+  // Each line joins only its own level's points, inside one stretch of the coarser level (user,
+  // 2026-12-12): the 3 Leg line never runs to or through a 10 Leg point, the 1 Leg line never to a
+  // 3 Leg or 10 Leg point -- so no line lies on another.
+  const drawLine = (pts: ZigZagPoint[], coarse: ZigZagPoint[]) => {
+    const own = pts.filter((q) => !coarse.some((c) => c.t === q.t))
+    const xs = onCandle(own)
+    const at = new Map(own.map((p, i) => [p.t, xs[i]]))
+    const seq = joinWithin(own, coarse)
+    return { x: seq.map((q) => (q ? at.get(q.t) ?? null : null)), y: seq.map((q) => (q ? drawnEdge(q) : null)) }
+  }
 
   if (zz3.length) {
     data.push({
-      type: "scatter", mode: "lines", x: onCandle(zzLine), y: zzLine.map(drawnEdge),
+      type: "scatter", mode: "lines", ...drawLine(zz3, zz10),
       name: "ZigZag (3L)", line: { color: "#f0c040", width: 1.0, dash: "dot" },
       hoverinfo: "skip", xaxis: "x", yaxis: "y",
     } as unknown as Data)
@@ -1540,9 +1556,8 @@ export function CandlestickChart({
   // the letters crowded every candle (2026-11-13); the hover still names them.
   const showFine = zz1.length > 0 && candleBars.length === bars.length
   if (showFine) {
-    const fineLine = [...zz10, ...zz3, ...zz1].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
     data.push({
-      type: "scatter", mode: "lines", x: onCandle(fineLine), y: fineLine.map(drawnEdge),
+      type: "scatter", mode: "lines", ...drawLine(zz1, zzLine),
       name: "ZigZag (1L)", line: { color: FINE_PINK, width: 0.8, dash: "dot" },
       hoverinfo: "skip", xaxis: "x", yaxis: "y",
     } as unknown as Data)
@@ -1845,17 +1860,34 @@ export function CandlestickChart({
       rsi2: osc2.rsi2, stochrsi: osc2.stochK, rsi13: osc2.rsi13,
       mfi: osc2.mfi,
     }
+    // One number per circle width, and none over the row's name at its left edge: zoomed out,
+    // neighbouring circles sat on each other ("2 3", "5 1") and on "RSI (2)" (user, 2026-12-12).
+    // The price row above still shows every number.
+    const OSC_CIRCLE_PX = 24, ROW_NAME_PX = 80
+    const oscWin = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
+    const oscShown: ZigZagPoint[] = []
+    let lastPx = -Infinity
+    for (const p of zz10) {
+      const f = screenFraction(new Date(p.t).getTime(), oscWin)
+      if (f === null) continue                                   // off screen
+      const px = f * plotAreaPx
+      if (px < ROW_NAME_PX || px > plotAreaPx || px - lastPx < OSC_CIRCLE_PX + 2) continue
+      oscShown.push(p)
+      lastPx = px
+    }
     for (const name of oscillatorRows) {
       const suffix = suffixOf(name)
       const vals = panelValues[name]
       oscCircles.push({
         type: "scatter", mode: "text+markers",
-        x: zz10.map((p) => p.t), y: zz10.map((p) => valueAt(vals, p.t)),
-        marker: { size: 24, color: BG, line: { color: "white", width: 2 } },
-        text: zz10.map((p) => p.label), textposition: "middle center",
+        // kept inside the row (22..78 of 0..100): at 0 or 100 the circle hung over the date labels
+        x: oscShown.map((p) => p.t), y: oscShown.map((p) => { const v = valueAt(vals, p.t); return v === null ? null : Math.min(78, Math.max(22, v)) }),
+        marker: { size: OSC_CIRCLE_PX, color: BG, line: { color: "white", width: 2 } },
+        text: oscShown.map((p) => p.label), textposition: "middle center",
         textfont: { size: 13, color: "white", family: "Arial Black, Arial" },
         showlegend: false, cliponaxis: false,
-        hovertemplate: "<b>Swing %{text}</b><br>%{y:.1f}<extra></extra>",
+        customdata: oscShown.map((p) => valueAt(vals, p.t)),
+        hovertemplate: "<b>Swing %{text}</b><br>%{customdata:.1f}<extra></extra>",
         xaxis: `x${suffix}`, yaxis: `y${suffix}`,
       } as unknown as Data)
     }
@@ -1866,24 +1898,57 @@ export function CandlestickChart({
   const longs = trades.filter((tr) => tr.direction === "LONG" && barTimes.has(tr.entry_time))
   const shorts = trades.filter((tr) => tr.direction === "SHORT" && barTimes.has(tr.entry_time))
   const exits = trades.filter((tr) => tr.exit_time && barTimes.has(tr.exit_time))
+  // Trade markers sit just outside their candle -- above its high or below its low -- never on
+  // its body or wick (user, 2026-12-12). The hover gives the real price.
+  // Clear of the neighbouring candles too: zoomed out a marker is wider than one candle and sat on
+  // the next one's wick. A second marker on the same side of the same candle (an exit and the next
+  // entry) goes one step further out instead of on top of the first (full chart check, 2026-12-12).
+  const barIdx = new Map(bars.map((b, i) => [b.t, i]))
+  const usedSide = new Map<string, number>()
+  // how many candles one marker (about 14 px) spans at this zoom
+  const markerWin = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
+  const barPx = bars.length > 1
+    ? Math.abs(((screenFraction(new Date(bars[1].t).getTime(), markerWin) ?? 0) - (screenFraction(new Date(bars[0].t).getTime(), markerWin) ?? 0)) * plotAreaPx)
+    : 10
+  const spread = Math.min(60, Math.max(2, Math.ceil(9 / Math.max(0.2, barPx))))
+  const markerPlace = (time: string, side: "above" | "below", fallback: number) => {
+    const i = barIdx.get(time)
+    if (i === undefined) return { anchor: fallback, up: side === "above", n: 0 }
+    const near = bars.slice(Math.max(0, i - spread), i + spread + 1)
+    const key = `${time}|${side}`
+    const n = usedSide.get(key) ?? 0
+    usedSide.set(key, n + 1)
+    return { anchor: side === "above" ? Math.max(...near.map((b) => b.h)) : Math.min(...near.map((b) => b.l)), up: side === "above", n }
+  }
+  // First guess in price (0.08% out); moved to a fixed number of PIXELS clear of the candles once
+  // the price scale is known (`marker.place` below): a share of price was ~1 px on a wide view.
+  const outside = (time: string, side: "above" | "below", fallback: number) => {
+    const q = markerPlace(time, side, fallback)
+    placed.push(q)
+    return q.up ? q.anchor * (1.0008 + q.n * 0.0014) : q.anchor * (0.9992 - q.n * 0.0014)
+  }
+  let placed: { anchor: number; up: boolean; n: number }[] = []
+  const takePlaced = () => { const out = placed; placed = []; return out }
 
   if (longs.length) {
     data.push({
       type: "scatter", mode: "markers",
-      x: longs.map((tr) => tr.entry_time), y: longs.map((tr) => tr.entry_price * 0.9985),
-      name: "Long Entry",
+      x: longs.map((tr) => tr.entry_time), y: longs.map((tr) => outside(tr.entry_time, "below", tr.entry_price)),
+      customdata: longs.map((tr) => tr.entry_price),
+      name: "Long Entry", meta: { place: takePlaced() },
       marker: { symbol: "triangle-up", size: 13, color: GREEN, line: { color: "white", width: 1 } },
-      hovertemplate: "<b>LONG ENTRY</b><br>%{x}<br>Price %{y:.2f}<extra></extra>",
+      hovertemplate: "<b>LONG ENTRY</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
   if (shorts.length) {
     data.push({
       type: "scatter", mode: "markers",
-      x: shorts.map((tr) => tr.entry_time), y: shorts.map((tr) => tr.entry_price * 1.0015),
-      name: "Short Entry",
+      x: shorts.map((tr) => tr.entry_time), y: shorts.map((tr) => outside(tr.entry_time, "above", tr.entry_price)),
+      customdata: shorts.map((tr) => tr.entry_price),
+      name: "Short Entry", meta: { place: takePlaced() },
       marker: { symbol: "triangle-down", size: 13, color: RED, line: { color: "white", width: 1 } },
-      hovertemplate: "<b>SHORT ENTRY</b><br>%{x}<br>Price %{y:.2f}<extra></extra>",
+      hovertemplate: "<b>SHORT ENTRY</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -1907,13 +1972,17 @@ export function CandlestickChart({
   }
   if (exits.length) {
     const exitColors = exits.map((tr) => (tr.pnl >= 0 ? GREEN : RED))
+    // Outside its candle, as the entry triangles: at the exit price the cross sat inside the
+    // candle's body (user, 2026-12-12). A long exits by selling -- above the high; a short below
+    // the low. The hover still gives the exit price.
+    const exitY = exits.map((tr) => outside(tr.exit_time!, tr.direction === "LONG" ? "above" : "below", tr.exit_price!))
     data.push({
       type: "scatter", mode: "markers",
-      x: exits.map((tr) => tr.exit_time!), y: exits.map((tr) => tr.exit_price!),
-      name: "Exit",
+      x: exits.map((tr) => tr.exit_time!), y: exitY,
+      name: "Exit", meta: { place: takePlaced() },
       marker: { symbol: "x", size: 12, color: exitColors, line: { color: exitColors, width: 2 } },
-      customdata: exits.map((tr) => [`$${tr.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, tr.direction]),
-      hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>Price %{y:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
+      customdata: exits.map((tr) => [`$${tr.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, tr.direction, tr.exit_price!]),
+      hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>Price %{customdata[2]:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -2836,10 +2905,8 @@ export function CandlestickChart({
     const log10PerPx = (Math.log10(hi) - Math.log10(lo)) / priceRowPx
     const shifted = (price: number, px: number) =>
       logScale ? price * Math.pow(10, px * log10PerPx) : price + px * pricePerPx
-    // Highs and lows in clearly different hues (sir tells hues apart, not
-    // shades): the ring and the HH / HL tag are green for a high, red for a
-    // low. The level reads from the circle's size and its tinted fill.
-    const HIGH_C = "#22c55e", LOW_C = "#ef4444"
+    // Rings and HH / HL tags in white, no green / red (user, 2026-12-12); above or below the
+    // candle says high or low, and the level reads from the circle's size and its tinted fill.
     const edge = (p: (typeof swingLabels)[number]) => drawnCandleAt.has(p.x)
       ? (p.type === "H" ? Math.max(p.price, drawnCandleAt.get(p.x)!.h) : Math.min(p.price, drawnCandleAt.get(p.x)!.l))
       : p.price
@@ -2864,11 +2931,40 @@ export function CandlestickChart({
     const taken: Box[] = []
     const around = (cx: number, cy: number, halfW: number, halfH: number): Box =>
       ({ x0: cx - halfW, x1: cx + halfW, y0: cy - halfH, y1: cy + halfH })
+    // Every other marker on the price row (trade entries and exits) is placed first, so the swing
+    // numbers and tags keep clear of it: an exit cross sat under a HH tag (11 Apr 2025 1m,
+    // 2026-12-12), and a start box covered an Exit marker on 4h (2026-11-13).
+    for (const tr of data as unknown as { meta?: { place?: { anchor: number; up: boolean; n: number }[] }; y?: unknown[] }[]) {
+      const place = tr.meta?.place
+      if (place && tr.y && place.length === tr.y.length) tr.y = place.map((q) => shifted(q.anchor, (q.up ? 1 : -1) * (9 + q.n * 15)))
+    }
+    for (const tr of data as unknown as { type?: string; mode?: string; yaxis?: string; x?: unknown[]; y?: unknown[]; marker?: { size?: number | number[] } }[]) {
+      if (tr.type !== "scatter" || !String(tr.mode ?? "").includes("markers") || (tr.yaxis ?? "y") !== "y" || !tr.x || !tr.y) continue
+      tr.x.forEach((x, n) => {
+        const size = Array.isArray(tr.marker?.size) ? tr.marker.size[n] : tr.marker?.size ?? 6
+        const y = tr.y![n]
+        if (size >= 8 && typeof y === "number" && x != null) taken.push(around(xPx(String(x)), yPx(y), size / 2 + 4, size / 2 + 4))   // + room so nothing touches it
+      })
+    }
+
+    // Detail by the room on screen (full chart check, 2026-12-12: 60 days of 4h drew hundreds of
+    // numbers, tags and start boxes over the candles). The average gap between neighbouring points
+    // decides: roomy -- everything; crowded -- no 3 Leg numbers and no tags (their lines stay);
+    // very crowded -- no start boxes either, only the 10 Leg numbers. Zooming in brings it all back;
+    // the crosshair box still names every point.
+    const onScreen = (q: (typeof swingLabels)[number]) => { const x = xPx(q.x); return x >= 0 && x <= plotAreaPx }
+    const gapPx = (n: number) => (n ? plotAreaPx / n : Infinity)
+    const gap10 = gapPx(swingLabels.filter((q) => q.big && !q.fine && onScreen(q)).length)
+    const gap3 = gapPx(swingLabels.filter((q) => !q.big && !q.fine && onScreen(q)).length)
+    const gap1 = gapPx(swingLabels.filter((q) => q.fine && onScreen(q)).length)
+    const show3 = gap3 >= 34, show1 = gap1 >= 30, showTags = gap10 >= 46 && (show3 || gap10 >= 60), showStarts = gap10 >= 70
+    // Swing tags off (or too crowded for them): the numbers are placed and drawn without their HH / HL tag.
+    if (!swingTagsOn || !showTags) for (const q of swingLabels) q.structure = undefined
     for (const lv of LEVELS) {
       // Long numerals (xviii) grow their circle instead of spilling out of it.
       const sizeOf = (p: (typeof swingLabels)[number]) => lv.size + Math.max(0, p.label.length - 2) * 6 * k
       const dir = (p: (typeof swingLabels)[number]) => (p.type === "H" ? 1 : -1)
-      const pts = swingLabels.filter((p) => lv.pick(p) && nearShown(p.x))
+      const pts = swingLabels.filter((p) => lv.pick(p) && nearShown(p.x) && (lv.name !== "3 Leg" || show3) && (lv.name !== "1 Leg" || show1))
       if (!pts.length) continue
       // Extra pixels outward per number, every level: the number and its HH / HL tag are placed
       // as ONE block, so neither lands on another point's number or tag. Zoomed out, two 10 Leg
@@ -2885,6 +2981,15 @@ export function CandlestickChart({
           : { x0: cx - halfW, x1: cx + halfW, y0: cy - r, y1: cy + reach }
       }), taken, pts.map(dir), lv.size * 0.6, 16, [-80, plotAreaPx + 80])
       const out = new Map(pts.map((p, n) => [p, offs[n]]))
+      // A number pushed out of a crowd keeps a thin line to its own candle, so it is never read as
+      // another candle's (11 Apr 2025 1m: "ii" 95 px above its candle, 2026-12-12).
+      for (const p of pts) {
+        const o = out.get(p) ?? 0
+        if (o <= 18 || !nearShown(p.x)) continue
+        shapes.push({ type: "line", xref: "x", yref: "y", x0: p.x, x1: p.x,
+                      y0: shifted(edge(p), dir(p) * 3), y1: shifted(edge(p), dir(p) * (o + 5)),
+                      line: { color: INK_DIM, width: 1, dash: "dot" }, layer: "above" })
+      }
       for (const p of pts) {
         const r = sizeOf(p) / 2, o = out.get(p) ?? 0
         const px = xPx(p.x)
@@ -2899,7 +3004,7 @@ export function CandlestickChart({
         x: pts.map((p) => p.x),
         y: pts.map((p) => shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0)))),
         marker: { symbol: "circle", size: pts.map(sizeOf), color: lv.fill,
-                  line: { color: pts.map((p) => (p.type === "H" ? HIGH_C : LOW_C)), width: lv.ring } },
+                  line: { color: INK, width: lv.ring } },   // white ring, no green / red (user, 2026-12-12)
         text: pts.map((p) => p.label), textposition: "middle center",
         textfont: { color: "white", size: lv.font, family: "Arial Black, Arial" },
         // The crosshair's box names every point on the candle; a Plotly tooltip
@@ -2914,21 +3019,11 @@ export function CandlestickChart({
         annotations.push({
           x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) + 5 + (out.get(p) ?? 0) + tagGap)), yref: "y",
           text: `<b>${p.structure}</b>`, showarrow: false, yanchor: "middle",
-          font: { size: tagFont, color: "white", family: "Arial" },
-          bgcolor: p.type === "H" ? HIGH_C : LOW_C, borderpad: 2,
+          // white text in a white outline, no green / red fill (user, 2026-12-12)
+          font: { size: tagFont, color: INK, family: "Arial" },
+          bgcolor: BG, bordercolor: INK, borderwidth: 1, borderpad: 2,
         } as Partial<Annotations>)
       }
-    }
-
-    // Every other marker on the price row too (trade entries and exits): a start
-    // box covered an Exit marker on 4h (2026-11-13).
-    for (const tr of data as unknown as { type?: string; mode?: string; yaxis?: string; x?: unknown[]; y?: unknown[]; marker?: { size?: number | number[] } }[]) {
-      if (tr.type !== "scatter" || !String(tr.mode ?? "").includes("markers") || (tr.yaxis ?? "y") !== "y" || !tr.x || !tr.y) continue
-      tr.x.forEach((x, n) => {
-        const size = Array.isArray(tr.marker?.size) ? tr.marker.size[n] : tr.marker?.size ?? 6
-        const y = tr.y![n]
-        if (size >= 8 && typeof y === "number" && x != null) taken.push(around(xPx(String(x)), yPx(y), size / 2, size / 2))
-      })
     }
 
     // ── Where each swing starts (2026-11-12) ──────────────────────────────
@@ -2938,20 +3033,32 @@ export function CandlestickChart({
     // price, so it is usually empty), then higher and further out, and takes
     // the first that covers no circle, tag or other start box and stays inside
     // the price row -- a fixed spot overlapped titles and points (2026-11-13).
-    for (const st of swingLabelsOn ? swingStarts(zz10) : []) {
+    for (const st of swingLabelsOn && showStarts ? swingStarts(zz10) : []) {
       if (!nearShown(st.t)) continue
       const color = SWING_COLORS[(st.swing - 1) % SWING_COLORS.length]
       const text = `${st.up ? "▲" : "▼"} Swing ${swingName(st.swing)} starts`
       const px = xPx(onDisplayCandle([st.t], candleTimes)[0]), py = yPx(drawnEdge(st))
       const halfW = (text.length * 8.6 + 16) / 2, halfH = 14
       const out = st.type === "H" ? -1 : 1      // screen pixels grow downward
-      // Nearest first: beside the point, then further out, then higher.
-      const spots: [number, number][] = [26, 64, 100].flatMap((dy) =>
-        [100, -100, 170, -170, 240, -240, 310, -310, ...(dy >= 100 ? [0] : [])].map((dx): [number, number] => [dx, dy * out]))
+      // Nearest first: beside the point, then further out and higher -- and on the other side of the
+      // point too. With only one side to try, a crowded view left it on an HL tag (11 Apr 2025 1m,
+      // 2026-12-12). Never straight above or below the point: its arrow ran down through the
+      // swing's number (6 Jan 2022 5m, "1" at 09:30).
+      const spots: [number, number][] = [out, -out].flatMap((side) =>
+        [26, 64, 100, 140, 180].flatMap((dy) =>
+          [100, -100, 170, -170, 240, -240, 310, -310, 380, -380].map((dx): [number, number] => [dx, dy * side])))
+        .sort((a, b) => Math.hypot(a[0], a[1] * 1.5) - Math.hypot(b[0], b[1] * 1.5))
       const cost = ([dx, dy]: [number, number]) => {
         const bx = around(px + dx, py + dy, halfW + 4, halfH + 4)   // keep a small gap, not just no overlap
         const outside = bx.x0 < 0 || bx.x1 > plotAreaPx || bx.y0 < 0 || bx.y1 > priceRowPx ? 1e9 : 0
-        return outside + taken.reduce((sum, o) =>
+        // and its arrow, from the box to the point, crossing a number or tag (6 May 2010 5m: the
+        // "Swing C starts" arrow ran over the LH of 2) -- sampled along the line
+        let crossed = 0
+        for (let k = 1; k < 10; k++) {
+          const ax = px + dx * (1 - k / 10), ay = py + dy * (1 - k / 10)
+          if (taken.some((o) => ax > o.x0 && ax < o.x1 && ay > o.y0 && ay < o.y1)) crossed++
+        }
+        return outside + crossed * 400 + taken.reduce((sum, o) =>
           sum + Math.max(0, Math.min(bx.x1, o.x1) - Math.max(bx.x0, o.x0)) * Math.max(0, Math.min(bx.y1, o.y1) - Math.max(bx.y0, o.y0)), 0)
       }
       let best = spots[0], bestCost = cost(best)
@@ -3794,6 +3901,8 @@ export function CandlestickChart({
       { key: "count", label: "Swing count", aria: "Show swing count", checked: swingCountOn, onChange: setSwingCountOn,
         summary: `Deviation 10 Leg ${zzDev.d10} · 3 Leg ${zzDev.d3} · 1 Leg ${zzDev.d1}`, settings: <SwingCountSettings />,
         title: "10 Leg / 3 Leg / 1 Leg numbers, HH / HL / LH / LL tags and the zigzag lines" },
+      { key: "tags", label: "Swing tags", aria: "Show swing tags", checked: swingTagsOn, onChange: setSwingTagsOn,
+        title: "HH / HL / LH / LL beside each swing number" },
       { key: "labels", label: "Swing labels", aria: "Show swing labels", checked: swingLabelsOn, onChange: setSwingLabelsOn,
         title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
       { key: "levels", label: "Swing levels", aria: "Show swing levels", checked: swingLevelsOn, onChange: setSwingLevelsOn,
