@@ -163,11 +163,13 @@ def count_swings(
         # odd point, not anywhere since the protected level. Real /ES 3m: a
         # close equal to 0 came before the swing's first high, and a gap two
         # days later used it as the break.
-        a = last_even.pos
+        a = last_even.pos + 1
         ref = tent if (phase == "odd" and tent is not None and tent.kind == odd_kind) else last_odd
-        if ref is not None and ref.pos > a:
+        if ref is not None and ref.pos >= a:
+            # The odd candle's OWN close counts: a close is the candle's last price, after its
+            # high (real /ES 25m 6 Jan 2022 09:45: high 5061.00, closed 5021.50 under 4 at 5032.00).
             a = ref.pos
-        seg = close[a + 1:c.pos + 1]
+        seg = close[a:c.pos + 1]
         if not seg.size:
             return False
         if up:
@@ -610,6 +612,15 @@ def calc_swing_count(
     h, lo_ = high.to_numpy(dtype=float), low.to_numpy(dtype=float)
     cands = _candidates(open_, high, low, close, dev_10)
     big = _onto_real_extremes(count_swings(cands, c, "big"), h, lo_, c)
+    # The rules are judged again at the points' real highs / lows: a point moved onto its leg's
+    # extreme can land past the level its swing holds (real /ES 4h 7 Jun 2024: 2 moved to 5450.50
+    # over its 0 at 5438.25, with a close above it; 25m 6 Jan 2022: 6 moved under 4).
+    for _ in range(5):
+        again = _onto_real_extremes(
+            count_swings([_Pt(p["pos"], p["kind"], p["price"]) for p in big], c, "big"), h, lo_, c)
+        if [(p["pos"], p["label"], p["seq"]) for p in again] == [(p["pos"], p["label"], p["seq"]) for p in big]:
+            break
+        big = again
     big = _restart_past_held(big, c)
     small = _small_points(big, open_, high, low, close, dev_3)
     zz10 = _frame(big, high.index, lambda p: p["seq"])

@@ -838,13 +838,10 @@ JAN15_2009_1H = """
 """
 
 
-@pytest.mark.xfail(strict=True, reason="known limit: one wide candle makes the new high AND the low "
-                   "past the held level; which came first inside the candle is unknown, and recounting "
-                   "with later candles redrew finished points on live charts (full check 2026-12-13)")
 def test_a_point_moved_onto_its_real_extreme_is_judged_there():
     # Full check 2026-12-13 (real /ES 1h 15 Jan 2009): the count put 2 at 23:00 (938.25); moved onto
     # the leg's real low, the 03:00 outside candle (high 948.75, low 935.50, close 938.00), it sits
-    # past the 0 at 938.25. 7 charts in ~32,000 (2008-2026). Left as is: see the xfail reason.
+    # past the 0 at 938.25. Fixed 2026-12-13: the high candle's own close now counts as a break.
     rows = [[float(x) for x in r.split()] for r in JAN15_2009_1H.replace("\n", "|").split("|") if r.strip()]
     df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
                       index=pd.date_range("2009-01-14 18:00", periods=len(rows), freq="60min"))
@@ -947,3 +944,34 @@ def test_a_10_leg_point_sits_on_its_own_legs_real_extreme():
         else:
             assert leg["high"].max() <= a.price, (a.Index, a.price, leg["high"].max())
     assert ((zz10["type"] == "L") & (zz10["price"] == 5368.0)).any()
+
+
+# Real /ES 25m, Globex 5 Jan 2022 18:05 ET to 6 Jan 17:00 ET (sir's 31 dates, 2026-12-13).
+JAN6_2022_25M = """
+5041.25 5048.25 5034.5 5048.25 | 5048.25 5050 5045.75 5049 | 5049 5055.75 5049 5053.75 | 5053.75 5055.75 5046.75 5046.75
+5046.75 5052.5 5044.25 5044.5 | 5044.25 5055.5 5041.75 5055.25 | 5055 5055.75 5049.25 5051 | 5051 5051.5 5043.75 5046.5
+5046.75 5047 5040.75 5042.5 | 5042.25 5047 5039.5 5041 | 5041 5043.75 5039 5042.5 | 5042.25 5042.25 5026.25 5026.75
+5026.75 5028.5 5026 5026.75 | 5026.75 5027 5020.75 5022.5 | 5022.5 5026.5 5020.75 5026 | 5026 5029.5 5024.5 5027.5
+5027.5 5029 5024.25 5027.5 | 5027.5 5028.25 5021.25 5025 | 5025.25 5030.75 5024.5 5028.5 | 5028.5 5037.5 5027 5037.5
+5037.75 5048.5 5036.5 5048.5 | 5048.75 5049.5 5038.5 5046.25 | 5046 5048.5 5033 5036.5 | 5036.5 5041.75 5032 5041.5
+5041.75 5047 5037.25 5044.5 | 5044.5 5046.5 5037.25 5039.75 | 5039.75 5047 5036.5 5045.75 | 5045.75 5052.5 5045.5 5050.75
+5051 5055.25 5046 5048 | 5048.25 5052.5 5044.25 5044.75 | 5044.5 5048.25 5040.75 5041.25 | 5041 5050 5041 5049.25
+5049.25 5050 5039.5 5044.5 | 5044.25 5045.75 5039.5 5043.5 | 5043.5 5050.5 5042 5048 | 5048.25 5049 5042.25 5045
+5045 5048.5 5042.75 5046 | 5046.25 5064.75 5038 5060.5 | 5060.5 5061 5019.5 5021.5 | 5021.5 5052.25 5014.75 5048.25
+5048.25 5057.75 5043.5 5047.75 | 5047.75 5060.25 5041.25 5052 | 5051.75 5052 5040.75 5048 | 5047.75 5057.75 5044.5 5053
+5053 5062 5049.5 5058.5 | 5058.5 5068.5 5053 5057.25 | 5057.25 5060.25 5045.75 5046.5 | 5046.75 5052 5044.5 5050
+5050 5056.75 5043 5046.5 | 5046.5 5052.75 5043.75 5050.25 | 5050.25 5062.25 5050.25 5057 | 5057 5059.5 5042.75 5044
+5043.75 5046.25 5031.5 5039.75 | 5040 5046.5 5038.75 5046 | 5046 5047.25 5042.75 5045.75 | 5045.75 5047.75 5045.75 5046.5
+"""
+
+
+def test_the_close_of_the_candle_that_made_the_high_can_end_the_swing():
+    # 6 Jan 2022 25m: rising swing holds 4 (5032.00); the 09:45 candle (high 5061.00) CLOSED at
+    # 5021.50, below 4 -- a candle's close is its last price, after its high, so the swing ends
+    # there. The break check started after that candle and missed its own close: 6 sat at 5014.75.
+    rows = [[float(x) for x in r.split()] for r in JAN6_2022_25M.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2022-01-05 18:05", periods=len(rows), freq="25min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _closed_past_held(zz10, df["close"]) == []
+    assert _legs_too_small(zz10, 0.0010) == []
