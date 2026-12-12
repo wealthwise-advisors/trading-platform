@@ -248,18 +248,18 @@ class TestNewestPointIsNotLate:
     15:50's close -- sir's rules make 7559 point 3 there and then."""
 
     def test_the_high_at_7559_shows_on_the_last_candles(self):
-        # Point 9 since the audit fix (2026-12-11): C is counted from its 0 (12:40); the 13:20-15:50
-        # rally's higher highs / higher lows are its 10 Leg points, each leg the 10 Leg size or more.
+        # Point 5 since the long-leg split was removed (2026-12-12, it repainted on a live chart):
+        # C is counted from its 0 (12:40): 12:55, 13:20, 14:50, 15:05, 15:50.
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         c = zz10[zz10["swing"] == 3]
-        top = c[c["label"] == "9"]
+        top = c[c["label"] == "5"]
         assert list(top.index.strftime("%H:%M")) == ["15:50"]
         assert top["price"].iloc[0] == 7559.0
 
-    def test_the_pullback_after_it_is_shown_as_the_forming_point_10(self):
+    def test_the_pullback_after_it_is_shown_as_the_forming_point_6(self):
         zz10, _ = _nov10(NOV10 + NOV10_PM)
         last = zz10.iloc[-1]
-        assert (last["label"], last["type"], last["price"]) == ("10", "L", 7542.0)
+        assert (last["label"], last["type"], last["price"]) == ("6", "L", 7542.0)
         assert _legs_too_small(zz10, 0.0010) == []
 
 
@@ -737,12 +737,6 @@ def test_no_swing_is_only_a_0():
         df = _es_like(seed)
         zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
         assert all((g["label"] != "0").any() for _, g in zz10.groupby("swing")), seed
-    # Inside a long leg the first move (2 pts, under the 10 Leg size) is no swing: a close back at
-    # the start moves the start, it does not flip.
-    cands = [_Pt(0, "L", 1572.0), _Pt(8, "H", 1574.0), _Pt(49, "L", 1572.0)]
-    close = np.interp(np.arange(50), [0, 8, 49], [1572.0, 1574.0, 1572.0])
-    out = count_swings(cands, close, split=np.ones(50, dtype=bool), min_move=0.0015)
-    assert {d["seq"] for d in out} == {1} and [d["label"] for d in out] == ["0"]
 
 
 def test_the_newest_1_leg_point_sits_on_the_real_extreme():
@@ -755,3 +749,126 @@ def test_the_newest_1_leg_point_sits_on_the_real_extreme():
     low = high - 3
     pts = [(idx[0], "L", 5902.0, True), (idx[2], "H", 5910.25, False)]
     assert _last_onto_extreme(pts, high, low)[-1][:3] == (idx[1], "H", 5911.25)
+
+
+# Real /ES 1h, Globex 15 May 2025 18:00 ET to 16 May 16:00 ET (audit 2026-12-12).
+MAY16_2025_1H = [
+    ("15 18:00", 5935.0, 5936.0, 5930.75, 5931.25),
+    ("15 19:00", 5931.25, 5936.75, 5930.5, 5936.0),
+    ("15 20:00", 5936.0, 5940.0, 5924.5, 5925.5),
+    ("15 21:00", 5925.25, 5928.75, 5923.0, 5926.75),
+    ("15 22:00", 5926.75, 5934.0, 5925.0, 5933.0),
+    ("15 23:00", 5932.75, 5935.75, 5931.75, 5933.0),
+    ("16 00:00", 5933.0, 5935.75, 5932.0, 5933.0),
+    ("16 01:00", 5932.75, 5934.25, 5930.25, 5930.5),
+    ("16 02:00", 5930.75, 5936.25, 5927.25, 5929.0),
+    ("16 03:00", 5929.25, 5945.75, 5927.25, 5944.25),
+    ("16 04:00", 5944.0, 5952.5, 5943.25, 5948.5),
+    ("16 05:00", 5948.75, 5950.25, 5944.75, 5945.25),
+    ("16 06:00", 5945.5, 5952.25, 5943.0, 5948.5),
+    ("16 07:00", 5948.5, 5956.5, 5946.75, 5954.75),
+    ("16 08:00", 5954.75, 5958.0, 5944.75, 5945.25),
+    ("16 09:00", 5945.25, 5951.25, 5931.75, 5945.0),
+    ("16 10:00", 5945.0, 5948.25, 5924.75, 5936.5),
+    ("16 11:00", 5936.75, 5948.5, 5935.75, 5942.25),
+    ("16 12:00", 5942.5, 5957.25, 5941.0, 5954.5),
+    ("16 13:00", 5954.75, 5967.25, 5953.25, 5960.5),
+    ("16 14:00", 5960.5, 5972.75, 5958.75, 5968.0),
+    ("16 15:00", 5968.0, 5977.5, 5964.25, 5975.25),
+    ("16 16:00", 5975.25, 5975.5, 5938.5, 5948.5),
+]
+
+
+def test_the_first_swing_is_never_only_its_0():
+    # Audit 2026-12-12 (real /ES 1h 16 May 2025): "0" at 19:00 5930.50, the 20:00 candle made
+    # 5940.00 and closed at 5925.50 -- the count flipped before its 1 stood and 5930.50 was a swing
+    # alone. With no point yet no swing ends: the start moves to the top.
+    idx = pd.to_datetime([f"2025-05-{r[0]}" for r in MAY16_2025_1H])
+    df = pd.DataFrame([r[1:] for r in MAY16_2025_1H], index=idx, columns=["open", "high", "low", "close"])
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert all((g["label"] != "0").any() for _, g in zz10.groupby("swing"))
+    assert zz10["swing"].iloc[0] == 1
+
+
+# Real /ES 5m, 15 Dec 2021 18:00 ET to 16 Dec 01:30 ET, every 5 minutes: open high low close.
+DEC15_2021_5M = """
+    5055.5 5060.5 5054.25 5059.5 | 5059.75 5061.75 5059 5059.5 | 5059.5 5062.75 5058.75 5062.5 | 5062.5 5063.75 5061.5 5063.75 | 5063.75 5064.75 5062.75 5063.25
+    5063.5 5064 5062.25 5063 | 5063.25 5064.25 5062.5 5063.25 | 5063.25 5063.25 5057.5 5058.75 | 5058.75 5060.25 5058.75 5059.5 | 5059.75 5062 5059.25 5061.5
+    5061.5 5062.25 5059 5060.25 | 5060 5061 5059.5 5060.75 | 5060.75 5060.75 5055.75 5056 | 5056.25 5057.75 5054.5 5055.25 | 5055.25 5057.25 5054.5 5055
+    5055.25 5057 5053.75 5054.75 | 5054.25 5056 5053.5 5056 | 5056 5056.25 5054.25 5055.25 | 5055.25 5057.25 5054.5 5056.75 | 5056.75 5057.75 5056.5 5057.5
+    5057.5 5060 5057.25 5058.5 | 5058.5 5059.5 5058.5 5058.75 | 5058.75 5059.25 5057 5057.5 | 5057.25 5057.75 5056 5056.25 | 5056.25 5058.25 5055.75 5057.75
+    5057.5 5057.75 5055.5 5055.75 | 5055.75 5057.75 5055.5 5057.25 | 5057.5 5057.75 5055.25 5055.5 | 5055.75 5058.5 5055.75 5058 | 5058 5058.25 5057 5057.75
+    5057.75 5060.25 5057.75 5060 | 5060.25 5060.25 5057.25 5057.75 | 5057.75 5058.25 5056.5 5057.25 | 5057 5057 5052.75 5053 | 5053 5053.75 5050 5051
+    5051 5052.5 5049.75 5051.25 | 5051 5053.75 5051 5053.25 | 5053.5 5053.75 5052.25 5052.75 | 5052.5 5054 5052 5054 | 5054.25 5058.5 5054 5057.25
+    5057.25 5058.5 5057 5057.5 | 5057.5 5058 5056.75 5057.25 | 5057.25 5057.5 5055.75 5055.75 | 5055.75 5056.5 5055 5055.5 | 5055.5 5055.75 5054.5 5055.25
+    5055.5 5056.75 5054.5 5054.75 | 5054.5 5056.25 5054.25 5055.5 | 5055.25 5057.5 5055 5056.5 | 5056.5 5057 5056 5056.25 | 5056.25 5057.75 5056.25 5057.75
+    5058 5058.25 5056.25 5056.5 | 5056.75 5057.5 5056.5 5057 | 5056.75 5057.75 5056.5 5056.75 | 5057 5057 5055.5 5056.25 | 5056.25 5058 5055.75 5057.25
+    5057.25 5059.75 5057.25 5058.75 | 5058.75 5059 5058.25 5058.5 | 5058.25 5059.25 5058.25 5058.75 | 5058.75 5059.75 5058 5058.25 | 5058.5 5059.5 5058 5059
+    5059 5062 5058.75 5060.25 | 5060 5062 5059.75 5061 | 5061 5061 5060 5060.75 | 5060.5 5061 5059.75 5060.25 | 5060.25 5060.75 5058.75 5060.5
+    5060.5 5062.75 5060.25 5061.75 | 5062 5062.25 5061 5062.25 | 5062.25 5062.5 5061.75 5062.25 | 5062.25 5063 5062 5062.5 | 5062.5 5062.5 5061.75 5062
+    5062 5062.75 5062 5062 | 5062 5063.25 5061.5 5063.25 | 5063.25 5063.75 5007 5063.25 | 5063.25 5063.75 5061.75 5062 | 5061.75 5063.25 5061.5 5062.25
+    5062.75 5063.25 5062.25 5063 | 5063 5063.75 5062.25 5062.25 | 5062.5 5063.75 5062.5 5063.5 | 5063.75 5067.25 5063.75 5066 | 5066 5067.5 5066 5066.25
+    5066.25 5066.5 5065.25 5065.5 | 5065.5 5068.25 5065.5 5067 | 5067 5068.25 5066.75 5067.75 | 5067.75 5067.75 5066.75 5067.75 | 5067.75 5068.75 5066.75 5068
+    5068 5070.75 5068 5070 | 5069.75 5070 5068.5 5070 | 5070 5070.5 5069.25 5070.5 | 5070.75 5071 5069.75 5069.75 | 5070.25 5072.75 5070 5070.75
+    5070.5 5071 5068.75 5069.25
+"""
+
+
+def _closed_past_held(zz10, close):
+    """Even points of a swing whose previous even (or 0) was closed beyond after the odd point
+    between them: the swing should have ended there."""
+    bad, pts = [], list(zz10.itertuples())
+    for k, p in enumerate(pts[:-2]):
+        a, odd, b = p, pts[k + 1], pts[k + 2]
+        if b.swing != odd.swing or not b.label.isdigit() or int(b.label) % 2 or b.label == "0":
+            continue
+        cl = close[(close.index > odd.Index) & (close.index <= b.Index)]
+        if ((cl < a.price) if a.type == "L" else (cl > a.price)).any():
+            bad.append((a.Index, b.Index))
+    return bad
+
+
+def test_no_even_point_sits_past_a_close_beyond_the_last():
+    # Audit 2026-12-12 (real /ES 5m 15 Dec 2021): the long-leg recount lost the 20:55 low (5049.75)
+    # and the "2" of a rising swing, moved onto it, sat under its 0 (5053.50) after 20:45 closed at
+    # 5053.00. Gone with the long-leg split; no even point may sit past a close beyond the last.
+    rows = [[float(x) for x in r.split()] for r in DEC15_2021_5M.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2021-12-15 18:00", periods=len(rows), freq="5min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _closed_past_held(zz10, df["close"]) == []
+
+
+# Real /ES 1h, Globex 14 Jan 2009 18:00 ET to 15 Jan 16:00 ET (full-check case, 2026-12-13).
+JAN15_2009_1H = """
+    940.5 943.25 938.25 942.25 | 942.25 943.5 940.75 941.25 | 941.5 943.0 939.0 939.75 | 940.0 941.75 939.75 940.5
+    940.5 941.25 938.75 938.75 | 939.0 940.0 938.25 939.5 | 939.5 940.25 938.75 939.75 | 939.5 941.25 938.5 940.75
+    940.75 945.25 939.25 945.25 | 945.25 948.75 935.5 938.0 | 938.0 944.75 936.5 944.0 | 944.0 946.75 941.5 945.75
+    945.75 949.25 940.75 945.5 | 945.5 946.75 936.75 939.25 | 939.0 948.0 938.0 945.25 | 945.5 946.25 932.0 936.0
+    935.75 938.0 923.0 926.5 | 926.75 931.5 925.75 927.75 | 927.75 929.25 920.0 924.25 | 924.0 941.5 923.75 939.75
+    939.75 955.75 938.5 949.0 | 949.0 953.5 936.25 948.25 | 948.0 950.75 945.0 948.25
+"""
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: one wide candle makes the new high AND the low "
+                   "past the held level; which came first inside the candle is unknown, and recounting "
+                   "with later candles redrew finished points on live charts (full check 2026-12-13)")
+def test_a_point_moved_onto_its_real_extreme_is_judged_there():
+    # Full check 2026-12-13 (real /ES 1h 15 Jan 2009): the count put 2 at 23:00 (938.25); moved onto
+    # the leg's real low, the 03:00 outside candle (high 948.75, low 935.50, close 938.00), it sits
+    # past the 0 at 938.25. 7 charts in ~32,000 (2008-2026). Left as is: see the xfail reason.
+    rows = [[float(x) for x in r.split()] for r in JAN15_2009_1H.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2009-01-14 18:00", periods=len(rows), freq="60min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _closed_past_held(zz10, df["close"]) == []
+    assert _legs_too_small(zz10, 0.0010) == []
+
+
+def test_the_first_leg_of_a_chart_is_a_full_10_leg_move():
+    # Full check 2026-12-13 (real /ES 5m 29 Jan 2008 18:00): the count's start (the lowest low before
+    # the first turn) was 1.25 pts under the first high -- under the 10 Leg size (1.47) -- yet it
+    # stood as 0 and the high as 1. The first leg needs the 10 Leg size like every other.
+    df = _bars_through([5000, 5001.5, 5001, 5002, 4970, 4990, 4960], step="5min")
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert _legs_too_small(zz10, 0.0010) == []

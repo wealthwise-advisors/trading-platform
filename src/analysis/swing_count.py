@@ -83,18 +83,12 @@ def count_swings(
     close: np.ndarray,
     scale: str = "big",
     origin: _Pt | None = None,
-    split: np.ndarray | None = None,
-    min_move: float = 0.0,
 ) -> list[dict]:
     """
     Walk alternating candidate turning points and tag them by the rules above.
 
     `origin` forces the starting point and direction (used for the small count
     inside one big swing); without it the first candidate is the origin.
-    `split` marks the candles of long legs (more than MAX_SMALL_WAVES small waves): there the
-    small turns are candidates too, and a turn confirms a point without the extreme candle's
-    own close being passed. `min_move` (a fraction of price, the 10 Leg size): such a small
-    turn counts only once it moves this far; smaller waves stay 3 Leg points (audit 2026-12-11).
     Returns dicts {pos, kind, price, label, seq} in time order, where `seq`
     counts the run of one direction (1 first; +1 at every flip). The last
     point still forming is included with its would-be label.
@@ -126,12 +120,6 @@ def count_swings(
 
     def v(p: _Pt) -> float:
         return s * p.price
-
-    def big_enough(a: _Pt, b: _Pt) -> bool:
-        """Outside a long leg every candidate already moved the 10 Leg size; inside one, the
-        small turns must too, or every 3 Leg wave becomes a 10 Leg point (audit 2026-12-11:
-        58% of 1m legs under the 10 Leg size, 2008-2026)."""
-        return split is None or not split[b.pos] or abs(b.price - a.price) >= min_move * a.price
 
     def closes_beyond(a: int, b: int, level: float) -> bool:
         """Some close in bars (a, b] is beyond `level` in v space.
@@ -182,6 +170,12 @@ def count_swings(
             top = tent
         if top is None:
             top = org
+        if n == 0 and len(out) == 1:
+            # The count's first swing has no point yet: no swing ends, the start moves to the top
+            # (audit 2026-12-12, real /ES 1h 16 May 2025: "0" at 19:00 5930.50 was a swing alone).
+            shown.discard(org.pos)
+            out.pop()
+            seq -= 1
         seq += 1
         up = not up
         s = -s
@@ -207,7 +201,7 @@ def count_swings(
         """Even phase: the best odd candidate so far took out the last odd and
         some close beyond the last odd came after the even point, by bar `end`."""
         return (best_odd is not None and tent is not None and last_odd is not None
-                and v(best_odd) > v(last_odd) and big_enough(tent, best_odd)
+                and v(best_odd) > v(last_odd)
                 and closes_beyond(tent.pos - 1, end, v(last_odd)))
 
     def promote_best_odd() -> None:
@@ -246,28 +240,13 @@ def count_swings(
                 valid = last_odd is None or (
                     v(tent) > v(last_odd) and closes_beyond(last_even.pos - 1, c.pos, v(last_odd))
                 )
-                # Inside a long leg every candidate is a turn sir's close rule already confirmed
-                # (a candle closing back past the last opposite-colour close); the stricter "close
-                # back past the extreme candle's own close" left a steady slide with 12 small
-                # waves as one leg (5 Aug 2024 5m 23:00-01:20, 2026-12-09).
-                pulled_back = (closes_back(tent.pos, c.pos, s * close[tent.pos]) or bool(
-                    split is not None and split[c.pos])) and big_enough(tent, c)
+                pulled_back = closes_back(tent.pos, c.pos, s * close[tent.pos])
                 if valid and pulled_back:
                     n += 1
                     emit(tent, _label(scale, up, n), seq)
                     last_odd, tent, phase = tent, None, "even"
                     best_odd = None
                     # fall through: c is the first candidate for the pullback
-                elif (n == 0 and not big_enough(org, tent) and v(c) <= v(org)
-                        and out and out[-1]["pos"] == org.pos and out[-1]["label"] == "0"):
-                    # No point yet and the move from the start is under the 10 Leg size: no swing,
-                    # the start moves (audit 2026-12-11: a lone "0" at 2 Jan 2008 18:00, 1m).
-                    shown.discard(org.pos)
-                    out.pop()
-                    emit(c, "0", seq)
-                    org = last_even = c
-                    tent = None
-                    break
                 elif breaks(c):
                     flip(c)
                     break
@@ -289,8 +268,8 @@ def count_swings(
                 # beyond" is one move (real /ES 3m 2026-11-10: 10:48 wicked under
                 # point 3, bounced 26 points, and only the NEXT push closed beyond).
                 # The three structure flips of 2026-12-09/10 (xv, vi and the forward-leg turn) were
-                # removed after the audit of 2026-12-11: once small waves need the 10 Leg size they
-                # split no long leg, and they cut ranges into swings that stop at 1 (45% of 1m swings).
+                # removed after the audit of 2026-12-11: they cut ranges into swings that stop at 1
+                # (45% of 1m swings).
                 if best_odd is not None and c.pos > best_odd.pos:
                     best_odd = None
                 if breaks(c):
@@ -301,7 +280,7 @@ def count_swings(
             if tent is None:
                 break
             assert last_odd is not None   # the even phase begins only once an odd point exists
-            if v(c) > v(last_odd) and big_enough(tent, c) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)):
+            if v(c) > v(last_odd) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)):
                 # The new odd point is the TOP of the move since the even point,
                 # even when the candle that closed beyond came later and lower.
                 if best_odd is None or v(c) >= v(best_odd):
@@ -418,7 +397,9 @@ def _candidates(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Ser
     if f.kind == "L":
         if start.price < f.price:
             pts[0] = start
-    elif j < f.pos:
+    elif j < f.pos and f.price - start.price >= deviation * start.price:
+        # ... only when that first rise is a 10 Leg move; a smaller one is no leg, and the count
+        # starts at the first high (full check 2026-12-13, 29 Jan 2008 5m: 0 -> 1 was 1.25 pts).
         pts.insert(0, start)
     return pts
 
@@ -602,19 +583,12 @@ def _is_one_minute(index: pd.Index) -> bool:
     return bool(pd.Series(index).diff().median() == pd.Timedelta(minutes=1))
 
 
-#: A 10 Leg leg with more small (3 Leg) waves than this is split by structure (sir's "vi").
-MAX_SMALL_WAVES = 5
-MAX_SPLIT_PASSES = 6
-
-
 def _small_points(big: list[dict], open_: pd.Series, high: pd.Series, low: pd.Series,
-                  close: pd.Series, dev_3: float, fit: bool = True) -> list[dict]:
-    """The 3 Leg points inside every 10 Leg move, numbered i, ii, iii per move; each carries
-    `leg`, the index of the big point the move starts at. `fit=False` returns the raw turns,
-    unfitted -- enough to find the long legs, at a fraction of the cost."""
+                  close: pd.Series, dev_3: float) -> list[dict]:
+    """The 3 Leg points inside every 10 Leg move, numbered i, ii, iii per move."""
     small: list[dict] = []
     ends = big + [None]
-    for k, (a, b) in enumerate(zip(big, ends[1:])):
+    for a, b in zip(big, ends[1:]):
         lo = a["pos"]
         hi = b["pos"] if b is not None else len(high) - 1
         if hi - lo < 2:
@@ -627,36 +601,9 @@ def _small_points(big: list[dict], open_: pd.Series, high: pd.Series, low: pd.Se
         turns = _trigger_turns(open_.iloc[sl].to_numpy(float), high.iloc[sl].to_numpy(float),
                                low.iloc[sl].to_numpy(float), close.iloc[sl].to_numpy(float), dev_3)
         found = [{"pos": t.pos + lo, "kind": t.kind, "price": t.price} for t in turns if 0 < t.pos < hi - lo]
-        if not fit:
-            small += [dict(q, leg=k) for q in found]
-            continue
         parent = b["seq"] if b is not None else a["seq"]
-        small += [dict(q, leg=k) for q in _fit_inside(found, a, b, high, low, parent)]
+        small += _fit_inside(found, a, b, high, low, parent)
     return small
-
-
-def _in_long_legs(big: list[dict], small: list[dict]) -> list[dict]:
-    """The small points of every 10 Leg move that has more than MAX_SMALL_WAVES of them."""
-    per: dict[int, list[dict]] = {}
-    for q in small:
-        per.setdefault(q["leg"], []).append(q)
-    return [q for pts in per.values() if len(pts) > MAX_SMALL_WAVES for q in pts]
-
-
-def _merge_candidates(pts: list[_Pt]) -> list[_Pt]:
-    """Candidates in time order, one per candle, alternating high / low (of two highs in a
-    row the higher stands, of two lows the lower). On a candle with both, the one that came
-    first in the list (the 10 Leg turn) stands."""
-    out: list[_Pt] = []
-    for p in sorted(pts, key=lambda q: q.pos):
-        if out and out[-1].pos == p.pos:    # one candle holds one swing point (11 Mar 2025 1m 09:14)
-            continue
-        if out and out[-1].kind == p.kind:
-            if (p.price > out[-1].price) if p.kind == "H" else (p.price < out[-1].price):
-                out[-1] = p
-            continue
-        out.append(p)
-    return out
 
 
 def calc_swing_count(
@@ -680,22 +627,6 @@ def calc_swing_count(
     h, lo_ = high.to_numpy(dtype=float), low.to_numpy(dtype=float)
     cands = _candidates(open_, high, low, close, dev_10)
     big = _onto_real_extremes(count_swings(cands, c, "big"), h, lo_, c)
-    small = _small_points(big, open_, high, low, close, dev_3, fit=False)
-    split = np.zeros(len(c), dtype=bool)
-    # Sir, 2026-12-09 (6 Jan 2022 1m, 3 Leg i..xxii in one 10 Leg leg for 5 hours): in a 10 Leg
-    # leg with more than 5 small waves the small turns become 10 Leg candidates -- those that
-    # move the 10 Leg size (min_move) split the leg; smaller ones stay 3 Leg points.
-    for _ in range(MAX_SPLIT_PASSES):
-        long_pts = _in_long_legs(big, small)
-        wider = split.copy()
-        for k in {q["leg"] for q in long_pts}:
-            wider[big[k]["pos"]:(big[k + 1]["pos"] if k + 1 < len(big) else len(c) - 1) + 1] = True
-        merged = _merge_candidates(cands + [_Pt(q["pos"], q["kind"], q["price"]) for q in long_pts])
-        if len(merged) == len(cands) and (wider == split).all():
-            break
-        cands, split = merged, wider
-        big = _onto_real_extremes(count_swings(cands, c, "big", split=split, min_move=dev_10), h, lo_, c)
-        small = _small_points(big, open_, high, low, close, dev_3, fit=False)
     big = _restart_past_held(big, c)
     small = _small_points(big, open_, high, low, close, dev_3)
     zz10 = _frame(big, high.index, lambda p: p["seq"])
