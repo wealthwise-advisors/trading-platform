@@ -687,15 +687,22 @@ export function CandlestickChart({
   // resize-driven re-render landing mid-drag dropped the shape being drawn.
   const plotWidthPx = plotHostRef.current?.clientWidth || 1000
 
+  // Swing numbers and their HH / HL tags are spaced in price units from the price row's height at
+  // the last draw; a resize alone left them sized for the old height, and a shorter row put every
+  // tag on its number (14 Feb 2022 1m, 2026-12-13). Once Plotly has resized, draw again.
+  const [, setSizeTick] = useState(0)
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
+    let redraw: ReturnType<typeof setTimeout> | undefined
     const ro = new ResizeObserver(() => {
       window.dispatchEvent(new Event("resize"))
+      clearTimeout(redraw)
+      redraw = setTimeout(() => setSizeTick((n) => n + 1), 300)
     })
     ro.observe(el)
     if (plotWrapRef.current) ro.observe(plotWrapRef.current)
-    return () => ro.disconnect()
+    return () => { ro.disconnect(); clearTimeout(redraw) }
   }, [])
 
   // Tracks the user's current x-axis zoom (range-selector button, scroll
@@ -2963,8 +2970,12 @@ export function CandlestickChart({
     // Swing tags off (or too crowded for them): the numbers are placed and drawn without their HH / HL tag.
     if (!swingTagsOn || !showTags) for (const q of swingLabels) q.structure = undefined
     for (const lv of LEVELS) {
-      // Long numerals (xviii) grow their circle instead of spilling out of it.
-      const sizeOf = (p: (typeof swingLabels)[number]) => lv.size + Math.max(0, p.label.length - 2) * 6 * k
+      // Long numerals (xviii) grow their circle instead of spilling out of it -- up to 5 letters. Longer
+      // ones (cclxxxvii: 308 3 Leg swings in one 10 Leg leg, 7 Apr 2025 1m) made circles that covered
+      // the candles: they get a box sized to the text, as tall as the plain circle (2026-12-13).
+      const long = (p: (typeof swingLabels)[number]) => p.label.length > 5
+      const sizeOf = (p: (typeof swingLabels)[number]) => long(p) ? lv.size : lv.size + Math.max(0, p.label.length - 2) * 6 * k
+      const halfWOf = (p: (typeof swingLabels)[number]) => long(p) ? (p.label.length * lv.font * 0.62 + 8) / 2 : sizeOf(p) / 2
       const dir = (p: (typeof swingLabels)[number]) => (p.type === "H" ? 1 : -1)
       const pts = swingLabels.filter((p) => lv.pick(p) && nearShown(p.x) && (lv.name !== "3 Leg" || show3) && (lv.name !== "1 Leg" || show1))
       if (!pts.length) continue
@@ -2975,9 +2986,9 @@ export function CandlestickChart({
       const offs = numberOffsets(pts.map((p) => {
         const r = sizeOf(p) / 2
         const cx = xPx(p.x), cy = yPx(shifted(edge(p), dir(p) * (r + 5)))
-        if (!p.structure) return around(cx, cy, r, r)
+        if (!p.structure) return around(cx, cy, halfWOf(p), r)
         const reach = r + tagGap + tagH / 2          // circle centre to the tag's outer edge
-        const halfW = Math.max(r, 6 + p.structure.length * 4.5)
+        const halfW = Math.max(halfWOf(p), 6 + p.structure.length * 4.5)
         return p.type === "H"
           ? { x0: cx - halfW, x1: cx + halfW, y0: cy - reach, y1: cy + r }
           : { x0: cx - halfW, x1: cx + halfW, y0: cy - r, y1: cy + reach }
@@ -2996,24 +3007,34 @@ export function CandlestickChart({
         const r = sizeOf(p) / 2, o = out.get(p) ?? 0
         const px = xPx(p.x)
         if (px < -80 || px > plotAreaPx + 80) continue     // off screen: nothing to keep clear of
-        taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5 + o))), r, r))
+        taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (r + 5 + o))), halfWOf(p), r))
         if (p.structure) {
           taken.push(around(xPx(p.x), yPx(shifted(edge(p), dir(p) * (sizeOf(p) + 5 + o + tagGap))), 6 + p.structure.length * 4.5, tagH / 2))
         }
       }
+      const circles = pts.filter((p) => !long(p))
       data.push({
         type: "scatter", mode: "text+markers",
-        x: pts.map((p) => p.x),
-        y: pts.map((p) => shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0)))),
-        marker: { symbol: "circle", size: pts.map(sizeOf), color: lv.fill,
+        x: circles.map((p) => p.x),
+        y: circles.map((p) => shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0)))),
+        marker: { symbol: "circle", size: circles.map(sizeOf), color: lv.fill,
                   line: { color: INK, width: lv.ring } },   // white ring, no green / red (user, 2026-12-12)
-        text: pts.map((p) => p.label), textposition: "middle center",
+        text: circles.map((p) => p.label), textposition: "middle center",
         textfont: { color: "white", size: lv.font, family: "Arial Black, Arial" },
         // The crosshair's box names every point on the candle; a Plotly tooltip
         // here drew a second box on top of it (2026-11-13).
         showlegend: false, cliponaxis: false, hoverinfo: "skip",
         xaxis: "x", yaxis: "y",
       } as unknown as Data)
+      for (const p of pts.filter(long)) {
+        annotations.push({
+          x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0))), yref: "y",
+          text: p.label, showarrow: false, yanchor: "middle",
+          font: { size: lv.font, color: "white", family: "Arial Black, Arial" },
+          bgcolor: lv.fill, bordercolor: INK, borderwidth: lv.ring,
+          borderpad: Math.max(1, (lv.size - lv.font * 1.3) / 2 - lv.ring),
+        } as Partial<Annotations>)
+      }
       // HH / HL / LH / LL as a coloured tag beyond the circle, on every level: the 1 Leg a, b
       // had none and read as untagged candles (2026-12-09). At any row height: under 220 px they
       // were all dropped, and three rows of swing titles crossed that (2026-12-11, "vacant candles").
