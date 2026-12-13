@@ -15,7 +15,9 @@ const COUNTS = ["All", "10 Leg", "3 Leg", "1 Leg"] as const
 /** "Swing E · 10 Leg 13 (high)": the swing small above, the point below. */
 function Stacked({ text }: { text: string }) {
   const k = text.indexOf(" · ")
-  return k < 0 ? <>{text}</> : <><div className="text-xs text-muted-foreground">{text.slice(0, k)}</div>{text.slice(k + 3)}</>
+  // the point's name ("3 Leg liv") in a face whose "l" has a tail, not the UI font's "I" look-alike (2026-12-13)
+  const num = { fontFamily: "Trebuchet MS, Consolas, monospace" }
+  return k < 0 ? <span style={num}>{text}</span> : <><div className="text-xs text-muted-foreground" style={num}>{text.slice(0, k)}</div><span style={num}>{text.slice(k + 3)}</span></>
 }
 
 export function DivergencesTable({ data, note }: { data: TimeframeDivergences | null; note?: string }) {

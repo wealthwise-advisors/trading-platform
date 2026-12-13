@@ -2973,6 +2973,8 @@ export function CandlestickChart({
       // Long numerals (xviii) grow their circle instead of spilling out of it -- up to 5 letters. Longer
       // ones (cclxxxvii: 308 3 Leg swings in one 10 Leg leg, 7 Apr 2025 1m) made circles that covered
       // the candles: they get a box sized to the text, as tall as the plain circle (2026-12-13).
+      // 3 Leg numerals in a face whose "l" (50) has a tail: in Arial Black "liv" read as "Iiv" (user, 2026-12-13)
+      const numeralFont = lv.name === "3 Leg" ? "Trebuchet MS, Consolas, monospace" : "Arial Black, Arial"
       const long = (p: (typeof swingLabels)[number]) => p.label.length > 5
       const sizeOf = (p: (typeof swingLabels)[number]) => long(p) ? lv.size : lv.size + Math.max(0, p.label.length - 2) * 6 * k
       const halfWOf = (p: (typeof swingLabels)[number]) => long(p) ? (p.label.length * lv.font * 0.62 + 8) / 2 : sizeOf(p) / 2
@@ -3020,7 +3022,7 @@ export function CandlestickChart({
         marker: { symbol: "circle", size: circles.map(sizeOf), color: lv.fill,
                   line: { color: INK, width: lv.ring } },   // white ring, no green / red (user, 2026-12-12)
         text: circles.map((p) => p.label), textposition: "middle center",
-        textfont: { color: "white", size: lv.font, family: "Arial Black, Arial" },
+        textfont: { color: "white", size: lv.font, family: numeralFont },
         // The crosshair's box names every point on the candle; a Plotly tooltip
         // here drew a second box on top of it (2026-11-13).
         showlegend: false, cliponaxis: false, hoverinfo: "skip",
@@ -3030,7 +3032,7 @@ export function CandlestickChart({
         annotations.push({
           x: p.x, xref: "x", y: shifted(edge(p), dir(p) * (sizeOf(p) / 2 + 5 + (out.get(p) ?? 0))), yref: "y",
           text: p.label, showarrow: false, yanchor: "middle",
-          font: { size: lv.font, color: "white", family: "Arial Black, Arial" },
+          font: { size: lv.font, color: "white", family: numeralFont },
           bgcolor: lv.fill, bordercolor: INK, borderwidth: lv.ring,
           borderpad: Math.max(1, (lv.size - lv.font * 1.3) / 2 - lv.ring),
         } as Partial<Annotations>)

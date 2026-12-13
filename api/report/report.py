@@ -440,7 +440,8 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
                                         line=dict(color=color, width=1.6)),
                             text=pts["label"],
                             textposition="middle center",
-                            textfont=dict(color="white", size=10, family="Arial"),
+                            # "l" (50) with a tail: in Arial "liv" read as "Iiv" (2026-12-13)
+                            textfont=dict(color="white", size=10, family="Trebuchet MS, Consolas, monospace"),
                             showlegend=False,
                             hovertemplate=f"<b>{'High' if ptype=='H' else 'Low'} (3L) %{{text}}</b><br>%{{x}}<br>@ %{{y:.2f}}<extra></extra>",
                         ), row=1, col=1)

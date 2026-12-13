@@ -179,6 +179,14 @@ def count_swings(
     def flip(c: _Pt) -> None:
         nonlocal seq, up, s, odd_kind, n, last_odd, last_even, tent, phase, org, best_odd
         best_odd = None
+        # A forming odd point that already closed beyond the last odd is that swing's next number:
+        # the break is its turn back (6 Jan 2022 30m: 5 at 09:30 5064.75 closed above 3 earlier, then
+        # its own candle closed under 4 -- it was drawn as the next swing's "0" and the 5 was lost).
+        if (tent is not None and phase == "odd" and tent.kind == odd_kind and last_odd is not None
+                and v(tent) > v(last_odd) and closes_beyond(last_even.pos - 1, c.pos, v(last_odd))):
+            n += 1
+            emit(tent, _label(scale, up, n), seq)
+            last_odd = tent
         # New origin: the top of the run that just failed.
         top = last_odd
         if tent is not None and phase == "odd" and (top is None or v(tent) > v(top)):
@@ -370,19 +378,56 @@ def _trigger_turns(open_: np.ndarray, high: np.ndarray, low: np.ndarray, close: 
             # ... and CLOSED beyond it: a wick alone does not count (real /ES 1h
             # 2026-11-11 09:00 wicked to 7593.25 but closed 7608.25, above the low).
             if after and ((close[q] > p.price) if kind == "H" else (close[q] < p.price)):
-                lo_ = pts[-2].pos + 1 if len(pts) > 1 else 0
+                # never back onto the stretch's first candle: within a leg that is the 10 Leg point's
+                # own candle (24 Feb 2022 1m: the 13:20 low moved onto 5's candle and was lost, 2026-12-13)
+                lo_ = pts[-2].pos + 1 if len(pts) > 1 else 1
                 p = _Pt(q, kind, float(high[q] if kind == "H" else low[q]))
                 if q > lo_:
                     other = low[lo_:q] if kind == "H" else high[lo_:q]
                     m = lo_ + int(np.argmin(other) if kind == "H" else np.argmax(other))
                     moved = _Pt(m, pts[-1].kind, float(other[m - lo_]))
+                    # Moving back would leave the last point's real extreme for a worse price: it keeps
+                    # its candle and this one takes the best candle after it (9 Mar 2022 1m: the 00:35
+                    # low 4535.25 went back to 00:33's 4536.75 and its bounce vanished, 2026-12-13).
+                    worse = (moved.price > pts[-1].price) if pts[-1].kind == "L" else (moved.price < pts[-1].price)
+                    if worse and k > q:
+                        seg2 = high[q + 1:k + 1] if kind == "H" else low[q + 1:k + 1]
+                        j2 = q + 1 + int(np.argmax(seg2) if kind == "H" else np.argmin(seg2))
+                        p2 = _Pt(j2, kind, float(seg2[j2 - q - 1]))
+                        if abs(p2.price - pts[-1].price) >= deviation * pts[-1].price:
+                            pts.append(p2)
+                            return
                     if abs(p.price - moved.price) < deviation * moved.price:
+                        # too small once moved back -- the other way first: the last point keeps its
+                        # candle and this one takes the best candle after it (10 Mar 2022 3m: 04:15 low
+                        # 4617.00, 04:18 high 4619.75 was deleted, 2026-12-13)
+                        beyond = len(pts) > 1 and ((p.price > pts[-2].price) if kind == "H" else (p.price < pts[-2].price))
+                        if k > q and not beyond:
+                            seg2 = high[q + 1:k + 1] if kind == "H" else low[q + 1:k + 1]
+                            j2 = q + 1 + int(np.argmax(seg2) if kind == "H" else np.argmin(seg2))
+                            p2 = _Pt(j2, kind, float(seg2[j2 - q - 1]))
+                            if abs(p2.price - pts[-1].price) >= deviation * pts[-1].price:
+                                pts.append(p2)
+                                return
                         pts.pop()                    # too small a turn once moved: no turn
                         add(kind, k)
                         return
                     pts[-1] = moved
                     pts.append(p)
                 else:
+                    # No candle before it in its move: the last point keeps its candle and this one
+                    # takes the best candle after it, when that is still a turn (6 Jan 2022 20m: a
+                    # 7.5 pt pullback at 22:20 vanished with the high its own candle made, 2026-12-13).
+                    beyond = len(pts) > 1 and ((p.price > pts[-2].price) if kind == "H" else (p.price < pts[-2].price))
+                    if k > q and not beyond:   # past the point before, the move went on: it extends
+                        seg2 = high[q + 1:k + 1] if kind == "H" else low[q + 1:k + 1]
+                        j2 = q + 1 + int(np.argmax(seg2) if kind == "H" else np.argmin(seg2))
+                        p2 = _Pt(j2, kind, float(seg2[j2 - q - 1]))
+                        if abs(p2.price - pts[-1].price) >= deviation * pts[-1].price:
+                            pts.append(p2)
+                        # too small for now: the point stays and a later trigger places the turn
+                        # (14 Feb 2022 3m: 12:12's high was dropped at 12:15, the dip went on to 12:18)
+                        return
                     pts.pop()
                     add(kind, k)
                 return
@@ -424,7 +469,9 @@ def _candidates(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Ser
         # A chart that opens falling: the highest high before that first low is the 0 of a
         # falling swing, when the fall is a 10 Leg move -- the mirror of the start low below
         # (16 May 2023 1m: 4430 -> 4410 over nine hours had no point at all, 2026-12-13).
-        k = int(np.argmax(high.to_numpy()[: pts[0].pos + 1]))
+        # from the candles BEFORE the low's own: an outside candle's high came after its low (12 Oct 2022
+        # 1h: 20:00 low 3937.75 then high 3957.75 hid the fall from 18:00 3949.50, 2026-12-13)
+        k = int(np.argmax(high.to_numpy()[: pts[0].pos])) if pts[0].pos else 0
         if k < pts[0].pos and float(high.iloc[k]) - pts[0].price >= deviation * float(high.iloc[k]):
             pts.insert(0, _Pt(k, "H", float(high.iloc[k])))
     elif j < f.pos and f.price - start.price >= deviation * start.price:
@@ -447,7 +494,49 @@ def _frame(points: list[dict], index: pd.Index, swing_of) -> pd.DataFrame:
     return df[["price", "type", "swing", "sub", "label", "structure"]]
 
 
-def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low: pd.Series, parent: int) -> list[dict]:
+
+def _fit_turns(majors: pd.DataFrame, minors: pd.DataFrame, high: pd.Series, low: pd.Series,
+               deviation: float = 0.0) -> list:
+    """Majors and minors alternating, each minor on the real extreme between its neighbours. A turn on
+    a candle its neighbour holds moves to the best candle beside it; with none it goes (2026-12-13)."""
+    pts = _alternate_with_majors(majors, minors, keep_shared=True)
+    gone = set()
+    for i in range(1, len(pts)):
+        t, kind, _, major = pts[i]
+        if major or pts[i - 1][0] != t:
+            continue
+        nxt = pts[i + 1][0] if i + 1 < len(pts) else None
+        span = high.index[(high.index > t) & ((high.index < nxt) if nxt is not None else True)]
+        if len(span):            # the best candle beside it, even a shade less extreme than the shared one
+            bt = high.loc[span].idxmax() if kind == "H" else low.loc[span].idxmin()
+            pts[i] = (bt, kind, float(high.loc[bt] if kind == "H" else low.loc[bt]), False)
+        else:
+            gone.add(t)
+    if gone:
+        pts = _snap_to_extremes(_alternate_with_majors(majors, minors[~minors.index.isin(gone)]), high, low)
+    else:
+        pts = _snap_to_extremes(pts, high, low)
+    # A move under the level's size after the moves above is no turn: the small point and its partner
+    # go, keeping the extremes (10 Mar 2022 2m: ii 2.25 pts over i, 3 Leg size 2.31, 2026-12-13).
+    while deviation > 0:
+        k = next((i for i in range(1, len(pts)) if not pts[i][3] and not pts[i - 1][3]
+                  and abs(pts[i][2] - pts[i - 1][2]) < deviation * pts[i - 1][2]), None)
+        if k is None:
+            k = next((i for i in range(1, len(pts)) if not pts[i][3]
+                      and abs(pts[i][2] - pts[i - 1][2]) < deviation * pts[i - 1][2]), None)
+            if k is None:
+                break
+            nb = k + 1 if k + 1 < len(pts) and not pts[k + 1][3] else None
+            if nb is None:
+                break
+            del pts[k:nb + 1]
+        else:
+            del pts[k - 1:k + 1]
+        pts = _snap_to_extremes(pts, high, low)
+    return pts
+
+def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low: pd.Series, parent: int,
+                deviation: float = 0.0) -> list[dict]:
     """
     The small points of one big move, fitted between its two big points and
     numbered i, ii, iii in order.
@@ -468,7 +557,7 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
                           index=idx[[e["pos"] for e in ends]])
     minors = pd.DataFrame({"type": [p["kind"] for p in found], "price": [p["price"] for p in found]},
                           index=idx[[p["pos"] for p in found]])
-    pts = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
+    pts = _fit_turns(majors, minors, high, low, deviation)
     # The snap above works between two neighbours, so the last point of the still-open final
     # leg was never moved (11 Apr 2025 45m: 3 Leg i at 5386.75 when 13:30 made 5372.00).
     # Back only, onto the extreme since the point before it -- as the 10 Leg points.
@@ -523,6 +612,15 @@ def _onto_real_extremes(big: list[dict], h: np.ndarray, lo: np.ndarray, c: np.nd
             ext = h if hi else lo
             start = big[k - 1]["pos"] + 1 if k else 0
             stop = big[k + 1]["pos"] if k + 1 < len(big) else n
+            # Forward only while price stays inside the leg: past a candle beyond the PREVIOUS point
+            # the move has left it (6 Jan 2022 1h: 1 at 23:00 moved past the 09:00 wick over its 0 to a
+            # 10:00 wick and dragged the points before it along -- the night became two points; sir's
+            # 11 Apr 2025 1m move 13:19 -> 13:21 stays under its 2, 2026-12-13).
+            if k:
+                prev = big[k - 1]["price"]
+                out = np.nonzero((lo[p["pos"] + 1:stop] < prev) if hi else (h[p["pos"] + 1:stop] > prev))[0]
+                if out.size:   # that candle itself still counts: its high (low) came before its close
+                    stop = p["pos"] + 2 + int(out[0])
             if stop - start < 1:
                 continue
             seg = ext[start:stop]
@@ -579,7 +677,21 @@ def _small_points(big: list[dict], open_: pd.Series, high: pd.Series, low: pd.Se
     """The 3 Leg points inside every 10 Leg move, numbered i, ii, iii per move."""
     small: list[dict] = []
     ends = big + [None]
-    for a, b in zip(big, ends[1:]):
+    legs = list(zip(big, ends[1:]))
+    # The chart's opening stretch, before its first 10 Leg point, is a leg too: its 3 Leg turns are
+    # counted from the first candle (14 Feb 2022 2h: 4776 -> 4758 -> 4780.75 before the first point
+    # was left untagged, 2026-12-13). The first candle is only the leg's start, never drawn.
+    if big and big[0]["pos"] >= 2:
+        first = big[0]
+        sl = slice(0, first["pos"] + 1)
+        opening = _trigger_turns(open_.iloc[sl].to_numpy(float), high.iloc[sl].to_numpy(float),
+                                 low.iloc[sl].to_numpy(float), close.iloc[sl].to_numpy(float), dev_3)
+        opening = [q for q in opening if 0 < q.pos < first["pos"]]
+        if opening:   # the leg starts on the other side of its first turn
+            kind = "H" if opening[0].kind == "L" else "L"
+            legs.insert(0, ({"pos": 0, "kind": kind, "price": float(high.iloc[0] if kind == "H" else low.iloc[0]),
+                             "seq": first["seq"]}, first))
+    for a, b in legs:
         lo = a["pos"]
         hi = b["pos"] if b is not None else len(high) - 1
         if hi - lo < 2:
@@ -591,9 +703,12 @@ def _small_points(big: list[dict], open_: pd.Series, high: pd.Series, low: pd.Se
         # A among them -- had no 3 Leg point (2026-11-13, "3 Leg starts at B 4").
         turns = _trigger_turns(open_.iloc[sl].to_numpy(float), high.iloc[sl].to_numpy(float),
                                low.iloc[sl].to_numpy(float), close.iloc[sl].to_numpy(float), dev_3)
-        found = [{"pos": t.pos + lo, "kind": t.kind, "price": t.price} for t in turns if 0 < t.pos < hi - lo]
+        # A turn on the leg's own end candle of the other kind is kept: _fit_turns moves it beside
+        # (6 Jan 2022 30m: 4's candle also made the next high; dropped, a 10 pt drop vanished).
+        found = [{"pos": t.pos + lo, "kind": t.kind, "price": t.price} for t in turns
+                 if 0 < t.pos < hi - lo or (t.pos == 0 and t.kind != a["kind"])]
         parent = b["seq"] if b is not None else a["seq"]
-        small += _fit_inside(found, a, b, high, low, parent)
+        small += _fit_inside(found, a, b, high, low, parent, dev_3)
     return small
 
 
@@ -673,7 +788,7 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
         sl = slice(a, hi_ + 1)
         turns = _trigger_turns(open_.iloc[sl].to_numpy(float), high.iloc[sl].to_numpy(float),
                                low.iloc[sl].to_numpy(float), close.iloc[sl].to_numpy(float), deviation)
-        found = [p for p in turns if 0 < p.pos < hi_ - a]
+        found = [p for p in turns if 0 < p.pos < hi_ - a or (p.pos == 0 and p.kind != ka)]
         if not found:
             continue
         ends = [(a, ka, pa)] + ([(b[0], b[1], b[2])] if b is not None else [])
@@ -681,7 +796,7 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
                               index=idx[[e[0] for e in ends]])
         minors = pd.DataFrame({"type": [p.kind for p in found], "price": [p.price for p in found]},
                               index=idx[[p.pos + a for p in found]])
-        snapped = _snap_to_extremes(_alternate_with_majors(majors, minors), high, low)
+        snapped = _fit_turns(majors, minors, high, low, deviation)
         if b is None:      # the chart's newest 1 Leg point, as the 3 Leg (audit 2026-12-11, 14 May 2025 15m)
             snapped = _last_onto_extreme(snapped, high, low)
         kept = [p for p in snapped if not p[3]]

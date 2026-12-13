@@ -176,7 +176,7 @@ def minor_letter(n: int) -> str:
     return spreadsheet_letter(n).lower()
 
 
-def _alternate_with_majors(majors: pd.DataFrame, minors: pd.DataFrame) -> list:
+def _alternate_with_majors(majors: pd.DataFrame, minors: pd.DataFrame, keep_shared: bool = False) -> list:
     """
     Timestamps of the minor points to keep so that majors and minors together
     alternate high/low. Majors are fixed. Two minors on one side in a row keep
@@ -193,6 +193,11 @@ def _alternate_with_majors(majors: pd.DataFrame, minors: pd.DataFrame) -> list:
         # but the line cannot turn twice on one bar.
         if stack and stack[-1][0] == t:
             if not major:
+                # keep_shared: a turn on a candle the point before already holds is kept, for the
+                # snap to move onto the best candle beside it -- dropped, its whole move vanished
+                # (6 Jan 2022 30m: 4's candle also held the next high, the 10 pt drop after was lost).
+                if keep_shared and stack[-1][1] != kind:
+                    stack.append(p)
                 continue
             if not stack[-1][3]:
                 stack.pop()

@@ -52,6 +52,9 @@ function layoutKey(axis: string) {
   return axis === "y" ? "yaxis" : `yaxis${axis.slice(1)}`
 }
 
+// Swing labels (3 Leg "liv") in a face whose "l" has a tail: in the UI font it read as "Iiv" (2026-12-13).
+const numeralFont = (s: string) => (/\bLeg\b/.test(s) ? { fontFamily: "Trebuchet MS, Consolas, monospace" } : undefined)
+
 export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras, emaClusterBox, compositeBox }: {
   hostRef: RefObject<HTMLDivElement | null>
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
@@ -401,11 +404,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
                 ))}
               </div>
             ) : l.kind === "heading" ? (
-              <div key={n} className="cdp-head font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE }}>{l.label}</div>
+              <div key={n} className="cdp-head font-semibold whitespace-nowrap" style={{ color: HEADING_PURPLE, ...numeralFont(l.label) }}>{l.label}</div>
             ) : (
               // A line with no value (a sentence) wraps instead of being cut off.
               <div key={n} className={`cdp-row flex justify-between gap-2 ${l.value ? "whitespace-nowrap" : "whitespace-normal"}`} data-tinted={l.color ? "" : undefined} style={{ color: l.color }}>
-                <span className="overflow-hidden">{l.bullet ? <span style={{ color: "#9ca3af" }}>• </span> : null}{l.label}</span>
+                <span className="overflow-hidden" style={numeralFont(l.label)}>{l.bullet ? <span style={{ color: "#9ca3af" }}>• </span> : null}{l.label}</span>
                 <span style={l.valueColor ? { color: l.valueColor, fontWeight: 600 } : undefined}>{l.value}</span>
               </div>
             ))}
