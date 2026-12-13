@@ -86,7 +86,10 @@ def run_window(start_date, end_date, session_start, session_end) -> tuple[dateti
     """
     end = datetime.combine(end_date, time_type(23, 59))
     if session_start is not None and session_end is not None and session_end < session_start:
-        return datetime.combine(start_date - timedelta(days=1), session_start), end
+        # ... and it ENDS at the close on `end_date`: running on to 23:59 pulled in the first hours
+        # of the next session (6 Jan 2022, one day: 5 Jan 5 PM -> 6 Jan 11 PM CT, 2026-12-13).
+        close = datetime.combine(end_date, session_end) - timedelta(minutes=1)
+        return datetime.combine(start_date - timedelta(days=1), session_start), close
     return datetime.combine(start_date, time_type(0, 0)), end
 
 
