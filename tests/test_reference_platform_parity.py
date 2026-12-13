@@ -199,3 +199,20 @@ def test_the_grid_does_not_move_when_the_session_window_changes(minutes):
             again = resample_ohlcv(minutes, tf, bar_anchor("ES"))
             assert list(base.index) == list(again.index), f"{tf}: grid moved"
             _ = other
+
+
+def test_the_backtest_chart_vwap_uses_each_bars_own_minute_price():
+    # Feature check 2026-12-13 (11 Apr 2025 5m): the backtest chart's VWAP used each bar's
+    # (H+L+C)/3 -- off the replay chart's (and sir's platform's) minute-built price by up to
+    # 1.4 pts. The bars carry vwap_price; the chart must accumulate that.
+    from datetime import time
+    from api.serializers import price_data_to_response
+    from src.data.resample import resample_ohlcv
+    idx = pd.date_range("2025-04-10 18:00", periods=10, freq="1min")
+    m = pd.DataFrame({"open": 100.0, "high": [110.0, 101, 102, 103, 104, 105, 106, 107, 108, 109],
+                      "low": 100.0, "close": 100.0, "volume": [10.0, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, index=idx)
+    bars = resample_ohlcv(m, "5m", time(1, 0), with_vwap_price=True)
+    vwap = price_data_to_response(bars, time(18, 0))["indicators"]["vwap"]
+    first = bars.iloc[0]
+    assert vwap[0] == pytest.approx(first["vwap_price"])
+    assert vwap[0] != pytest.approx((first.high + first.low + first.close) / 3)

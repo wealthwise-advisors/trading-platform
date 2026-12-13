@@ -353,7 +353,7 @@ def live_refresh(backtest_id: str, user=PROTECTED):
         stream_hub.watch(r.symbol)
         minutes = stream_hub.bars_1m(r.symbol, last)
         if minutes is not None:
-            built = minutes if r.timeframe == "1m" or minutes.empty else resample_ohlcv(minutes, r.timeframe, bar_anchor(r.symbol))
+            built = minutes if r.timeframe == "1m" or minutes.empty else resample_ohlcv(minutes, r.timeframe, bar_anchor(r.symbol), with_vwap_price=True)
             fresh, streamed = _apply_session(built, stored.session_start, stored.session_end), True
     if not streamed:
         try:
@@ -429,7 +429,7 @@ def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
         df = _run_minutes(stored)
         if timeframe == "1m":
             return df
-    return resample_ohlcv(df, timeframe, bar_anchor(r.symbol))
+    return resample_ohlcv(df, timeframe, bar_anchor(r.symbol), with_vwap_price=not is_daily_or_longer(timeframe))
 
 
 def _tf_minutes(tf: str) -> int:

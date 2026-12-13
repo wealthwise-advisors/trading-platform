@@ -183,9 +183,11 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
     # draw rather than plotting a fake line.
     # session_start anchors the daily reset. Without it an overnight session
     # (18:00-17:00) resets at midnight, i.e. mid-session -- see calc_vwap_bands.
+    # Each bar's own minute-built price where the bars carry it (resample_ohlcv(with_vwap_price=True)),
+    # as the replay chart and sir's platform accumulate; (H+L+C)/3 was up to 1.4 pts off (2026-12-13).
     vwap, vwap_u, vwap_l = calc_vwap_bands(
         df["high"], df["low"], df["close"], df["volume"] if "volume" in df else None,
-        session_start=session_start,
+        session_start=session_start, price=df["vwap_price"] if "vwap_price" in df else None,
     )
     # Daily and weekly bars: VWAP resets every session and each of these bars is
     # a whole session, so the line would only retrace each bar's own price. Sent

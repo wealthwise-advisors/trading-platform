@@ -115,7 +115,7 @@ class BacktestEngine:
             df = with_minute_delta(df)
         minutes = df
         if minutes_first and not df.empty:
-            df = resample_ohlcv(df, self.timeframe, bar_anchor(self.symbol))
+            df = resample_ohlcv(df, self.timeframe, bar_anchor(self.symbol), with_vwap_price=True)
         loaded = df
 
         # Filter to trading session window (applied per day across the full range).
@@ -154,7 +154,7 @@ class BacktestEngine:
                 mask = bar_times <= self.session_end
             df = frame[mask]
             if minutes_first and not df.empty:
-                df = resample_ohlcv(df, self.timeframe, bar_anchor(self.symbol))
+                df = resample_ohlcv(df, self.timeframe, bar_anchor(self.symbol), with_vwap_price=True)
             logger.info(
                 f"Session filter {self.session_start} – {self.session_end} EST: "
                 f"{len(df)} bars remain"

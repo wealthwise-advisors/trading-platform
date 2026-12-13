@@ -136,9 +136,11 @@ class TestOpeningStretch:
         idx = pd.date_range("2026-11-11 09:30", periods=n, freq="5min")
         df = pd.DataFrame({"high": c + 0.5, "low": c - 0.5, "close": c}, index=idx)
         zz10, _ = calc_swing_count(df["high"], df["low"], df["close"])
-        first = zz10.iloc[0]
-        assert first["label"] == "0" and first["type"] == "L"
-        assert first["price"] == df["low"].min()
+        # The opening fall 105 -> 95 is a 10 Leg move: a falling swing from the first high
+        # (2026-12-13); the climb then starts the next swing at that low.
+        low = zz10[zz10["price"] == df["low"].min()].iloc[0]
+        assert low["type"] == "L" and zz10.iloc[0]["type"] == "H" and zz10.iloc[0]["label"] == "0"
+        assert zz10[zz10["swing"] > low["swing"]].iloc[0]["type"] == "H"   # the climb's first high follows it
 
 
 def test_an_equal_low_is_a_break_point_2_must_stay_strictly_above():
@@ -975,3 +977,16 @@ def test_the_close_of_the_candle_that_made_the_high_can_end_the_swing():
     zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     assert _closed_past_held(zz10, df["close"]) == []
     assert _legs_too_small(zz10, 0.0010) == []
+
+
+def test_a_chart_that_opens_falling_counts_the_fall_from_its_first_high():
+    # User 2026-12-13 (16 May 2023 1m, Globex): the chart fell from 4430 at 17:00 to 4410 at 02:05
+    # with no 10 Leg-size bounce, and the count started at that low -- nine hours with no 10 Leg,
+    # 3 Leg or 1 Leg point. A rising start already gets its start low as 0; a falling one gets its
+    # start high.
+    df = _bars_through([5000, 4985, 4988, 4975, 4978, 4960, 4990, 4970], step="5min")
+    zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    first = zz10.iloc[0]
+    assert first["type"] == "H" and first["label"] == "0" and first["price"] == df["high"].iloc[:3].max()
+    assert zz10.iloc[1]["type"] == "L" and zz10.iloc[1]["label"] == "1"
+    assert len(zz3[zz3.index < zz10.index[1]]) > 0        # the 3 Leg turns inside that first fall

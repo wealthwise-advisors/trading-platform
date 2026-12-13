@@ -421,6 +421,12 @@ def _candidates(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Ser
     if f.kind == "L":
         if start.price < f.price:
             pts[0] = start
+        # A chart that opens falling: the highest high before that first low is the 0 of a
+        # falling swing, when the fall is a 10 Leg move -- the mirror of the start low below
+        # (16 May 2023 1m: 4430 -> 4410 over nine hours had no point at all, 2026-12-13).
+        k = int(np.argmax(high.to_numpy()[: pts[0].pos + 1]))
+        if k < pts[0].pos and float(high.iloc[k]) - pts[0].price >= deviation * float(high.iloc[k]):
+            pts.insert(0, _Pt(k, "H", float(high.iloc[k])))
     elif j < f.pos and f.price - start.price >= deviation * start.price:
         # ... only when that first rise is a 10 Leg move; a smaller one is no leg, and the count
         # starts at the first high (full check 2026-12-13, 29 Jan 2008 5m: 0 -> 1 was 1.25 pts).

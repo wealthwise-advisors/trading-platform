@@ -74,6 +74,8 @@ def calc_volume_avg(volume: pd.Series, length: int = 20, context: pd.Series | No
 def calc_volume_split(high: pd.Series, low: pd.Series, close: pd.Series,
                       volume: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
     """(buyer %, buyers, sellers) by sir's formula, from each bar's own volume."""
+    # float64: the CSV loads float32, which rounded a tie (x.5 contracts) the wrong way (2026-12-13)
+    high, low, close, volume = (s.astype("float64") for s in (high, low, close, volume))
     rng = high - low
     pct = ((close - low) / rng.where(rng > 0)).fillna(0.5).clip(0, 1)
     # floor(x + .5), Math.round's rule. Python's round() sends ties to even.
