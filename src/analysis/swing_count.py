@@ -132,6 +132,7 @@ def count_swings(
     last_odd: _Pt | None = None
     last_even: _Pt = org             # the protected level
     tent: _Pt | None = None
+    far_odd: _Pt | None = None       # the furthest push whose even point was closed through before it was confirmed
     best_odd: _Pt | None = None      # even phase: highest odd candidate not yet closed beyond
     phase = "odd"
 
@@ -222,7 +223,7 @@ def count_swings(
         return bool((seg > last_even.price).any())
 
     def flip(c: _Pt) -> None:
-        nonlocal seq, up, s, odd_kind, n, last_odd, last_even, tent, phase, org, best_odd
+        nonlocal seq, up, s, odd_kind, n, last_odd, last_even, tent, phase, org, best_odd, far_odd
         best_odd = None
         # A forming odd point that already closed beyond the last odd is that swing's next number:
         # the break is its turn back (6 Jan 2022 30m: 5 at 09:30 5064.75 closed above 3 earlier, then
@@ -236,6 +237,12 @@ def count_swings(
         top = last_odd
         if tent is not None and phase == "odd" and (top is None or v(tent) > v(top)):
             top = tent
+        # A push past the last odd point that no candle closed beyond is no number, but it is the run's real top:
+        # the next swing starts there (11 Mar 2014 1h: 1 at 2088.25, then 2087.00; from 2088.25 the count drew
+        # four swings of one point each).
+        if phase == "even" and far_odd is not None and top is not None and v(far_odd) > v(top) and top.pos < far_odd.pos < c.pos:
+            top = far_odd
+        far_odd = None
         if top is None:
             top = org
         if n == 0 and len(out) == 1:
@@ -265,12 +272,27 @@ def count_swings(
         if floor < j < cur:
             rewind, floor, tent = j, j, None
 
+    def even_broke_first(t: _Pt, end: int) -> bool:
+        """After the push t a candle closed through the pending even point before any closed beyond the last odd: that
+        even was never protected, so a later close beyond makes no new number (23 Jun 2009 30m: 2 at 1004.50 was
+        closed over at 03:00, under 1 only at 10:00; the rule of 25 Mar 2025 5m)."""
+        nonlocal far_odd
+        if tent is None or last_odd is None:
+            return False
+        beyond = np.nonzero(s * close[tent.pos:end + 1] > v(last_odd))[0]
+        seg = close[t.pos:end + 1]
+        through = np.nonzero((seg <= tent.price) if up else (seg > tent.price))[0]
+        broke = bool(through.size) and (not beyond.size or tent.pos + int(beyond[0]) > t.pos + int(through[0]))
+        if broke and beyond.size and (far_odd is None or far_odd.pos < last_odd.pos or v(t) > v(far_odd)):
+            far_odd = t
+        return broke
+
     def odd_confirmed_by(end: int) -> bool:
         """Even phase: the best odd candidate so far took out the last odd and
         some close beyond the last odd came after the even point, by bar `end`."""
         return (best_odd is not None and tent is not None and last_odd is not None
                 and v(best_odd) > v(last_odd)
-                and closes_beyond(tent.pos - 1, end, v(last_odd)))
+                and closes_beyond(tent.pos - 1, end, v(last_odd)) and not even_broke_first(best_odd, end))
 
     def promote_best_odd() -> None:
         """Confirm the even point; the best odd candidate becomes the forming odd."""
@@ -363,9 +385,21 @@ def count_swings(
                 again = rewind is None       # this candidate is then the new swing's
                 continue
             assert last_odd is not None   # the even phase begins only once an odd point exists
-            if v(c) > v(last_odd) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)):
+            if v(c) > v(last_odd) and closes_beyond(tent.pos - 1, c.pos, v(last_odd)) and not (
+                    best_odd is not None and even_broke_first(best_odd, c.pos)):
                 # The new odd point is the TOP of the move since the even point,
                 # even when the candle that closed beyond came later and lower.
+                if best_odd is None and high is not None and low is not None:
+                    # a candle closed through the pending even point before this push confirmed it, with no turn of its
+                    # own there (28 May 2014 45m RTH: 2 at 2128.50, 2127.75 closed under it at 15:15): the even is there
+                    first = tent.pos + int(np.nonzero(s * close[tent.pos:c.pos + 1] > v(last_odd))[0][0])
+                    seg = close[tent.pos + 1:first]
+                    if seg.size and bool(((seg <= tent.price) if up else (seg > tent.price)).any()):
+                        ext = (low if up else high)[tent.pos + 1:first]
+                        j = tent.pos + 1 + int(np.argmin(ext) if up else np.argmax(ext))
+                        deeper = _Pt(j, tent.kind, float(ext[j - tent.pos - 1]))
+                        if v(deeper) < v(tent) and not breaks(deeper):
+                            tent = deeper
                 if best_odd is None or v(c) >= v(best_odd):
                     best_odd = c
                 promote_best_odd()
@@ -427,6 +461,14 @@ def count_swings(
             best_odd = _Pt(j, odd_kind, float(close[j]))
     if phase == "even" and odd_confirmed_by(len(close) - 1):
         promote_best_odd()
+        # ... and a close after that new odd point, back through the even point it holds, ends the swing too
+        # (6 Jun 2017 20m RTH: 3 at 2743.50, then 2735.50 closed at 2 -- the chart still showed the swing rising).
+        if high is not None and low is not None and tent is not None and tent.pos + 1 < len(close):
+            back = close[tent.pos + 1:]
+            tail = (low if up else high)[tent.pos + 1:]
+            j = tent.pos + 1 + int(np.argmin(tail) if up else np.argmax(tail))
+            if bool(((back <= last_even.price) if up else (back > last_even.price)).any()):
+                flip(_Pt(j, "L" if up else "H", float((low if up else high)[j])))
     if tent is not None:
         emit(tent, _label(scale, up, n + 1), seq)
     out.sort(key=lambda d: d["pos"])
@@ -801,8 +843,21 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
     merged = _one_line_bounces(pts)
     if len(merged) != len(pts):
         # a dropped point's candle can hold a deeper wick for its neighbour: back onto the real extremes
+        ends_at = [p[0] for p in merged]
         merged = _snap_to_extremes(merged, high, low)
         if b is None:   # the newest point has no next one to snap against (4 Sep 2024 45m: 5516.75, real low 5515.00)
+            merged = _last_onto_extreme(merged, high, low)
+        # In the still-open last leg, a line whose end went back to an earlier candle ends there: the waves after it are turns of their own
+        # (4 Aug 2015 45m: i back at 13:45 2339.25, and the 8.5 pt bounce after it had no number; 2026-12-16).
+        out: list[tuple] = []
+        for k, (q, was) in enumerate(zip(merged, ends_at) if b is None else []):
+            out.append(q)
+            stop = merged[k + 1][0] if k + 1 < len(merged) else None
+            rest = [x for x in pts if q[0] < x[0] <= was and not x[3] and (stop is None or x[0] < stop)]
+            rest = rest[1:] if rest and rest[0][1] == q[1] else rest
+            out += rest[:len(rest) // 2 * 2]
+        if len(out) > len(merged):
+            merged = _snap_to_extremes(_one_line_bounces(out), high, low)      # the waves put back may be one line too
             merged = _last_onto_extreme(merged, high, low)
     pts = merged
     kept = [p for p in pts if not p[3]]
@@ -905,6 +960,44 @@ def _last_odd_closed_beyond(big: list[dict], h: np.ndarray, lo: np.ndarray, c: n
         seg = c[even["pos"]:end + 1]
         if not bool(((seg > before["price"]) if up else (seg < before["price"])).any()):
             p["label"], p["seq"] = "0", nxt["seq"]
+    return big
+
+
+def _drop_unprotected_pair(big: list[dict], c: np.ndarray) -> list[dict]:
+    """The last odd and even points of a swing that ended at a "0" further on: when a candle closed through that even
+    point before any closed beyond the odd one, the even was never protected, and the "0" is the odd point's real
+    high / low (the rule of 25 Mar 2025 5m; 11 Mar 2014 1h: 1 at 2088.25, 2 at 2091.50, 0 at 2087.00)."""
+    big = [dict(q) for q in big]
+    k = 2
+    while k < len(big):
+        odd, even, zero = big[k - 2:k + 1]
+        if (zero["label"] == "0" and even["label"].isdigit() and int(even["label"]) >= 2 and int(even["label"]) % 2 == 0
+                and odd["seq"] == even["seq"] == zero["seq"] - 1):
+            s = 1.0 if zero["kind"] == "H" else -1.0
+            beyond = np.nonzero(s * c[even["pos"]:] > s * odd["price"])[0]
+            through = np.nonzero((c[zero["pos"]:] <= even["price"]) if s > 0 else (c[zero["pos"]:] > even["price"]))[0]
+            if s * zero["price"] > s * odd["price"] and through.size and (
+                    not beyond.size or even["pos"] + int(beyond[0]) > zero["pos"] + int(through[0])):
+                big[k - 2:k + 1] = [{**zero, "label": odd["label"], "seq": odd["seq"]}]
+                k = max(2, k - 2)
+                continue
+        k += 1
+    return big
+
+
+def _drop_small_pair(big: list[dict], deviation: float) -> list[dict]:
+    """Two neighbouring points less than a 10 Leg move apart, once both sit on their real highs / lows, with price
+    going on past the first of them: no turn, the two go and the swings are judged again without them
+    (5 Jul 2010 30m: 1 and 2 were 1.00 pt apart; 28 Dec 2011 25m: 1.25)."""
+    big = list(big)
+    k = 0
+    while k + 2 < len(big):
+        a, b, d = big[k:k + 3]
+        if abs(b["price"] - a["price"]) < deviation * a["price"] - 1e-9 and (
+                (d["price"] > a["price"]) if a["kind"] == "H" else (d["price"] < a["price"])):
+            del big[k:k + 2]
+            continue
+        k += 1
     return big
 
 
@@ -1101,6 +1194,10 @@ def calc_swing_count(
     big = _settle_last_even(big, h, lo_, c)
     if _closed_through_at_end(big, c):
         big = _big_points(cands, h, lo_, c, walk_tail=True)
+    big = _drop_unprotected_pair(big, c)
+    kept = _drop_small_pair(big, dev_10)
+    if len(kept) < len(big):      # the swing is judged again without them: it may have ended only through that even point
+        big = _big_points([_Pt(p["pos"], p["kind"], p["price"]) for p in kept], h, lo_, c)
     small = _small_points(big, open_, high, low, close, dev_3)
     zz10 = _frame(big, high.index, lambda p: p["seq"])
     small.sort(key=lambda d: d["pos"])

@@ -210,7 +210,7 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
         if "delta" in df:
             delta = df["delta"].where(df["delta"].notna(), delta)
             delta_pct = (delta / df["volume"].where(df["volume"] > 0) * 100).fillna(0.0)
-        cvd = calc_cvd(delta)
+        cvd = calc_cvd(delta, whole_day=session_start is None)
     else:
         delta = delta_pct = cvd = pd.Series(np.nan, index=df.index)
 

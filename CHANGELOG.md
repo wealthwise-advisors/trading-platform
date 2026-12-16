@@ -12,6 +12,12 @@ commits — this is the first release with a formal changelog process.
 - **Swing count, 2026-12-16.** A pullback never protected by a close moves to its
   leg's real high / low, and a swing closed through its held level at the chart's
   end shows as ended. A wiggle beside a point no longer hides the next 3 Leg dip.
+- **Swing count, from the check of every trading day since 2008.** An even point
+  closed through before the next odd point was confirmed is no point; two points
+  less than a 10 Leg move apart are no turn; a swing closed through after its
+  newest point shows as ended; waves after a merged 3 Leg line in the open last
+  leg keep their numbers. CVD restarts at midnight when a Globex day's data
+  starts late.
 - **Studies.** EMA, RSI, StochRSI, MFI and ATR use the 250 candles before the
   chart; VWAP uses each candle's minute-built price, and its session follows the
   candle's last minute; a 4h RTH chart over a weekend keeps its VWAP; a price on a

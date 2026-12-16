@@ -135,16 +135,17 @@ def last_minutes(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
     return index + gaps.quantile(0.25, interpolation="lower") - pd.Timedelta(minutes=1)
 
 
-def calc_cvd(delta: pd.Series) -> pd.Series:
+def calc_cvd(delta: pd.Series, whole_day: bool = True) -> pd.Series:
     """Cumulative Volume Delta: the running total of delta, restarting each of sir's
     three sessions (Eastern): 6 PM - midnight, midnight - 8 AM, 8 AM to the next 6 PM
-    (4-5 PM still trades and stays in the day session)."""
+    (4-5 PM still trades and stays in the day session). `whole_day`: a 24-hour chart, which
+    starts at midnight; a Globex chart whose data starts late (25 Aug 2014, 10 PM) does not."""
     idx = delta.index
     h = idx.hour
     evening = (h >= 18) | ((h >= 8) & (last_minutes(idx).hour >= 18))   # labelled 17:xx, holding the 6 PM open
     start_hour = np.where(evening, 18, np.where(h < 8, 0, 8))
     session = pd.Series(idx.normalize() + pd.to_timedelta(start_hour, unit="h"), index=idx)
-    if len(idx) and last_minutes(idx)[0].normalize() > idx[0].normalize():
+    if whole_day and len(idx) and last_minutes(idx)[0].normalize() > idx[0].normalize():
         session.iloc[0] = last_minutes(idx)[0].normalize()   # a 24-hour chart's first candle: labelled 23:40, trades from midnight
     return delta.groupby(session).cumsum()
 

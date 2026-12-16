@@ -182,3 +182,10 @@ def test_a_candle_holding_the_six_pm_open_starts_the_new_cvd(opening, minutes):
     idx = pd.DatetimeIndex([start - pd.Timedelta(minutes=2 * minutes), start - pd.Timedelta(minutes=minutes),
                             start, start + pd.Timedelta(minutes=minutes)])
     assert calc_cvd(pd.Series([5.0, 7.0, 3.0, 4.0], index=idx)).tolist()[2:] == [3.0, 7.0]
+
+def test_a_globex_chart_that_starts_late_restarts_cvd_at_midnight():
+    # 15-year check 2026-12-16 (4h, 25 Aug 2014): the data starts at 10 PM, so the first candle is the 21:00 one; it was
+    # taken for a 24-hour chart's first candle and the midnight restart was missed.
+    d = pd.Series([1543.0, -1079.0, 2567.0], index=pd.to_datetime(["2014-08-24 21:00", "2014-08-25 01:00", "2014-08-25 05:00"]))
+    assert list(calc_cvd(d, whole_day=False)) == [1543.0, -1079.0, 1488.0]
+    assert list(calc_cvd(d)) == [1543.0, 464.0, 3031.0]
