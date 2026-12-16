@@ -786,8 +786,9 @@ test("each swing is titled 10 Leg Dev, and its hover box says who pushed harder"
   expect(titles.length).toBeGreaterThan(0)
   // One-line titles (2026-11-13); the Leg Dev ranges are in the hover box.
   for (const h of titles) expect(h).toMatch(/^<b>Swing [A-Z]+<\/b>/)
-  // One start tag per swing, with its direction.
-  expect(starts.length).toBe(titles.length)
+  // One start tag per swing, with its direction -- or none, where the 10 Leg points are too close for
+  // them (2026-12-12, clean crowded views).
+  expect([0, titles.length]).toContain(starts.length)
   for (const st of starts) expect(st).toMatch(/^[▲▼] Swing [A-Z]+ starts$/)
   // The dominance tag beside each title, where the swing has volume.
   // Who dominated, in brackets (2026-11-14): "(Dominant: Buyers 66%)".
