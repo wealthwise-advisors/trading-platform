@@ -125,3 +125,39 @@ def test_unknown_conditions_are_refused():
     r = client.post("/api/scan", json={"data_source": "synthetic", "timeframe": "5m", "symbols": ["ES"],
                                        "conditions": [{"kind": "astrology"}]})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("hours", [{"session_start": "09:30", "session_end": "16:00"},
+                                   {"session_start": "18:00", "session_end": "17:00"}])
+@pytest.mark.parametrize("timeframe", ["1m", "25m", "1h"])
+def test_a_scan_reads_the_charts_last_candle(timeframe, hours, monkeypatch):
+    """2026-12-15: finished candles were cut by their label, RSI had 5 days of history and a past
+    Globex day ran into the next evening: 26 of 30 real scans differed from the chart."""
+    from api.routers import backtests
+    from tests.test_study_warmup import Source, _minutes
+
+    src = Source(_minutes(days=14))
+    src.real_minutes = True
+    monkeypatch.setattr(backtests, "_build_provider", lambda *a, **k: src)
+    day = "2022-01-13"
+    conditions = [{"kind": "indicator", "name": n, "op": "above", "value": 0} for n in ("rsi2", "rsi13", "stochrsi", "mfi")]
+    conditions += [{"kind": "vwap", "position": p} for p in ("above_vwap", "above_upper")]
+    conditions += [{"kind": "volume_vs_avg", "op": "above", "value": 0.01}]
+    row = client.post("/api/scan", json={"data_source": "external_csv", "timeframe": timeframe, "symbols": ["ES"],
+                                         "conditions": conditions, "end_date": day, **hours}).json()["rows"][0]
+    run = client.post("/api/backtests", json={"data_source": "external_csv", "symbol": "ES", "timeframe": timeframe,
+                                              "strategy_id": "ma_crossover", "start_date": day, "end_date": day, **hours}).json()
+    chart = client.get(f"/api/backtests/{run['backtest_id']}/price-data").json()
+    ind, ctx, bars_ = chart["indicators"], chart["volume_context"], chart["bars"]
+    assert row["error"] is None and row["bar_time"] == bars_[-1]["t"]
+    vols = [v for t, v in sorted(zip(ctx["t"] + [b["t"] for b in bars_], ctx["v"] + [b["v"] for b in bars_]))
+            if t <= bars_[-1]["t"]]
+    want = [ind[k][-1] for k in ("rsi2", "rsi13", "stochrsi_k", "mfi", "vwap", "vwap_upper")] + [bars_[-1]["v"] / (sum(vols[-20:]) / 20)]
+    assert [v["value"] for v in row["values"]] == pytest.approx(want, abs=0.05)
+
+
+def test_alerts_get_candles_from_the_same_loader():
+    from api.alerts import _scan_bars
+    from api.routers.scan import ScanRequest
+    df = _scan_bars(ScanRequest(data_source="synthetic", symbols=["ES"]), "ES")
+    assert {"open", "close", "volume"} <= set(df.columns) and len(df.iloc[:-1]) > 2

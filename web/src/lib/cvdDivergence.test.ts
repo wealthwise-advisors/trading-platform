@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { alsoOnTimeframes, divergenceRows, cvdBoxLines, deltaBoxLines, pointPlace, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
+import { alsoOnTimeframes, divergenceRows, cvdBoxLines, deltaBoxLines, pointPlace, compactSigned, cvdDivergences, divergencesByLevel, everyTurn, divergenceAt, divergenceLines, cvdMarks, cvdSession, cvdSessions, cvdSessionStarts, cvdSummary, deltaSummary, deltaAndCvd, deltaBarText, higherTimeframeMinutes, higherTrend, orderFlowNow, pickDeltaLabels, trendWords } from "./cvdDivergence"
 import type { ZigZagPoint } from "./types"
 
 const pt = (t: string, price: number, type: "H" | "L"): ZigZagPoint =>
@@ -64,6 +64,16 @@ describe("cvdSession", () => {
     expect(cvdSession("2026-11-24T07:59:00")).not.toBe(cvdSession("2026-11-24T08:00:00"))
   })
 
+  it("a candle labelled before 6 PM but holding it starts the evening count (2026-12-15)", () => {
+    expect(cvdSession("2022-01-05T17:40:00", 0, 25)).toBe("2022-01-05 18")
+    expect(cvdSession("2022-01-05T17:00:00", 0, 240)).toBe("2022-01-05 18")
+    expect(cvdSession("2022-01-05T16:35:00", 0, 25)).toBe("2022-01-05 8")
+    expect(cvdSession("2022-01-05T00:00:00", 0, 1440)).toBe("2022-01-05 0")
+  })
+  it("a 24-hour chart's first candle, labelled before midnight, opens that day's count", () => {
+    expect(cvdSessions(["2022-01-05T23:45:00", "2022-01-06T00:20:00", "2022-01-06T00:55:00"])[0]).toBe("2022-01-06 0")
+    expect(cvdSessions(["2022-01-05T22:45:00", "2022-01-06T00:15:00", "2022-01-06T01:45:00"], -60)[0]).toBe("2022-01-06 0")
+  })
   it("undoes the chart's time zone: 7:00 AM Central is 8:00 AM Eastern", () => {
     expect(cvdSession("2026-11-24T07:00:00", -60)).toBe(cvdSession("2026-11-24T08:00:00"))
   })

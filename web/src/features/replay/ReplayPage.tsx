@@ -419,7 +419,7 @@ export function ReplayPage() {
   /** Each timeframe's newest swing, for the Live state table's swing columns. */
   const [swings, setSwings] = useState<Record<string, SwingStretch>>({})
   /** Each timeframe's Vol Avg warm-up: volumes of the bars it does not draw (2026-11-20). */
-  const [volCtx, setVolCtx] = useState<Record<string, { t: string[]; v: (number | null)[] }>>({})
+  const [volCtx, setVolCtx] = useState<Record<string, { t: string[]; v: (number | null)[]; warm?: { h: number; l: number; c: number }[] }>>({})
   const [baseTimeframe, setBaseTimeframe] = useState("")
   /** Resolution the session's bars were fetched at. Timeframes finer than this
    *  cannot be added to the running session -- resampling down would invent
@@ -1454,11 +1454,11 @@ export function ReplayPage() {
     const es = /^M?ES$/i.test(symbol)
     for (const tf of shownTimeframes) {
       const m = timeframeMinutes(tf)
-      if (panes[tf]) out.set(tf, emaClusterNow(panes[tf].bars, m, es, { by: emaSet.by, delta: emaDeltaFor(m, emaSet) }))
+      if (panes[tf]) out.set(tf, emaClusterNow([...(volCtx[tf]?.warm ?? []), ...panes[tf].bars], m, es, { by: emaSet.by, delta: emaDeltaFor(m, emaSet) }))
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTfKey, panes, emaSet, symbol])
+  }, [shownTfKey, panes, emaSet, symbol, volCtx])
 
   /** POC Match and POC vs Avg, over exactly the timeframes on screen. */
   // ── POC Match / POC vs Avg on the Consolidated tape ────────────────

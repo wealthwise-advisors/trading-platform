@@ -26,14 +26,17 @@ from src.analysis.indicators import calc_mfi, calc_rsi, calc_stochrsi, calc_volu
 INDICATORS = ("rsi2", "rsi13", "stochrsi", "mfi")
 
 
-def series_for(df: pd.DataFrame, session_start: time | None = None) -> dict[str, pd.Series]:
+def series_for(df: pd.DataFrame, session_start: time | None = None,
+               volume_context: pd.Series | None = None) -> dict[str, pd.Series]:
     vol = df["volume"] if "volume" in df else None
-    vwap, up, lo = calc_vwap_bands(df["high"], df["low"], df["close"], vol, session_start=session_start)
+    vwap, up, lo = calc_vwap_bands(df["high"], df["low"], df["close"], vol, session_start=session_start,
+                                   price=df["vwap_price"] if "vwap_price" in df else None)
+    own = vol if vol is None or volume_context is None else vol[~vol.index.isin(volume_context.index)]
     return {
         "rsi2": calc_rsi(df["close"], 2), "rsi13": calc_rsi(df["close"], 13),
         "stochrsi": calc_stochrsi(df["close"])[0], "mfi": calc_mfi(df["high"], df["low"], df["close"], vol),
         "vwap": vwap, "vwap_upper": up, "vwap_lower": lo,
-        "volume_avg": calc_volume_avg(vol, 20) if vol is not None else pd.Series(np.nan, index=df.index),
+        "volume_avg": calc_volume_avg(own, 20, volume_context) if vol is not None else pd.Series(np.nan, index=df.index),
     }
 
 
@@ -86,8 +89,8 @@ def _one(df: pd.DataFrame, s: dict, c: dict) -> dict:
 
 
 def evaluate(df: pd.DataFrame, conditions: list[dict], combine: str = "all",
-             session_start: time | None = None) -> dict:
-    s = series_for(df, session_start)
+             session_start: time | None = None, volume_context: pd.Series | None = None) -> dict:
+    s = series_for(df, session_start, volume_context)
     values = [_one(df, s, c) for c in conditions]
     met = [v["met"] for v in values]
     return {"matched": bool(met) and (all(met) if combine == "all" else any(met)), "values": values}

@@ -32,6 +32,19 @@ def _wilder(series: pd.Series, period: int) -> pd.Series:
     return series.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
 
 
+def calc_atr(high: pd.Series, low: pd.Series, close: pd.Series, length: int = 14) -> pd.Series:
+    """Average True Range, Wilder's, seeded with the first `length` candles' mean -- atr() in
+    web/src/lib/emaCluster.ts, which the EMA Cluster and Composite read."""
+    prev = close.shift()
+    tr = pd.concat([high - low, (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1).astype("float64")
+    if len(tr) < length:
+        return pd.Series(np.nan, index=tr.index)
+    seeded = tr.copy()
+    seeded.iloc[:length - 1] = np.nan
+    seeded.iloc[length - 1] = tr.iloc[:length].mean()
+    return seeded.ewm(alpha=1.0 / length, adjust=False).mean()
+
+
 def calc_stochrsi(close: pd.Series, rsi_length: int = 14, stoch_length: int = 14,
                   k_period: int = 1, d_period: int = 3):
     """
@@ -54,7 +67,9 @@ def calc_stochrsi(close: pd.Series, rsi_length: int = 14, stoch_length: int = 14
     rsi = calc_rsi(close, rsi_length)
     lowest = rsi.rolling(stoch_length).min()
     highest = rsi.rolling(stoch_length).max()
-    rng = (highest - lowest).replace(0, np.nan)
+    # While price stands still (limit down, 16 Mar 2020) RSI moves only by rounding, ~1e-14: no range.
+    rng = highest - lowest
+    rng = rng.where(rng > 1e-9)
     raw = 100.0 * (rsi - lowest) / rng
     k = raw.rolling(k_period).mean()
     d = k.rolling(d_period).mean()
@@ -107,14 +122,30 @@ def with_minute_delta(minutes: pd.DataFrame) -> pd.DataFrame:
     return minutes.assign(delta=delta)
 
 
+def last_minutes(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Each candle's last minute. A candle is labelled by its clock slot, so the one holding a
+    session's open can be labelled BEFORE it: 1h RTH opens on "09:00" (09:30-10:00 trades), 25m
+    Globex on "17:40". Its last minute is always inside the session it belongs to (2026-12-15:
+    by its label it was counted in the day before, so RTH VWAP began at 10:00)."""
+    gaps = pd.Series(index).diff().dropna()
+    gaps = gaps[gaps > pd.Timedelta(0)]
+    if gaps.empty:
+        return index
+    # Low quartile: nights, weekends and a two-candle day must not pass for the candle's length.
+    return index + gaps.quantile(0.25, interpolation="lower") - pd.Timedelta(minutes=1)
+
+
 def calc_cvd(delta: pd.Series) -> pd.Series:
     """Cumulative Volume Delta: the running total of delta, restarting each of sir's
     three sessions (Eastern): 6 PM - midnight, midnight - 8 AM, 8 AM to the next 6 PM
     (4-5 PM still trades and stays in the day session)."""
     idx = delta.index
     h = idx.hour
-    start_hour = np.where(h >= 18, 18, np.where(h < 8, 0, 8))
-    session = idx.normalize() + pd.to_timedelta(start_hour, unit="h")
+    evening = (h >= 18) | ((h >= 8) & (last_minutes(idx).hour >= 18))   # labelled 17:xx, holding the 6 PM open
+    start_hour = np.where(evening, 18, np.where(h < 8, 0, 8))
+    session = pd.Series(idx.normalize() + pd.to_timedelta(start_hour, unit="h"), index=idx)
+    if len(idx) and last_minutes(idx)[0].normalize() > idx[0].normalize():
+        session.iloc[0] = last_minutes(idx)[0].normalize()   # a 24-hour chart's first candle: labelled 23:40, trades from midnight
     return delta.groupby(session).cumsum()
 
 
@@ -249,14 +280,17 @@ def calc_vwap_bands(
     # For a session that does not wrap (09:30-16:00) this is identical to the
     # calendar date, because every bar already falls on one date.
     if isinstance(close.index, pd.DatetimeIndex):
-        anchor = pd.Timedelta(0)
+        anchor, when = pd.Timedelta(0), close.index
         if session_start is not None:
+            when = last_minutes(when)
             anchor = pd.Timedelta(
                 hours=session_start.hour,
                 minutes=session_start.minute,
                 seconds=session_start.second,
             )
-        day = (close.index - anchor).normalize()
+        elif len(when):   # 24 hours: only the first candle can be labelled before the midnight it starts at
+            when = when[:0].append(last_minutes(when)[:1]).append(when[1:])
+        day = (when - anchor).normalize()
     else:
         day = pd.Index([0] * len(close))
 
@@ -386,13 +420,13 @@ def calc_volume_profile(
     h = high.astype("float64").to_numpy()
     l = low.astype("float64").to_numpy()
     v = vol.to_numpy()
-    width = (hi - lo) / bins
-
     for bar_low, bar_high, bar_vol in zip(l, h, v):
         if bar_vol <= 0:
             continue
-        first = int(np.clip((bar_low - lo) // width, 0, bins - 1))
-        last = int(np.clip((bar_high - lo) // width, 0, bins - 1))
+        # x bins / range, not // width: the rounded width put a price lying on a row's edge
+        # into the row below (2026-12-16, POC one row off the chart's).
+        first = int(np.clip((bar_low - lo) * bins // (hi - lo), 0, bins - 1))
+        last = int(np.clip((bar_high - lo) * bins // (hi - lo), 0, bins - 1))
         touched = last - first + 1
         bucket_vol[first:last + 1] += bar_vol / touched
 
@@ -421,5 +455,5 @@ def calc_volume_profile(
         "poc": float(centers[poc_i]),
         "val": float(edges[below]),
         "vah": float(edges[above + 1]),
-        "bin_size": float(width),
+        "bin_size": (hi - lo) / bins,
     }

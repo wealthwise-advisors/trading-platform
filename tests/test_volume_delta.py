@@ -55,7 +55,7 @@ def test_cvd_restarts_at_each_of_the_three_sessions(before, at):
 
 def test_the_hour_after_four_stays_in_the_day_session():
     # 4-5 PM ET still trades; nothing restarts until the 6 PM open.
-    idx = pd.date_range("2026-11-24 15:59", periods=3, freq="1h")      # 15:59, 16:59, 17:59
+    idx = pd.date_range("2026-11-24 15:00", periods=3, freq="1h")      # the 17:00 candle ends at 17:59
     assert list(calc_cvd(pd.Series([1.0, 2.0, 3.0], index=idx))) == [1, 3, 6]
 
 
@@ -172,3 +172,13 @@ def test_daily_candles_stamped_one_am_get_their_days_minutes():
     pd_ = BacktestEngine(Schwabish(m), MACrossover(), "ES", timeframe="1d").run(
         datetime(2026, 11, 24), datetime(2026, 11, 25)).price_data
     assert pd_["delta"].iloc[0] == with_minute_delta(m)["delta"].sum()
+
+
+@pytest.mark.parametrize("opening, minutes", [("17:40", 25), ("17:30", 45), ("17:00", 120), ("17:00", 240)])
+def test_a_candle_holding_the_six_pm_open_starts_the_new_cvd(opening, minutes):
+    """2026-12-15: a 25m candle labelled 17:40 holds only trades from 18:00, yet its Delta was added
+    to the day session's CVD and the evening count began one candle late."""
+    start = pd.Timestamp(f"2022-01-05 {opening}")
+    idx = pd.DatetimeIndex([start - pd.Timedelta(minutes=2 * minutes), start - pd.Timedelta(minutes=minutes),
+                            start, start + pd.Timedelta(minutes=minutes)])
+    assert calc_cvd(pd.Series([5.0, 7.0, 3.0, 4.0], index=idx)).tolist()[2:] == [3.0, 7.0]

@@ -142,7 +142,7 @@ def check_conditions(user_id: int, bars_for: Callable) -> int:
 
 def _scan_bars(req, symbol: str):
     from api.routers.scan import _bars
-    return _bars(req, symbol)
+    return _bars(req, symbol)[0]          # alerts run on 24 hours: nothing lies outside the session
 
 
 class _LivePrices:

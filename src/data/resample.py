@@ -88,14 +88,14 @@ def bars_are_daily_or_longer(index: pd.DatetimeIndex) -> bool:
     Whether bars sit a day or more apart, judged by their spacing.
 
     For code that holds the bars but not the timeframe label -- the chart
-    payload and the exported report. The median gap, so weekends and holidays
-    between daily bars do not change the answer.
+    payload and the exported report. The smallest gap: the median called a 4h RTH
+    chart over a weekend daily (two candles, then one) and it lost its VWAP (2026-12-16).
     """
     if len(index) < 2:
         return False
     gaps = pd.Series(index).diff().dt.total_seconds().dropna()
     gaps = gaps[gaps > 0]
-    return not gaps.empty and float(gaps.median()) >= 20 * 3600
+    return not gaps.empty and float(gaps.min()) >= 20 * 3600
 
 # "delta" (2026-12-01, sir's meeting): Volume Delta measured on the 1-minute candles
 # is ADDED UP into every larger candle, so a 5m bar's Delta is its five 1m Deltas.
@@ -200,6 +200,13 @@ def day_session_anchor(symbol: str | None) -> dt_time:
     """
     exchange = _SYMBOL_EXCHANGE.get((symbol or "").upper(), "")
     return dt_time(18, 0) if _EXCHANGE_TZ_OFFSET_FROM_ET.get(exchange) == -1 else dt_time(0, 0)
+
+
+def with_minute_price(minutes: pd.DataFrame) -> pd.DataFrame:
+    """1-minute candles carrying the price larger candles are built from, (H+L)/2. Without it a
+    1m chart's VWAP used (H+L+C)/3 and disagreed with the 5m chart of the same day (2026-12-15)."""
+    return minutes if minutes.empty else minutes.assign(
+        **{VWAP_PRICE: (minutes["high"].astype("float64") + minutes["low"].astype("float64")) / 2})
 
 
 def _vwap_price(chunk: pd.DataFrame) -> float:

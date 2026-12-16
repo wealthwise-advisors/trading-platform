@@ -152,6 +152,8 @@ export interface IndicatorSeries {
    *  without them still type-checks; the chart then draws neither. */
   ema20?: (number | null)[]
   ema50?: (number | null)[]
+  /** ATR(14) run through the candles before the chart. Absent from older servers. */
+  atr14?: (number | null)[]
   rsi2: (number | null)[]
   rsi13: (number | null)[]
   /** StochRSI (RSI 14, K 3, D 3, Wilder's): FullK and FullD. */
@@ -508,7 +510,7 @@ export type ReplayWsMessage =
   // Reply to the `swings` action: each timeframe's newest swing.
   | { type: "swings"; swings: Record<string, SwingStretch> }
   // Reply to `volume_context`: each timeframe's Vol Avg warm-up volumes.
-  | { type: "volume_context"; context: Record<string, { t: string[]; v: (number | null)[] }> }
+  | { type: "volume_context"; context: Record<string, { t: string[]; v: (number | null)[]; warm?: { h: number; l: number; c: number }[] }> }
   | { type: "error"; message: string }
 
 export interface SchwabStatus {

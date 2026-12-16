@@ -243,3 +243,13 @@ describe("sliceToWindow with breaks in a line (2026-12-12)", () => {
     expect(inWin.every((v) => kept.has(v))).toBe(true)
   })
 })
+
+describe("barStepMs", () => {
+  it("is the candle's length, not the short gap where 35m starts again at 1 AM (2026-12-15)", () => {
+    const t = ["2022-01-05T22:35:00", "2022-01-05T23:10:00", "2022-01-05T23:45:00", "2022-01-06T00:20:00", "2022-01-06T00:55:00", "2022-01-06T01:00:00", "2022-01-06T01:35:00"]
+    expect(barStepMs(t)).toBe(35 * 60_000)
+  })
+  it("ignores the night between two RTH days", () => {
+    expect(barStepMs(["2022-01-05T09:00:00", "2022-01-05T13:00:00", "2022-01-06T09:00:00"])).toBe(240 * 60_000)
+  })
+})

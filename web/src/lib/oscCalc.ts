@@ -46,7 +46,7 @@ export function stochRsi(close: readonly number[], rsiLength: number, kPeriod: n
   const hi = rolling(r, kPeriod, (w) => Math.max(...w))
   const raw: Num[] = r.map((v, i) => {
     const l = lo[i], h = hi[i]
-    return v == null || l == null || h == null || h - l === 0 ? null : (100 * (v - l)) / (h - l)
+    return v == null || l == null || h == null || h - l < 1e-9 ? null : (100 * (v - l)) / (h - l)
   })
   const k = rolling(raw, slowing, (w) => sum(w) / w.length)
   return { k, d: rolling(k, dPeriod, (w) => sum(w) / w.length) }

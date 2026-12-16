@@ -29,6 +29,7 @@ from src.analysis.indicators import (
 )
 from api.schemas.chart_settings import ChartSettings
 from src.data.resample import bars_are_daily_or_longer
+from src.data.warmup import with_warmup
 from api.report.chart_settings_draw import (
     OSC_LEVELS, OSC_TITLE, ROW_SPACING,
     active_oscillator_rows, draw_volume_profile, oscillator_row_heights,
@@ -214,8 +215,9 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
         name="Price", showlegend=False,
     ), row=1, col=1)
 
+    full = with_warmup(df, getattr(results, "warmup", None))   # the chart's studies start on earlier candles
     for span, color in [(9, "#ffa657"), (20, "#a3e635"), (50, "#c4b5fd")]:
-        ema = df["close"].ewm(span=span, adjust=False).mean()
+        ema = full["close"].ewm(span=span, adjust=False).mean().reindex(df.index)
         fig.add_trace(go.Scatter(
             x=df.index, y=ema, line=dict(color=color, width=1.2),
             name=f"EMA{span}",
@@ -229,7 +231,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
     # resets at midnight, mid-session -- see calc_vwap_bands.
     _vwap, _vwap_u, _vwap_l = calc_vwap_bands(
         df["high"], df["low"], df["close"], df["volume"] if "volume" in df else None,
-        session_start=session_start,
+        session_start=session_start, price=df["vwap_price"] if "vwap_price" in df else None,
     )
     # Not on daily or weekly bars, where each bar is a whole session and VWAP
     # would only retrace it -- the same rule api/serializers.py applies.
@@ -326,7 +328,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
 
     # RSI(2)
     if "rsi2" in row_of:
-        rsi2 = _calc_rsi(df["close"], 2)
+        rsi2 = _calc_rsi(full["close"], 2).reindex(df.index)
         osc_values["rsi2"] = rsi2
         fig.add_trace(go.Scatter(
             x=df.index, y=rsi2, line=dict(color="#bb86fc", width=1.2),
@@ -337,7 +339,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
     # api/serializers.py, which feeds the live chart; see
     # tests/test_oscillator_report_parity.py.
     if "stochrsi" in row_of:
-        stochrsi_k, stochrsi_d = _calc_stochrsi(df["close"])
+        stochrsi_k, stochrsi_d = (x.reindex(df.index) for x in _calc_stochrsi(full["close"]))
         osc_values["stochrsi"] = stochrsi_k
         fig.add_trace(go.Scatter(
             x=df.index, y=stochrsi_k, line=dict(color="#42a5f5", width=1.2),
@@ -350,7 +352,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
 
     # RSI(13)
     if "rsi13" in row_of:
-        rsi13 = _calc_rsi(df["close"], 13)
+        rsi13 = _calc_rsi(full["close"], 13).reindex(df.index)
         osc_values["rsi13"] = rsi13
         fig.add_trace(go.Scatter(
             x=df.index, y=rsi13, line=dict(color="#ffb74d", width=1.2),
@@ -362,7 +364,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
     # follows above. The level lines stay, so an empty panel still reads as MFI
     # rather than as a panel that failed to render.
     if "mfi" in row_of:
-        mfi = calc_mfi(df["high"], df["low"], df["close"], df["volume"] if "volume" in df else None)
+        mfi = calc_mfi(full["high"], full["low"], full["close"], full["volume"] if "volume" in full else None).reindex(df.index)
         osc_values["mfi"] = mfi
         if mfi.notna().any():
             fig.add_trace(go.Scatter(

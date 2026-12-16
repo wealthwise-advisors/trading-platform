@@ -93,6 +93,10 @@ def _detect_star(bar1: dict, bar2_body: float, bar3: dict, bullish: bool) -> flo
     b3_body = abs(bar3["c"] - bar3["o"])
     if b1_body <= 0 or b3_body <= 0:
         return None
+    # The star itself is a small body, under half the first candle's. It only lowered the score
+    # before, so 7 in 10 stars shown had a large middle candle (31 ES days, 2026-12-16).
+    if bar2_body >= 0.5 * b1_body:
+        return None
 
     if bullish:
         if not (bar1["c"] < bar1["o"]):       # bar1 must be a strong bearish candle

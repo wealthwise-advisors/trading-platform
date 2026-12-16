@@ -23,3 +23,9 @@ describe("oscillators match the server", () => {
     near(mfi(fx.c.map((c, i) => ({ c, h: fx.h[i], l: fx.l[i], v: fx.v[i] })), 5), fx.mfi5)
   })
 })
+
+it("StochRSI is empty while the price stands still (16 Mar 2020, limit down)", () => {
+  const moving = Array.from({ length: 60 }, (_, i) => 2400 + ((i * 7) % 13) * 0.25)
+  const { k } = stochRsi([...moving, ...Array(40).fill(2394.5)], 14, 14, 3)
+  expect(k.slice(74).every((v) => v == null)).toBe(true)
+})

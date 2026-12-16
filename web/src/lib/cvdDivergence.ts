@@ -15,6 +15,7 @@
  * different sessions are never compared.
  */
 import { cursorTimeLabel, type ReadoutLine } from "./chartReadout"
+import { barStepMs } from "./chartWindow"
 import { swingName } from "./swingHeaders"
 import type { OHLCVRecord, ZigZagPoint } from "./types"
 import { buyerSellerSplit, volumeAverageWithContext } from "./volumeAverage"
@@ -41,13 +42,27 @@ export const STRONG_ABOVE = 3.0
 /**
  * The CVD session a bar belongs to (Eastern): 6 PM - midnight, midnight - 8 AM,
  * 8 AM to the next 6 PM -- src/analysis/indicators.py calc_cvd. `zoneOffset` is
- * the chart's "Times in" shift (minutes added to Eastern), undone first.
+ * the chart's "Times in" shift (minutes added to Eastern), undone first. `stepMinutes` is
+ * the candle's length: 25m's "17:40" holds the 6 PM open, so it starts the evening count.
  */
-export function cvdSession(t: string, zoneOffset = 0): string {
+export function cvdSession(t: string, zoneOffset = 0, stepMinutes = 1): string {
   const ms = Date.parse(`${t.slice(0, 19)}Z`) - zoneOffset * 60_000
   const d = new Date(ms)
   const h = d.getUTCHours()
-  return `${d.toISOString().slice(0, 10)} ${h >= 18 ? 18 : h < 8 ? 0 : 8}`
+  const evening = h >= 18 || (h >= 8 && stepMinutes < 1440 && h * 60 + d.getUTCMinutes() + stepMinutes > 18 * 60)
+  return `${d.toISOString().slice(0, 10)} ${evening ? 18 : h < 8 ? 0 : 8}`
+}
+
+/** Every candle's CVD session. A 24-hour chart's first candle can be labelled before the
+ *  midnight its trades start at (23:40 on 35m): it opens that day's count. */
+export function cvdSessions(times: readonly string[], zoneOffset = 0): string[] {
+  const step = barStepMs(times) / 60_000 || 1
+  const out = times.map((t) => cvdSession(t, zoneOffset, step))
+  if (times.length && step < 1440) {
+    const at = (m: number) => new Date(Date.parse(`${times[0].slice(0, 19)}Z`) + (m - zoneOffset) * 60_000).toISOString().slice(0, 10)
+    if (at(step - 1) > at(0)) out[0] = `${at(step - 1)} 0`
+  }
+  return out
 }
 
 function classify(type: "H" | "L", dPrice: number, dCvd: number): DivergenceKind | null {
@@ -62,14 +77,14 @@ export function cvdDivergences<P extends SwingPt>(
   opts: { weakBelow?: number; strongAbove?: number } = {},
 ): CvdDivergence<P>[] {
   const weakBelow = opts.weakBelow ?? WEAK_BELOW, strongAbove = opts.strongAbove ?? STRONG_ABOVE
-  const at = new Map(times.map((t, i) => [t, i]))
+  const at = new Map(times.map((t, i) => [t, i])), sessions = cvdSessions(times, zoneOffset)
   const out: CvdDivergence<P>[] = []
   for (const type of ["L", "H"] as const) {
     const pts = points.filter((p) => p.type === type && at.has(p.t))
     for (let k = 1; k < pts.length; k++) {
       const a = pts[k - 1], b = pts[k]
-      if (cvdSession(a.t, zoneOffset) !== cvdSession(b.t, zoneOffset)) continue
       const ia = at.get(a.t)!, ib = at.get(b.t)!
+      if (sessions[ia] !== sessions[ib]) continue
       const ca = cvd[ia], cb = cvd[ib], avg = volAvg[ib]
       if (ca == null || cb == null || avg == null || !(avg > 0)) continue
       const dPrice = b.price - a.price, dCvd = cb - ca
@@ -87,12 +102,13 @@ export function cvdDivergences<P extends SwingPt>(
  *  the same numbers as src/analysis/indicators.py calc_volume_delta / calc_cvd. */
 export function deltaAndCvd(bars: ReadonlyArray<Pick<OHLCVRecord, "t" | "h" | "l" | "c" | "v" | "delta">>, zoneOffset = 0) {
   const delta: (number | null)[] = [], pct: (number | null)[] = [], cvd: (number | null)[] = []
+  const sessions = cvdSessions(bars.map((b) => b.t), zoneOffset)
   let run = 0, session = ""
-  for (const b of bars) {
+  for (const [i, b] of bars.entries()) {
     const s = buyerSellerSplit(b)
     // The server's Delta, added up from the 1-minute candles, when it sent one (2026-12-01).
     const d = typeof b.delta === "number" ? b.delta : s ? s.buyers - s.sellers : 0
-    const key = cvdSession(b.t, zoneOffset)
+    const key = sessions[i]
     if (key !== session) { session = key; run = 0 }
     run += d
     delta.push(s ? d : null)
@@ -251,11 +267,11 @@ export function deltaSummary(idx: readonly number[], delta: ReadonlyArray<number
 /** Where CVD starts again inside [start, end] (2026-12-02): the first bar of each session,
  *  named by its Eastern start -- "6 PM", "12 AM", "8 AM". */
 export function cvdSessionStarts(t: readonly string[], tMs: readonly number[], start: number, end: number, zoneOffset = 0): { i: number; name: string }[] {
-  const out: { i: number; name: string }[] = []
+  const out: { i: number; name: string }[] = [], sessions = cvdSessions(t, zoneOffset)
   for (let i = 1; i < t.length; i++) {
     if (tMs[i] < start || tMs[i] > end) continue
-    const k = cvdSession(t[i], zoneOffset)
-    if (k === cvdSession(t[i - 1], zoneOffset)) continue
+    const k = sessions[i]
+    if (k === sessions[i - 1]) continue
     const h = Number(k.slice(11))
     out.push({ i, name: h === 18 ? "6 PM" : h === 0 ? "12 AM" : "8 AM" })
   }
@@ -267,7 +283,7 @@ export function cvdSummary(t: readonly string[], cvd: ReadonlyArray<number | nul
   const n = cvd.length - 1
   const v = cvd[n]
   if (n < 0 || v == null) return ""
-  const h = Number(cvdSession(t[n], zoneOffset).slice(11))
+  const h = Number(cvdSessions(t, zoneOffset)[n].slice(11))
   const since = h === 18 ? "6 PM" : h === 0 ? "12 AM" : "8 AM"
   return `Since ${since}: ${compactSigned(v)} · ${v > 0 ? "buyers in control" : v < 0 ? "sellers in control" : "even"}`
 }
@@ -430,9 +446,9 @@ const SESSION_NAMES: Record<string, string> = { "18": "6 PM", "0": "12 AM", "8":
 export function cvdBoxLines(times: readonly string[], cvd: readonly (number | null)[], i: number, zoneOffset = 0): ReadoutLine[] {
   const v = cvd[i]
   if (v == null) return []
-  const key = cvdSession(times[i], zoneOffset)
+  const sessions = cvdSessions(times, zoneOffset), key = sessions[i]
   let start = i
-  while (start > 0 && cvdSession(times[start - 1], zoneOffset) === key) start--
+  while (start > 0 && sessions[start - 1] === key) start--
   const run = cvd.slice(start, i + 1).filter((x): x is number => x != null)
   const back = cvd[Math.max(start, i - 5)] ?? v
   const change = v - back

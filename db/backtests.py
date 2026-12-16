@@ -95,8 +95,9 @@ def insert(backtest_id: str, results: BacktestResults, data_source: str,
         created_at=datetime.now().isoformat(timespec="seconds"),
         user_id=user_id,
         data_source=data_source,
-        session_start=_iso(session_start),
-        session_end=_iso(session_end),
+        # "" is a 24-hour run: no session hours, and the columns are NOT NULL.
+        session_start=_iso(session_start) or "",
+        session_end=_iso(session_end) or "",
         equity_rows=equity_rows,
         price_rows=price_rows,
     )
@@ -221,8 +222,7 @@ def fetch(backtest_id: str, user_id: int, db: Path | None = None):
     results = BacktestResults(**scalars, trades=trades,
                               equity_curve=equity, price_data=prices, volume_context=volume_context)
     return (results, row["data_source"],
-            time_type.fromisoformat(row["session_start"]),
-            time_type.fromisoformat(row["session_end"]))
+            *(time_type.fromisoformat(row[c]) if row[c] else None for c in ("session_start", "session_end")))
 
 
 def list_ids(user_id: int, db: Path | None = None) -> list[str]:

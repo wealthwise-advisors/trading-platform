@@ -8,7 +8,7 @@ Every number comes from the function the chart's own number comes from
 chart's Legend names it, so a value can be found on the chart by its name.
 """
 
-from datetime import date, datetime, time as time_type, timedelta
+from datetime import date, time as time_type, timedelta
 
 import numpy as np
 import pandas as pd
@@ -19,11 +19,12 @@ from api import serializers
 from api.deps import SYMBOL_PATTERN, TIMEFRAME_PATTERN, ZONES, get_contract_spec
 from api.export import formats
 from api.export.data_workbook import ExportMeta, workbook_bytes
-from api.routers.backtests import _build_provider
-from src.analysis.ema_cluster import DEFAULT_DELTA, atr as ema_atr, ema_cluster_columns
+from api.routers.backtests import _build_provider, run_window
+from src.analysis.ema_cluster import DEFAULT_DELTA, ema_cluster_columns
 from src.analysis.indicators import calc_volume_avg, calc_volume_profile, calc_volume_split
 from src.analysis.swing_count import swing_name
-from src.data.resample import is_daily_or_longer
+from src.backtesting.engine import BacktestEngine
+from src.data.warmup import load_warmup
 
 router = APIRouter(prefix="/data", tags=["data-export"])
 
@@ -99,16 +100,17 @@ def _swing_levels(df: pd.DataFrame, zz10: list[dict]) -> dict[int, tuple[float, 
 def _with_studies(df: pd.DataFrame, session_start: time_type | None,
                   dev_3: float, dev_10: float, timeframe: str = "",
                   symbol: str = "", ema_by: str = "atr",
-                  ema_delta: float = DEFAULT_DELTA) -> tuple[pd.DataFrame, pd.DataFrame]:
+                  ema_delta: float = DEFAULT_DELTA, context: pd.Series | None = None,
+                  warmup: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The bars plus every study the chart draws, and the chart's swing points (Eastern times)."""
-    ind = serializers.price_data_to_response(df, session_start)["indicators"]
+    ind = serializers.price_data_to_response(df, session_start, warmup=warmup)["indicators"]
     s = {k: pd.Series([np.nan if v is None else v for v in vals], index=df.index, dtype=float)
          for k, vals in ind.items()}
     out = pd.DataFrame({"Open": df["open"], "High": df["high"], "Low": df["low"], "Close": df["close"]},
                        index=df.index)
     if "volume" in df:
         out["Volume"] = df["volume"]
-        out["VolumeAvg (20)"] = calc_volume_avg(df["volume"], 20)
+        out["VolumeAvg (20)"] = calc_volume_avg(df["volume"], 20, context)
         pct, buyers, sellers = calc_volume_split(df["high"], df["low"], df["close"], df["volume"])
         out["Buyers %"], out["Buyers"], out["Sellers"] = pct * 100, buyers, sellers
     # EMA 21 is not here: it was taken off the chart on request (2026-10-28).
@@ -124,7 +126,7 @@ def _with_studies(df: pd.DataFrame, session_start: time_type | None,
     out["Volume Delta"], out["Delta %"], out["CVD"] = s["delta"], s["delta_pct"], s["cvd"]
     # EMA Cluster (2026-12-03), with the app's settings: zones on /ES 1m - 1h by ATR(14) or points,
     # else the timeframe's delta.
-    out = out.join(ema_cluster_columns(s["ema9"], s["ema20"], s["ema50"], ema_atr(df, 14), timeframe, symbol,
+    out = out.join(ema_cluster_columns(s["ema9"], s["ema20"], s["ema50"], s["atr14"], timeframe, symbol,
                                        by=ema_by, delta=ema_delta))
     # The Market Grid's levels per candle (sir, 2026-11-26: "where is POC match, VAH, VAL").
     # A Match column is the level's whole number, which the grid groups and colours by.
@@ -244,25 +246,21 @@ def export_data(
     provider = _build_provider(data_source, symbol, timeframe, start, end, spec,
                                session_start=session_start)
 
-    start_dt = datetime.combine(start, time_type(0, 0))
-    end_dt = datetime.combine(end, time_type(23, 59))
+    # The chart's own window, candles and earlier history, so the file equals the screen.
+    start_dt, end_dt = run_window(start, end, session_start, session_end)
+    engine = BacktestEngine(provider, None, symbol, timeframe=timeframe,
+                            session_start=session_start, session_end=session_end)
     try:
-        df = provider.load(symbol, start_dt, end_dt, timeframe=timeframe)
+        df, loaded = engine.candles(start_dt, end_dt)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(400, str(exc))
+    context = engine._volume_context(loaded, df, start_dt)
+    # Synthetic data is made up from its first candle: nothing came before it.
+    warmup = None if data_source == "synthetic" else load_warmup(provider, symbol, timeframe, start_dt,
+                                                                 session_start, session_end)
 
-    # The chart's own session filter (end exclusive: a candle opening at 16:00 closes after the
-    # session; a copy here kept it, 391 one-minute rows to the chart's 390 -- audit, 2026-12-03).
-    # Not for daily or weekly bars, which are whole sessions -- see BacktestEngine.run().
-    if not is_daily_or_longer(timeframe):
-        from api.routers.replay import _apply_session  # replay imports backtests, as this module does
-        df = _apply_session(df, session_start, session_end)
-
-    if df.empty:
-        raise HTTPException(400, f"No {symbol} data returned for {start} → {end} "
-                                 f"from the {data_source} source.")
-
-    table, swings = _with_studies(df, session_start, dev_3, dev_10, timeframe, symbol, ema_by, ema_delta)
+    table, swings = _with_studies(df, session_start, dev_3, dev_10, timeframe, symbol, ema_by, ema_delta,
+                                  context, warmup)
     levels = _levels(df)
     # Everything is worked out on Eastern bars; only the printed clock moves to the chosen zone.
     zone, shift = ZONES[tz_offset], timedelta(minutes=tz_offset)

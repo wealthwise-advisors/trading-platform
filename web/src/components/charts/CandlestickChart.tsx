@@ -35,6 +35,7 @@ import { toNaiveString } from "@/lib/isoTime"
 import { shiftTimes, useZoneOffset, zoneShort } from "@/lib/sessionZone"
 import { onDisplayCandle } from "@/lib/resample"
 import { joinWithin } from "@/lib/swingLines"
+import { newWheelGate, passesWheel } from "@/lib/wheelGate"
 import { swingStatus } from "@/lib/swingStatus"
 import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
@@ -830,9 +831,12 @@ export function CandlestickChart({
     const host = plotHostRef.current
     if (!host) return
     let factor = 1, anchor: number | undefined, frame = 0
+    const gate = newWheelGate()
     const wheel = (e: WheelEvent) => {
       if (!(e.target as Element | null)?.closest?.(".nsewdrag, .draglayer")) return
       e.preventDefault(); e.stopPropagation()
+      // a light touchpad brush or a sideways swipe is no zoom (lib/wheelGate.ts)
+      if (!passesWheel(gate, e.timeStamp, e.deltaX, e.deltaY, e.ctrlKey)) return
       const gd = host.querySelector(".js-plotly-plot") as unknown as
         { _fullLayout?: { xaxis?: { _offset: number; p2c: (v: number) => number } } } | null
       const xa = gd?._fullLayout?.xaxis
@@ -2242,7 +2246,7 @@ export function CandlestickChart({
   }
   // EMA Cluster (2026-12-03): a soft band on price wherever the EMAs are in compression -- by the
   // zone table on /ES 1m - 1h, by that timeframe's delta elsewhere.
-  const emaAtr = useMemo(() => (emaClusterOn ? atrSeries(bars, 14) : []), [emaClusterOn, bars])
+  const emaAtr = useMemo(() => (emaClusterOn ? indicators.atr14 ?? atrSeries(bars, 14) : []), [emaClusterOn, bars, indicators.atr14])
   const isEs = /^M?ES$/i.test(symbol ?? "")
   const emaMinutes = timeframeMinutes(interval)
   const emaDelta = emaDeltaFor(emaMinutes, ss.ema)
@@ -2256,7 +2260,7 @@ export function CandlestickChart({
     const step = barStepMs(t) || 60_000
     for (const c of clusters) {
       shapes.push({ type: "rect", xref: "x", yref: "y", x0: t[c.from],
-                    x1: t[c.to + 1] ?? new Date(new Date(t[c.to]).getTime() + step).toISOString().slice(0, 19),
+                    x1: t[c.to + 1] ?? toNaiveString(new Date(t[c.to]).getTime() + step),
                     y0: c.low, y1: c.high, fillcolor: ss.ema.shade, opacity: 0.22, layer: "below",
                     line: { width: 2, color: BREAKOUT_COLORS[c.breakout ?? "none"] } } as Partial<Shape>)
     }

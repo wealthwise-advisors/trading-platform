@@ -13,8 +13,9 @@ from loguru import logger
 from src.data.csv_provider import CSVDataProvider
 from src.data.sample_data import generate_sample_data
 from src.data.resample import (ALL_TIMEFRAMES, BAR_DAYS, TF_MINUTES, bar_anchor, bars_are_daily_or_longer,
-                               is_daily_or_longer, resample_ohlcv)
+                               is_daily_or_longer, resample_ohlcv, with_minute_price)
 from src.data.stream_hub import hub as stream_hub
+from src.data.warmup import load_warmup
 from src.backtesting.engine import BacktestEngine
 from src.backtesting.trade_quality import score_trades
 from src.backtesting.live_signals import LiveSignalRunner
@@ -328,7 +329,8 @@ def live_refresh(backtest_id: str, user=PROTECTED):
     def respond(live: bool, stream: bool = False) -> dict:
         runner = stored.live_runner
         signals = runner.signals if isinstance(runner, LiveSignalRunner) and not runner.failed else []
-        return {**serializers.price_data_to_response(r.price_data, stored.session_start, r.volume_context),
+        return {**serializers.price_data_to_response(r.price_data, stored.session_start, r.volume_context,
+                                                     stored.warm.get(r.timeframe)),   # loaded when the chart opened; a poll never asks the broker
                 "live": live, "stream": stream,
                 "live_signals": [{"t": x["time"].isoformat(), "side": x["side"], "price": x["price"],
                                   "reason": x["reason"]} for x in signals]}
@@ -356,7 +358,8 @@ def live_refresh(backtest_id: str, user=PROTECTED):
         stream_hub.watch(r.symbol)
         minutes = stream_hub.bars_1m(r.symbol, last)
         if minutes is not None:
-            built = minutes if r.timeframe == "1m" or minutes.empty else resample_ohlcv(minutes, r.timeframe, bar_anchor(r.symbol), with_vwap_price=True)
+            built = (with_minute_price(minutes) if r.timeframe == "1m" or minutes.empty
+                     else resample_ohlcv(minutes, r.timeframe, bar_anchor(r.symbol), with_vwap_price=True))
             fresh, streamed = _apply_session(built, stored.session_start, stored.session_end), True
     if not streamed:
         try:
@@ -373,7 +376,9 @@ def live_refresh(backtest_id: str, user=PROTECTED):
     if fresh is not None and not fresh.empty:
         # >= so the newest bar, still forming at the last poll, is replaced.
         kept = r.price_data[r.price_data.index < fresh.index.min()]
-        r.price_data = pd.concat([kept, fresh[r.price_data.columns]])
+        # reindex: candles polled whole from Schwab carry no minute Delta or price, and asking
+        # for those columns by name failed the refresh; the chart then estimates them.
+        r.price_data = pd.concat([kept, fresh.reindex(columns=r.price_data.columns)])
     if isinstance(stored.live_runner, LiveSignalRunner):
         try:
             stored.live_runner.try_feed(r.price_data)
@@ -416,6 +421,25 @@ def get_trades(backtest_id: str, user=PROTECTED):
     return serializers.trades_to_records(stored.results, quality_by_index)
 
 
+def _warmup(stored, timeframe: str = "") -> pd.DataFrame:
+    """The candles before the run, for EMA / RSI / MFI / ATR; loaded once per run and timeframe.
+    Synthetic data has no history: each run's is made up from its first candle."""
+    r = stored.results
+    tf = timeframe or r.timeframe
+    if stored.data_source == "synthetic" or r.price_data.empty:
+        return pd.DataFrame()
+    if tf not in stored.warm:
+        try:
+            provider = _build_provider(stored.data_source, r.symbol, tf, r.start_date.date(), r.end_date.date(),
+                                       get_contract_spec(r.symbol), session_start=stored.session_start)
+        except HTTPException:                      # e.g. signed out of Schwab: the saved run still opens
+            return pd.DataFrame()
+        stored.warm[tf] = load_warmup(provider, r.symbol, tf, r.start_date, stored.session_start, stored.session_end)
+    if tf == r.timeframe:
+        r.warmup = stored.warm[tf]                 # the exported report reads it beside the candles
+    return stored.warm[tf]
+
+
 def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
     """The run's bars, or the run resampled to a larger `timeframe` (2026-12-02: the chart
     checks CVD Divergence on every timeframe from one run). Empty means as run."""
@@ -425,13 +449,15 @@ def _as_timeframe(stored, timeframe: str) -> pd.DataFrame:
     if timeframe not in ALL_TIMEFRAMES:
         raise HTTPException(422, f"Unknown timeframe {timeframe!r}")
     r = stored.results
+    if timeframe == r.timeframe:
+        return df
     want, run = _tf_minutes(timeframe), _tf_minutes(r.timeframe)
     # Finer than the run, or not a whole number of run candles (3m -> 10m, 15m -> 20m: merging
     # whole run candles put some in the wrong bucket, 2026-12-08): built from the run's minutes.
     if want < run or (want < 1440 and want % run and getattr(stored, "data_source", "") != "synthetic"):
         df = _run_minutes(stored)
         if timeframe == "1m":
-            return df
+            return with_minute_price(df)
     return resample_ohlcv(df, timeframe, bar_anchor(r.symbol), with_vwap_price=not is_daily_or_longer(timeframe))
 
 
@@ -471,9 +497,11 @@ def _run_minutes(stored) -> pd.DataFrame:
 def get_price_data(backtest_id: str, timeframe: str = Query(""), user=PROTECTED):
     stored = _get_or_404(backtest_id, user)
     if timeframe:
-        return serializers.price_data_to_response(_as_timeframe(stored, timeframe), stored.session_start)
+        # Of the other timeframes only 15m's running studies are read (the Composite's ATR).
+        warm = _warmup(stored, timeframe) if timeframe in ("15m", stored.results.timeframe) else None
+        return serializers.price_data_to_response(_as_timeframe(stored, timeframe), stored.session_start, warmup=warm)
     return serializers.price_data_to_response(stored.results.price_data, stored.session_start,
-                                              stored.results.volume_context)
+                                              stored.results.volume_context, _warmup(stored))
 
 
 @router.get("/{backtest_id}/equity-curve")
@@ -591,6 +619,7 @@ def get_report(backtest_id: str, zz_dev: float = Query(0.0010), zz_dev_3: float 
     base_name = f"backtest_{r.symbol}_{r.strategy_name}"
 
     if format == "html":
+        _warmup(stored)
         html = generate_html_report(r, zz_deviation=zz_dev, zz_deviation_3=zz_dev_3,
                                     session_start=stored.session_start,
                                     chart_settings=chart_settings,

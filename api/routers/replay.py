@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 from src.data.sample_data import generate_sample_data
+from src.data.warmup import history_days
 from src.backtesting.multi_replay import (
     MultiReplaySession, TF_MINUTES, trim_to_closed_bars,
 )
@@ -186,6 +187,13 @@ def _load_bars(req: ReplayCreateRequest, source_tf: str, spec: dict):
             f"No {req.symbol} {base_tf} data from '{req.data_source}' between "
             f"{req.start_date} and {req.end_date}.",
         )
+    if _is_overnight(req.session_start, req.session_end) and req.data_source != "synthetic":
+        # The chart's Globex range (2026-12-15). It opens at 6 PM the evening before the Start date:
+        # from midnight, it began with the second half of an earlier session. And a past one ends at
+        # the close on the End date, not in the next evening; today's keeps going, to follow it live.
+        df = df[df.index >= datetime.combine(fetch_start, req.session_start)]
+        if req.end_date < _market_now().date():
+            df = df[df.index < datetime.combine(req.end_date, req.session_end)]
     return df
 
 
@@ -198,10 +206,15 @@ def _volume_source(req: ReplayCreateRequest, source_tf: str, spec: dict, raw):
         return raw
     try:
         first = raw.index.min()
+        # Enough for the coarsest timeframe's EMA 50 (2026-12-15: five days left 1h and 4h cold).
+        # shortcut: 30 days on Schwab, one request; 4h RTH then has ~40 candles.
+        coarsest = max(req.timeframes or [req.timeframe], key=lambda t: _TF_MINUTES[t])
+        days = max(5, min(30 if req.data_source == "schwab" else 200,
+                          history_days(coarsest, req.session_start, req.session_end)))
         provider = _build_provider(req.data_source, req.symbol, source_tf,
-                                   (first - timedelta(days=5)).date(), first.date(), spec,
+                                   (first - timedelta(days=days)).date(), first.date(), spec,
                                    session_start=req.session_start)
-        earlier = provider.load(req.symbol, first - timedelta(days=5), first - timedelta(minutes=1), source_tf)
+        earlier = provider.load(req.symbol, first - timedelta(days=days), first - timedelta(minutes=1), source_tf)
         earlier = earlier[earlier.index < first]
         return pd.concat([earlier, raw]).sort_index()
     except Exception:                                          # noqa: BLE001
@@ -395,6 +408,9 @@ def create_replay(req: ReplayCreateRequest):
         raise HTTPException(400, str(exc))
 
     session.volume_source = _volume_source(req, source_tf, spec, raw)
+    session.session_end = req.session_end
+    # A past range is complete: its last candle is finished even when the close cuts it short.
+    session.final = req.data_source != "synthetic" and req.end_date < _market_now().date()
     fetch_start = _fetch_start(req)
     strategy_name = session.panes[base_tf].engine.strategy.name
     replay_id = replay_store.save(session, df, req.symbol, strategy_name,

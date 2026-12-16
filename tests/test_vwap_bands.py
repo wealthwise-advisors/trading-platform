@@ -173,3 +173,61 @@ class TestNoVolume:
         v, _, _ = calc_vwap_bands(df["high"], df["low"], df["close"], df["volume"],
                                   session_start=time(9, 30))
         assert v.isna().all()
+
+
+# ── the candle that holds the open but is labelled before it (2026-12-15) ───
+# A 1h RTH chart's first candle is labelled 09:00 and holds only 09:30-10:00. It was filed under
+# the day BEFORE, so VWAP restarted at 10:00 without the heaviest half hour of the day.
+@pytest.mark.parametrize("session_start, session_end, timeframe", [
+    (time(9, 30), time(16, 0), "20m"), (time(9, 30), time(16, 0), "25m"), (time(9, 30), time(16, 0), "45m"),
+    (time(9, 30), time(16, 0), "1h"), (time(9, 30), time(16, 0), "2h"), (time(9, 30), time(16, 0), "4h"),
+    (time(18, 0), time(17, 0), "25m"), (time(18, 0), time(17, 0), "35m"), (time(18, 0), time(17, 0), "45m"),
+    (time(18, 0), time(17, 0), "2h"), (time(18, 0), time(17, 0), "4h"),
+])
+def test_the_opening_candle_belongs_to_the_session_it_opens(session_start, session_end, timeframe):
+    from api.routers.replay import _apply_session
+    from src.data.resample import bar_anchor, resample_ohlcv
+
+    minutes = _bars(datetime(2022, 1, 4, 0, 0), 3 * 1440, minutes=1).assign(open=lambda d: d["close"])
+    hour = minutes.index.hour
+    minutes = _apply_session(minutes[hour != 17], session_start, session_end)
+    df = resample_ohlcv(minutes, timeframe, bar_anchor("ES"), with_vwap_price=True)
+    vwap, upper, _ = calc_vwap_bands(df["high"], df["low"], df["close"], df["volume"], num_dev=NUM_DEV,
+                                     session_start=session_start, price=df["vwap_price"])
+    # what it must be: each candle in the session of its first real minute
+    first = minutes.index.to_series().groupby(df.index.searchsorted(minutes.index, side="right") - 1).min()
+    session = (pd.DatetimeIndex(first) - pd.Timedelta(hours=session_start.hour, minutes=session_start.minute)).normalize()
+    pv, v = (df["vwap_price"] * df["volume"]).groupby(session).cumsum(), df["volume"].groupby(session).cumsum()
+    np.testing.assert_allclose(vwap, pv / v, atol=1e-6)
+
+
+def test_a_24_hour_chart_uses_the_minutes_price_and_starts_with_its_first_candle():
+    """2026-12-15: with no session hours the bars carried no minute-built price, so the same 35m
+    chart had another VWAP; and its first candle (labelled 23:45) was counted in the day before."""
+    from src.backtesting.engine import BacktestEngine
+    from src.data.resample import bar_anchor, resample_ohlcv
+    from src.strategies.ma_crossover import MACrossoverStrategy
+
+    minutes = _bars(datetime(2022, 1, 6), 1440, minutes=1).assign(open=lambda d: d["close"])
+
+    class Source:
+        real_minutes = True
+
+        def load(self, symbol, start, end, timeframe):
+            m = minutes[(minutes.index >= start) & (minutes.index <= end)]
+            return m if timeframe == "1m" else resample_ohlcv(m, timeframe, bar_anchor("ES"))
+
+    df = BacktestEngine(Source(), MACrossoverStrategy(), "ES", timeframe="35m").run(
+        datetime(2022, 1, 6), datetime(2022, 1, 6, 23, 59)).price_data
+    vwap, _, _ = calc_vwap_bands(df["high"], df["low"], df["close"], df["volume"], price=df["vwap_price"])
+    mid = (minutes["high"] + minutes["low"]) / 2
+    assert df.index[0] < pd.Timestamp("2022-01-06")
+    # the last candle started on the 6th: the whole day's volume-weighted minute price
+    assert vwap.iloc[-1] == pytest.approx((mid * minutes["volume"]).sum() / minutes["volume"].sum(), abs=1e-6)
+
+def test_three_4h_candles_over_a_weekend_keep_their_vwap():
+    # 2026-12-16 (4h RTH, Friday and a holiday Monday): the middle gap is days long, the chart was taken for daily.
+    from api.serializers import price_data_to_response
+    df = pd.DataFrame({"open": 10.0, "high": 11.0, "low": 9.0, "close": 10.0, "volume": 5.0},
+                      index=pd.to_datetime(["2022-05-27 09:00", "2022-05-27 13:00", "2022-05-30 09:00"]))
+    assert price_data_to_response(df)["indicators"]["vwap"] == [10.0, 10.0, 10.0]

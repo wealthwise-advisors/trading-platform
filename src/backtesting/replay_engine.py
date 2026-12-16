@@ -227,7 +227,7 @@ class ReplayEngine:
         # Force-close any open position
         if self._open_trade and self._bars:
             last = self._bars[min(self._cursor, len(self._bars)) - 1]
-            self._close_trade(last.close, last.timestamp, 0.0, "forced_close")
+            self._close_trade(last.close, last.timestamp, self._commission * self._open_trade.quantity, "forced_close")
 
         eq = pd.Series(
             {ts: val for ts, val in self._equity}, name="equity"

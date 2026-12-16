@@ -26,10 +26,10 @@ export function useTimeframeDivergences(backtestId: string | undefined, interval
   const tfs = base == null || !interval ? []
     : [...TIMEFRAMES.filter(([, m]) => (finer ? m !== base : m > base)), [interval, base] as const].sort((a, b) => a[1] - b[1])
   const results = useQueries({
-    queries: tfs.map(([tf, m]) => ({
+    queries: tfs.map(([tf]) => ({
       queryKey: ["backtest", backtestId, "tf-divergence", tf, dev.dev3, dev.dev10, dev.dev1],
-      queryFn: () => Promise.all([api.getPriceData(backtestId!, m === base ? "" : tf),
-                                  api.getZigZag(backtestId!, dev.dev3 / 100, dev.dev10 / 100, dev.dev1 / 100, m === base ? "" : tf)]),
+      queryFn: () => Promise.all([api.getPriceData(backtestId!, tf),   // by name: see useCompositeBars
+                                  api.getZigZag(backtestId!, dev.dev3 / 100, dev.dev10 / 100, dev.dev1 / 100, tf)]),
       enabled: enabled && !!backtestId,
       staleTime: Infinity,
     })),

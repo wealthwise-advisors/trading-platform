@@ -20,13 +20,8 @@ check compares the two drawn figures directly.
 WHY THE PROFILE IS PORTED RATHER THAN CALLING calc_volume_profile
 -----------------------------------------------------------------
 src/analysis/indicators.py's calc_volume_profile is described as the same
-algorithm, and the report used it until 2026-09-15. It is not the same numbers:
+algorithm, and the report used it until 2026-09-15. Its last digits can differ:
 
-* it files a bar into a bucket with floor division, (low - lo) // width, where
-  the browser uses Math.floor((low - lo) / width). For float operands those
-  differ when the quotient rounds up onto a whole number, which on 0.25-tick
-  prices happens constantly -- 19 of 800 bar edges in one test series landed
-  one bucket lower, enough to move the POC by a bucket;
 * numpy sums pairwise and derives centres from linspace edges, where the browser
   sums left to right and computes each centre directly, so even agreeing
   buckets can differ in the last bit -- and a bubble rounds its price to the
@@ -144,8 +139,8 @@ def compute_volume_profile(highs: list[float], lows: list[float], vols: list[flo
     for h, l, v in zip(highs, lows, vols):
         if v <= 0 or not math.isfinite(h) or not math.isfinite(l):
             continue
-        first = min(max(math.floor((l - lo) / width), 0), bins - 1)
-        last = min(max(math.floor((h - lo) / width), 0), bins - 1)
+        first = min(max(math.floor((l - lo) * bins / (hi - lo)), 0), bins - 1)
+        last = min(max(math.floor((h - lo) * bins / (hi - lo)), 0), bins - 1)
         share = v / (last - first + 1)
         for i in range(first, last + 1):
             bucket[i] += share

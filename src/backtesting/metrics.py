@@ -1,5 +1,17 @@
 import numpy as np
+import pandas as pd
 from .results import BacktestResults
+
+
+def periods_per_year(index: pd.Index) -> float:
+    """How many of these candles a trading year holds: 252 for daily, about 69,500 for 5m Globex."""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 2:
+        return 252.0
+    gap_days = pd.Series(index).diff().median() / pd.Timedelta(days=1)
+    if gap_days >= 2:                                           # weekly, monthly
+        return 365.25 / gap_days
+    sessions = (index + pd.Timedelta(hours=6)).normalize().nunique()      # 6 PM ET opens the next day's session
+    return 252.0 * len(index) / sessions
 
 
 def compute_metrics(results: BacktestResults) -> BacktestResults:
@@ -8,6 +20,7 @@ def compute_metrics(results: BacktestResults) -> BacktestResults:
     results.total_trades = len(trades)
 
     if not trades:
+        results.final_capital = results.initial_capital          # it read $0 (2026-12-16)
         # No trades is not a profit factor of zero -- zero is the score of a
         # strategy that lost everything it risked. Undefined, same as the
         # all-flat case below, and serialised as null.
@@ -52,15 +65,17 @@ def compute_metrics(results: BacktestResults) -> BacktestResults:
     # Sharpe & Sortino from equity curve returns
     if len(results.equity_curve) > 2:
         eq = results.equity_curve
-        daily_returns = eq.pct_change().dropna()
+        returns = eq.pct_change().dropna()
+        # One return per candle, so a year is that many candles: a 5m run was scaled by 252 as if
+        # each candle were a day, and its Sharpe came out ~16 times too small (2026-12-16).
+        year = np.sqrt(periods_per_year(eq.index))
 
-        if daily_returns.std() > 0:
-            results.sharpe_ratio = (daily_returns.mean() / daily_returns.std()) * np.sqrt(252)
-        downside = daily_returns[daily_returns < 0]
+        if returns.std() > 0:
+            results.sharpe_ratio = (returns.mean() / returns.std()) * year
+        downside = returns[returns < 0]
         if len(downside) > 0 and downside.std() > 0:
-            results.sortino_ratio = (daily_returns.mean() / downside.std()) * np.sqrt(252)
+            results.sortino_ratio = (returns.mean() / downside.std()) * year
 
-        # Max drawdown
         rolling_max = eq.cummax()
         drawdown = (eq - rolling_max) / rolling_max * 100
         results.max_drawdown_pct = abs(drawdown.min())

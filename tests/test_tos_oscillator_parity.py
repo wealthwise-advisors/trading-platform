@@ -37,3 +37,10 @@ def test_matches_thinkorswim(hhmm, k, d, mfi, rsi2, rsi13):
     assert _at(got, hhmm) == pytest.approx(mfi, abs=1e-3)
     assert _at(calc_rsi(BARS["close"], 2), hhmm) == pytest.approx(rsi2, abs=1e-3)
     assert _at(calc_rsi(BARS["close"], 13), hhmm) == pytest.approx(rsi13, abs=1e-3)
+
+def test_stochrsi_is_empty_while_the_price_stands_still():
+    # 16 Mar 2020 (limit down, 15-year check 2026-12-16): RSI moved by rounding only, ~1e-14, and K jumped 0 / 100.
+    from src.analysis.indicators import calc_stochrsi
+    moving = [2400.0 + (i * 7 % 13) * 0.25 for i in range(60)]
+    k, _ = calc_stochrsi(pd.Series(moving + [2394.5] * 40))
+    assert k.iloc[60 + 14:].isna().all()

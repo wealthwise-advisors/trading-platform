@@ -79,10 +79,10 @@ export function computeVolumeProfile(
   for (const b of bars) {
     const vol = b.v ?? 0
     if (vol <= 0) continue
-    // Math.floor matches numpy's // on non-negative values; the clamp mirrors
-    // np.clip and keeps the topmost bar inside the last bucket.
-    const first = Math.min(Math.max(Math.floor((b.l - lo) / width), 0), bins - 1)
-    const last = Math.min(Math.max(Math.floor((b.h - lo) / width), 0), bins - 1)
+    // x bins / range, not / width: the rounded width filed a price lying on a row's edge
+    // into the row below. The clamp keeps the topmost bar inside the last bucket.
+    const first = Math.min(Math.max(Math.floor(((b.l - lo) * bins) / (hi - lo)), 0), bins - 1)
+    const last = Math.min(Math.max(Math.floor(((b.h - lo) * bins) / (hi - lo)), 0), bins - 1)
     const share = vol / (last - first + 1)
     for (let i = first; i <= last; i++) bucket[i] += share
   }

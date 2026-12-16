@@ -4,7 +4,9 @@ import { atr } from "./emaCluster"
 import { computeComposite, TIERS, type CompositeOptions, type CompositeResult, type TfLevels } from "./composite"
 import { computeVolumeProfile } from "./volumeProfile"
 
-export interface SessionBar { t: string; h: number; l: number; c: number; v: number }
+export interface SessionBar { t: string; h: number; l: number; c: number; v: number
+                             /** 15m only: the server's ATR(14), run through the candles before the chart. */
+                             atr?: number | null }
 
 export interface CompositeSession {
   key: string
@@ -14,10 +16,15 @@ export interface CompositeSession {
   result: CompositeResult
 }
 
-/** The session a bar belongs to: the latest `open` ("HH:MM", Eastern) at or before it. */
-export function sessionKey(t: string, open: string): string {
+const TF_MINUTES: Record<string, number> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "20m": 20, "25m": 25, "30m": 30, "45m": 45, "1h": 60 }
+
+/** The session a bar belongs to: the latest `open` ("HH:MM", Eastern) at or before its LAST
+ *  minute. 1h RTH opens on a candle labelled 09:00 that holds 09:30-10:00; by its label it
+ *  went to the day before (2026-12-15). */
+export function sessionKey(t: string, open: string, minutes = 1): string {
   let date = t.slice(0, 10)
-  if (t.slice(11, 16) < open) {
+  const clock = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5))
+  if (clock(t.slice(11, 16)) + minutes - 1 < clock(open)) {
     const d = new Date(`${date}T00:00:00Z`)
     d.setUTCDate(d.getUTCDate() - 1)
     date = d.toISOString().slice(0, 10)
@@ -34,7 +41,7 @@ export function compositeBySession(
   const groups = new Map<string, Record<string, SessionBar[]>>()
   for (const tf of ALL) {
     for (const b of barsByTf[tf] ?? []) {
-      const k = sessionKey(b.t, open)
+      const k = sessionKey(b.t, open, TF_MINUTES[tf])
       const g = groups.get(k) ?? {}
       ;(g[tf] ??= []).push(b)
       groups.set(k, g)
@@ -42,16 +49,17 @@ export function compositeBySession(
   }
   // ATR(14) of 15m as it stood at each session's last 15m bar (history before it counts).
   const b15 = barsByTf["15m"] ?? []
-  const atr15 = atr(b15, 14)
+  const own = b15.some((b) => b.atr !== undefined) ? null : atr(b15, 14)
+  const atr15 = b15.map((b, i) => own ? own[i] : b.atr ?? null)
   const atrAt = new Map<string, number | null>()
-  b15.forEach((b, i) => atrAt.set(sessionKey(b.t, open), atr15[i] ?? null))
+  b15.forEach((b, i) => atrAt.set(sessionKey(b.t, open, 15), atr15[i] ?? null))
 
   return [...groups.keys()].sort().map((key) => {
     const g = groups.get(key)!
     const levels: Record<string, TfLevels> = {}
     let from = "", to = ""
     for (const [tf, bars] of Object.entries(g)) {
-      if (!from || bars[0].t < from) from = bars[0].t
+      if (bars[0].t > from) from = bars[0].t   // the finest candles' first: a 1h one is labelled before the open
       if (!to || bars[bars.length - 1].t > to) to = bars[bars.length - 1].t
       if (bars.length < 2) continue
       const p = computeVolumeProfile(bars.map((b) => ({ h: b.h, l: b.l, v: b.v })), bins, valueArea)

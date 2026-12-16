@@ -110,6 +110,16 @@ def test_result_survives_a_restart(tmp_store):
     assert got.session_end == time(16, 0)
 
 
+def test_a_24_hour_run_survives_a_restart(tmp_store):
+    """2026-12-15: no session hours is None, the columns are NOT NULL, so a 24-hour run was
+    never written and was gone after a restart."""
+    bid = store.save(_results(), "external_csv", None, None, user_id=1)
+    store._store.clear()
+    back = store.get(bid, user_id=1)
+    assert back is not None
+    assert (back.session_start, back.session_end) == (None, None)
+
+
 def test_every_scalar_field_round_trips(tmp_store):
     original = _results()
     bid = tmp_store.save(original, "synthetic", time(9, 30), time(16, 0), user_id=OWNER)

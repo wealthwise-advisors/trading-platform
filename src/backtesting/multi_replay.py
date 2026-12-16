@@ -340,8 +340,19 @@ class MultiReplaySession:
                 frame = pane.engine.step()
                 pane.cursor += 1
                 advanced[tf] = frame        # keep only the latest within a tick
+            # 25m ends a Globex day on a 10-minute candle (16:50): no later tick would close it.
+            while self._ended and not pane.is_done:
+                advanced[tf] = pane.engine.step()
+                pane.cursor += 1
 
         return advanced
+
+    #: Set by the API for a range in the past: no more candles will print.
+    final = False
+
+    @property
+    def _ended(self) -> bool:
+        return self.final and self.is_done
 
     def _build_pane(self, tf: str) -> TimeframePane:
         """A fresh pane for `tf`, resampled from the session's source frame."""
@@ -383,7 +394,7 @@ class MultiReplaySession:
         clock = self._base.stamps[self._clock_index - 1] + self._base_delta
         delta = self._deltas[pane.timeframe]
         last = None
-        while not pane.is_done and pane.stamps[pane.cursor] + delta <= clock:
+        while not pane.is_done and (pane.stamps[pane.cursor] + delta <= clock or self._ended):
             last = pane.engine.step()
             pane.cursor += 1
         return last
@@ -704,6 +715,12 @@ class MultiReplaySession:
         if src is None or src.empty:
             return {}
         data_end = src.index.max() + pd.Timedelta(minutes=TF_MINUTES[self.data_timeframe])
+        from api.routers.replay import _apply_session
+        first = self._source_df.index.min() if len(self._source_df) else data_end
+        warm = self.__dict__.setdefault("_warm", {})
+        if any(tf not in warm for tf in self.panes):
+            in_hours = _apply_session(src[src.index < first], self.session_start, getattr(self, "session_end", None))
+        src = src[src.index >= first - pd.Timedelta(days=5)]
         out: dict[str, dict] = {}
         for tf, pane in self.panes.items():
             full = resample_ohlcv(src, tf, bar_anchor(self.symbol))
@@ -711,4 +728,12 @@ class MultiReplaySession:
             ctx = full.loc[~full.index.isin(pane.df.index), "volume"].tail(limit)
             out[tf] = {"t": [t.isoformat() for t in ctx.index],
                        "v": [None if pd.isna(v) else float(v) for v in ctx.values]}
+            # The same session's candles before the grid: EMA 50 and ATR start on them (2026-12-15).
+            if tf not in warm:
+                before = resample_ohlcv(in_hours, tf, bar_anchor(self.symbol)) if len(in_hours) else in_hours
+                if len(pane.df):
+                    before = before[before.index < pane.df.index[0]]
+                warm[tf] = [{"h": float(h), "l": float(lo), "c": float(c)}
+                            for h, lo, c in before[["high", "low", "close"]].tail(250).to_numpy()]
+            out[tf]["warm"] = warm[tf]
         return out

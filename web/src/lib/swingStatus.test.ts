@@ -30,9 +30,16 @@ describe("swingStatus", () => {
     expect(statusLines(st)).toEqual([
       "<b>Swing A ▲ up</b>",
       "Last 10 Leg point: 2 (HL) · Low 105.00",
-      "Swing ends on a close at or below 105.00 (point 2)",
+      "Swing ends on a close at or below 100.00 (start)",   // 2 is still forming: 3 has not confirmed it
       "Next high must close above 110.00",
     ])
+  })
+
+  it("the newest even point protects only once the next odd point has confirmed it", () => {
+    const upTo4 = [P("09:30", 100, "L", 1, "0"), P("10:00", 110, "H", 1, "1"), P("10:30", 105, "L", 1, "2"),
+                   P("11:00", 115, "H", 1, "3"), P("11:30", 112, "L", 1, "4")]
+    expect(swingStatus(upTo4)).toMatchObject({ protectedPrice: 105, protectedLabel: "point 2" })
+    expect(swingStatus([...upTo4, P("12:00", 120, "H", 1, "5")])).toMatchObject({ protectedPrice: 112, protectedLabel: "point 4" })
   })
 
   it("no points, no panel", () => expect(swingStatus([])).toBeNull())

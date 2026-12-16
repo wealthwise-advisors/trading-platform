@@ -7,7 +7,7 @@
 Read the market · Test the idea bar by bar · Follow the live tape
 
 [![CI](https://img.shields.io/badge/CI-passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white)](../../actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-3%2C464-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
+[![Tests](https://img.shields.io/badge/tests-3%2C575-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-90.4%25-2dd4bf?style=for-the-badge)](#-testing--quality)
 [![Python](https://img.shields.io/badge/python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-getting-started)
 [![License](https://img.shields.io/badge/license-proprietary-64748b?style=for-the-badge)](LICENSE)
@@ -44,7 +44,7 @@ Entries, exits and every labelled swing are drawn by the same code the backtest 
 
 | | | | |
 |:---:|:---:|:---:|:---:|
-| **3,464** | **90.4%** | **3.12** | **5** |
+| **3,575** | **90.4%** | **3.12** | **5** |
 | tests passing | coverage | Python | strategies |
 
 <sub>Verified by the runners, not typed from memory — see [Testing & Quality](#-testing--quality).</sub>
@@ -72,7 +72,7 @@ Most trading tools tell you what to buy. This one tells you whether you should h
 
 | Read the market | Test the idea | Trust the number |
 |---|---|---|
-| Elliott Wave structure and swing pivots | Bar-by-bar replay with a paper broker | 3,464 tests |
+| Elliott Wave structure and swing pivots | Bar-by-bar replay with a paper broker | 3,575 tests |
 | Chart and candlestick patterns | Commission per contract | Deterministic runs |
 | VWAP bands and Volume Profile | Slippage in ticks | One shared bar aggregator |
 | Trending / ranging / volatile regime | Tick-size rounding | Deploys verified against the running commit |
@@ -234,7 +234,7 @@ How a change actually travels from an idea to the live URL.
 
 [![CI](https://img.shields.io/badge/CI-passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white)](../../actions/workflows/ci.yml)
 [![Deploy](https://img.shields.io/badge/deploy-live-ff9900?style=for-the-badge&logo=amazonaws&logoColor=white)](../../actions/workflows/deploy.yml)
-[![Tests](https://img.shields.io/badge/tests-3%2C464%20passing-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
+[![Tests](https://img.shields.io/badge/tests-3%2C575%20passing-22c55e?style=for-the-badge&logo=pytest&logoColor=white)](#-testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-90.4%25-2dd4bf?style=for-the-badge&logo=codecov&logoColor=white)](#-testing--quality)
 
 [![License](https://img.shields.io/badge/license-proprietary-64748b?style=flat-square)](LICENSE)
@@ -245,7 +245,7 @@ How a change actually travels from an idea to the live URL.
 <tr><th width="18%" align="left">Signal</th><th align="left">What it actually measures</th></tr>
 <tr><td><b>CI</b></td><td>The workflow's own conclusion on <code>master</code> — lint, type check, unit tests, security audit, frontend tests and a package build</td></tr>
 <tr><td><b>Deploy</b></td><td>Live at <a href="https://3-218-23-37.sslip.io">3-218-23-37.sslip.io</a>. The deploy asserts the commit answering on port 80 equals <code>github.sha</code>, so a green tick cannot hide a stale build</td></tr>
-<tr><td><b>Tests</b></td><td><b>3,464</b>: 2,511 Python and 953 web. Counted from <code>pytest</code> and <code>vitest</code>, not estimated</td></tr>
+<tr><td><b>Tests</b></td><td><b>3,575</b>: 2,617 Python and 958 web. Counted from <code>pytest</code> and <code>vitest</code>, not estimated</td></tr>
 <tr><td><b>Coverage</b></td><td>Line coverage of <code>src</code> and <code>api</code>, from the TOTAL row of <code>pytest --cov=src --cov=api</code>. The CI gate is <b>70%</b></td></tr>
 <tr><td><b>License</b></td><td>Proprietary — see <a href="LICENSE">LICENSE</a></td></tr>
 </table>
@@ -356,6 +356,8 @@ sequenceDiagram
 - **Fills are charged, not assumed** — commission per contract, slippage in ticks, prices rounded to the instrument's real increment
 - **Contract specifications per instrument** — tick size, tick value and point value for ES, NQ, MES, CL and others, so P&L lands in real currency
 - **Session-aware** — RTH, Globex (18:00–17:00) or 24-hour, entered in ET, CT, MT or PT and always stored as Eastern, with VWAP anchored to the session open rather than to midnight. Intraday only: a `1d` or `1w` bar already is a session, so it skips the filter and carries no VWAP
+- **Studies start warm** — EMA, RSI, StochRSI, MFI and ATR run through the 250 candles before the chart, so its first candle already carries the right value
+- **Every commission counts** — a trade closed by the end of the run pays its commission too, and Sharpe and Sortino are annualised for the timeframe used
 - **Deterministic** — the same inputs produce the same output every time, which is what makes a rebuilt result comparable to the one it replaced
 
 ### ◆ One clock, thirteen timeframes
@@ -479,6 +481,9 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 <div align="center">
 <img src="docs/assets/chart-swings.png" alt="Focus view of the chart: Swing G up and Swing H down, each start boxed, 10 Leg points 1 to 7 and 3 Leg points i, ii with HH / HL / LH / LL tags, and the same points marked on every study row" width="100%">
 </div>
+
+- **One set of numbers** — the chart, Market Grid, Scanner, Replay and Export Data show the same value for the same candle
+- **Checked from outside** — studies are recalculated from the raw 1-minute file by separate code and compared value by value
 
 **[Full feature list → docs/CHARTING.md](docs/CHARTING.md)**
 
@@ -704,9 +709,9 @@ frees the ports first and pins the right Python.
 
 <div align="center">
 
-![tests](https://img.shields.io/badge/tests-3%2C464-22c55e?style=flat-square)
-![python](https://img.shields.io/badge/python-2%2C511-3776AB?style=flat-square&logo=python&logoColor=white)
-![web](https://img.shields.io/badge/web-953-61DAFB?style=flat-square&logo=react&logoColor=white)
+![tests](https://img.shields.io/badge/tests-3%2C575-22c55e?style=flat-square)
+![python](https://img.shields.io/badge/python-2%2C617-3776AB?style=flat-square&logo=python&logoColor=white)
+![web](https://img.shields.io/badge/web-958-61DAFB?style=flat-square&logo=react&logoColor=white)
 ![coverage](https://img.shields.io/badge/coverage-90.4%25-0ea5e9?style=flat-square)
 ![gate](https://img.shields.io/badge/gate-70%25-7c6cf5?style=flat-square)
 
@@ -776,9 +781,9 @@ on ports 5173/8000 are never touched.
 
 | Suite | Count | ➜ Covers |
 |:---|---:|:---|
-| 🐍 **Python** | **2,511** | Engine · analysis · API · providers · replay · accounts |
-| ⚛️ **Web** | **953** | Pure logic in [`lib`](web/src/lib) |
-| 📦 **Total** | **3,464** | |
+| 🐍 **Python** | **2,617** | Engine · analysis · API · providers · replay · accounts |
+| ⚛️ **Web** | **958** | Pure logic in [`lib`](web/src/lib) |
+| 📦 **Total** | **3,575** | |
 | 📊 **Coverage** | **90.4%** | `src` and `api`, measured on every push |
 
 </div>

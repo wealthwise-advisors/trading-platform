@@ -52,3 +52,14 @@ describe("time per profile: DAY", () => {
     ])
   })
 })
+
+it("a price on a row's edge goes into the row above it (2026-12-16)", () => {
+  for (let ticks = 48; ticks <= 400; ticks++) {
+    for (let t = 0; t <= ticks; t++) {
+      if ((t * 48) % ticks) continue
+      const p = 4500 + t / 4
+      const { volumes } = computeVolumeProfile([{ h: 4500 + ticks / 4, l: 4500, v: 48 }, { h: p, l: p, v: 1000 }])
+      expect(volumes.indexOf(Math.max(...volumes))).toBe(Math.min((t * 48) / ticks, 47))
+    }
+  }
+})

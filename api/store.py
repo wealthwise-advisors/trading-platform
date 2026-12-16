@@ -43,7 +43,7 @@ nothing at all.
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import time as time_type
 
 from db import backtests as repo
@@ -66,6 +66,8 @@ class StoredBacktest:
     live_runner: object | None = None
     #: The run's 1-minute bars, loaded the first time a finer timeframe is asked for (2026-12-03).
     minutes: object | None = None
+    #: The candles before the run, per timeframe (src/data/warmup.py).
+    warm: dict = field(default_factory=dict)
 
 
 #: Keyed by (user_id, backtest_id). See the note in the module docstring.

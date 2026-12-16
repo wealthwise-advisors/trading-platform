@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.analysis.swing_count import _Pt, calc_swing_count, count_swings, current_swing_stretch, fine_letter, roman, swing_name
+from src.analysis.swing_count import _Pt, calc_fine_swings, calc_swing_count, count_swings, current_swing_stretch, fine_letter, roman, swing_name
 
 STEP = 4  # bars between turning points
 
@@ -645,7 +645,10 @@ def test_a_slow_slide_of_small_waves_is_one_leg_with_its_waves_in_order():
                         5052, 5049, 5053.5, 5050.5, 5055, 5052, 5040])
     zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     assert _legs_too_small(zz10, 0.0010) == []
-    assert len(zz3[(zz3.index > zz10.index[1]) & (zz3.index < zz10.index[2])]) >= 6
+    # Sir, 2026-12-13 (phone): a bounce of five or more waves one way is ONE 3 Leg line; its waves show as 1 Leg.
+    zz1 = calc_fine_swings(df["open"], df["high"], df["low"], df["close"], zz10, zz3)
+    inside = lambda z: z[(z.index > zz10.index[1]) & (z.index < zz10.index[2])]
+    assert len(inside(zz3)) <= 2 and len(inside(zz3)) + len(inside(zz1)) >= 6
 
 
 def _legs_too_small(zz10, size):
@@ -664,7 +667,9 @@ def test_small_waves_in_a_long_leg_are_not_10_leg_points():
     df = _bars_through(prices + [prices[-1] - 40])
     zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
     assert _legs_too_small(zz10, 0.0010) == []
-    assert len(zz3) > 6
+    # Sir, 2026-12-13 (phone): a bounce of five or more waves one way is ONE 3 Leg line; its waves show as 1 Leg.
+    zz1 = calc_fine_swings(df["open"], df["high"], df["low"], df["close"], zz10, zz3)
+    assert len(zz3) + len(zz1) > 6
 
 
 def test_3_leg_numbers_every_swing_inside_a_leg_without_gaps():
@@ -991,7 +996,9 @@ def test_a_chart_that_opens_falling_counts_the_fall_from_its_first_high():
     first = zz10.iloc[0]
     assert first["type"] == "H" and first["label"] == "0" and first["price"] == df["high"].iloc[:3].max()
     assert zz10.iloc[1]["type"] == "L" and zz10.iloc[1]["label"] == "1"
-    assert len(zz3[zz3.index < zz10.index[1]]) > 0        # the 3 Leg turns inside that first fall
+    # Sir, 2026-12-13 (phone): a bounce of five or more waves one way is ONE 3 Leg line; its waves show as 1 Leg.
+    zz1 = calc_fine_swings(df["open"], df["high"], df["low"], df["close"], zz10, zz3)
+    assert sum(1 for t in list(zz3.index) + list(zz1.index) if t < zz10.index[1]) > 0   # the turns inside that first fall
 
 
 # Real /ES 1h, Globex 5 Jan 2022 18:00 ET to 6 Jan 16:00 ET (sir's 31 dates, 2026-12-13).
@@ -1048,6 +1055,14 @@ JAN6_2022_30M = """
 """
 
 
+def _turns_shown(rows, start, freq, zz10, zz3):
+    """(time, price) of every 3 Leg and 1 Leg point the chart shows."""
+    rows = [[float(x) for x in r.split()] for r in rows.replace("\n", "|").split("|") if r.strip()]
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=pd.date_range(start, periods=len(rows), freq=freq))
+    zz1 = calc_fine_swings(df["open"], df["high"], df["low"], df["close"], zz10, zz3)
+    return set(zip(zz3.index, zz3["price"])) | set(zip(zz1.index, zz1["price"]))
+
+
 def _jan6(rows, start, freq):
     rows = [[float(x) for x in r.split()] for r in rows.replace("\n", "|").split("|") if r.strip()]
     df = pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=pd.date_range(start, periods=len(rows), freq=freq))
@@ -1058,7 +1073,8 @@ def test_a_3_leg_turn_on_a_candle_its_neighbour_holds_moves_beside_it():
     # 6 Jan 2022 30m: point 4's candle (03:30) also made the next high; the turn was dropped and
     # the 10 pt drop 04:00 5046.50 -> 04:30 5036.50 vanished (2026-12-13).
     zz10, zz3 = _jan6(JAN6_2022_30M, "2022-01-05 18:00", "30min")
-    pts = set(zip(zz3.index, zz3["price"]))
+    # Sir, 2026-12-13 (phone): a bounce of five or more waves one way is ONE 3 Leg line; its waves show as 1 Leg.
+    pts = _turns_shown(JAN6_2022_30M, "2022-01-05 18:00", "30min", zz10, zz3)
     assert (pd.Timestamp("2022-01-06 04:00"), 5046.5) in pts and (pd.Timestamp("2022-01-06 04:30"), 5036.5) in pts
     # ... and the swing's valid forming high keeps its number when its own candle breaks the swing
     assert zz10.loc["2022-01-06 09:30", "label"] == "5"
@@ -1067,6 +1083,582 @@ def test_a_3_leg_turn_on_a_candle_its_neighbour_holds_moves_beside_it():
 def test_a_pullback_beside_a_wide_candle_stays_when_it_does_not_extend_the_move():
     # 6 Jan 2022 20m: 22:20 made the low after vi and a high under vi; the whole 7.5 pt pullback
     # was dropped. It is a lower high, a real turn: low 22:20, high 22:40.
-    _, zz3 = _jan6(JAN6_2022_20M, "2022-01-05 18:00", "20min")
-    pts = set(zip(zz3.index, zz3["price"]))
+    zz10, zz3 = _jan6(JAN6_2022_20M, "2022-01-05 18:00", "20min")
+    # Sir, 2026-12-13 (phone): a bounce of five or more waves one way is ONE 3 Leg line; its waves show as 1 Leg.
+    pts = _turns_shown(JAN6_2022_20M, "2022-01-05 18:00", "20min", zz10, zz3)
     assert (pd.Timestamp("2022-01-05 22:20"), 5039.5) in pts and (pd.Timestamp("2022-01-05 22:40"), 5042.25) in pts
+
+
+# ---- 31-date check, 6 Jan 2022 (2026-12-13): three placement fixes ----------------------------------
+
+def _bars(rows, start="2022-01-06 11:16", freq="1min"):
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=pd.date_range(start, periods=len(rows), freq=freq))
+    return df
+
+
+def test_a_turn_on_the_points_own_candle_moves_on_with_its_partner_not_dropped():
+    # 6 Jan 2022 1m: 10 Leg 1 high at 11:16 (5060.25); its own candle fell to 5050.75, 11:17 bounced to
+    # 5055.75 and 11:18 closed under it. The low had no room beside it before the high and both went:
+    # the 5 pt bounce had no point at any level. One point per candle: low 11:17, high 11:18.
+    from src.analysis.swing_count import _fit_turns
+    df = _bars([[5058.75, 5060.25, 5050.75, 5054.75], [5054.5, 5055.75, 5052.75, 5055.0], [5055.0, 5055.75, 5050.75, 5051.5],
+                [5051.5, 5054.0, 5050.25, 5051.0], [5051.25, 5051.5, 5046.25, 5049.0]])
+    t = df.index
+    majors = pd.DataFrame({"type": ["H", "L"], "price": [5060.25, 5046.25]}, index=t[[0, 4]])
+    minors = pd.DataFrame({"type": ["L", "H"], "price": [5050.75, 5055.75]}, index=t[[0, 1]])
+    pts = [(p[0], p[1], p[2]) for p in _fit_turns(majors, minors, df["high"], df["low"], 0.0005) if not p[3]]
+    assert pts == [(t[1], "L", 5052.75), (t[2], "H", 5055.75)]
+
+
+def test_the_newest_3_leg_point_must_be_a_3_leg_move():
+    # 6 Jan 2022 2m: the chart's last 3 Leg "i" was 1.50 pts under 10 Leg 4 (3 Leg size 2.52).
+    from src.analysis.swing_count import _fit_turns
+    df = _bars([[5046.75, 5047.75, 5045.75, 5046.5], [5046.5, 5047.0, 5046.25, 5047.0], [5047.25, 5047.5, 5046.5, 5046.5]],
+               start="2022-01-06 16:54", freq="2min")
+    majors = pd.DataFrame({"type": ["H"], "price": [5047.75]}, index=df.index[[0]])
+    minors = pd.DataFrame({"type": ["L"], "price": [5046.25]}, index=df.index[[1]])
+    assert [p for p in _fit_turns(majors, minors, df["high"], df["low"], 0.0005) if not p[3]] == []
+    # ... a real 3 Leg move at the chart's end stays
+    minors = pd.DataFrame({"type": ["L"], "price": [5044.0]}, index=df.index[[1]])
+    df.loc[df.index[1], "low"] = 5044.0
+    assert len([p for p in _fit_turns(majors, minors, df["high"], df["low"], 0.0005) if not p[3]]) == 1
+
+
+def test_a_turn_confirmed_by_the_last_candles_close_is_drawn():
+    # 6 Jan 2022 1h RTH: 15:00, the chart's last candle, closed red under the 14:00 green close -- a 3 Leg
+    # high at 5062.25 confirmed -- but the open last leg skipped turns on its last candle.
+    df = _bars([[5040.0, 5064.75, 5028.5, 5031.0], [5030.75, 5057.75, 5014.75, 5047.75], [5047.75, 5060.25, 5040.75, 5052.5],
+                [5052.75, 5068.5, 5047.0, 5055.75], [5056.0, 5060.25, 5044.5, 5051.0], [5051.0, 5057.25, 5043.0, 5054.5],
+                [5054.25, 5062.25, 5031.5, 5039.75]], start="2022-01-06 09:00", freq="60min")
+    _, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert (pd.Timestamp("2022-01-06 15:00"), "H", 5062.25) in set(zip(zz3.index, zz3["type"], zz3["price"]))
+
+
+def test_an_odd_point_stands_when_the_close_back_comes_after_the_pullback_low():
+    # 6 Jan 2022 2m: after 4 (14:06), 14:46 made 5056.25 and closed 5053.50 over 3 (5052.50); the pullback
+    # low came at 14:48 and the close back under 14:46's own close at 14:52 -- 1 "stands once a candle closes
+    # below its close". Looking for that close only up to the low's own candle lost 5 and 6 (31-date check).
+    close = np.array([101, 105, 108, 109, 106, 105, 105, 108, 111, 115, 115.5, 115.2, 114.0, 116, 118, 119, 119.5, 117.0])
+    high, low = close + 0.25, close - 0.25
+    cands = [_Pt(0, "L", 100.0), _Pt(3, "H", 110.0), _Pt(6, "L", 104.0), _Pt(9, "H", 116.0), _Pt(11, "L", 112.0), _Pt(16, "H", 120.0)]
+    high[[3, 9, 16]] = [110.0, 116.0, 120.0]
+    low[[0, 6, 11]] = [100.0, 104.0, 112.0]
+    high[13] = 116.4                                   # the first candle past the high at 9
+    out = count_swings(cands, close, high=high, low=low)
+    assert [(d["pos"], d["label"]) for d in out] == [(0, "0"), (3, "1"), (6, "2"), (9, "3"), (11, "4"), (16, "5")]
+    # ... a close back that comes only AFTER price went past the high does not count
+    close2 = close.copy()
+    close2[12] = 115.5
+    close2[14] = 114.0
+    out2 = count_swings(cands, close2, high=high, low=low)
+    assert (9, "3") not in [(d["pos"], d["label"]) for d in out2]
+
+
+def test_an_odd_point_on_the_moves_top_stands_when_the_close_beyond_comes_after_a_pullback():
+    # 6 Jan 2022 2m: after 4 (14:06 5043.00) the top 14:10 5056.75 took out 3 (5052.50) by a wick; the
+    # pullback 14:22 5043.75 held 4; 14:46 closed 5053.50 above 3 before price went past 14:10. Moved onto
+    # its real extreme, 5 sat at 14:10 and 6 at 14:22 -- then the recount dropped both (the close above 3
+    # came after the pullback) and the 13 and 18 pt moves vanished. 5 stands at the top, 6 at the pullback.
+    close = np.array([101, 104, 107, 108, 106, 105, 105, 107, 108, 109, 108, 107, 107, 108, 110, 111, 111, 109, 112, 116, 117, 116.0])
+    high, low = close + 0.25, close - 0.25
+    cands = [_Pt(0, "L", 100.0), _Pt(3, "H", 110.0), _Pt(6, "L", 104.0), _Pt(9, "H", 113.0), _Pt(12, "L", 106.0), _Pt(20, "H", 118.0)]
+    for p in cands:
+        (high if p.kind == "H" else low)[p.pos] = p.price
+    out = count_swings(cands, close, high=high, low=low)
+    assert [(d["pos"], d["label"]) for d in out] == [(0, "0"), (3, "1"), (6, "2"), (9, "3"), (12, "4"), (20, "5")]
+    # ... not when the close above 3 comes only after price went past the top (that is the next push)
+    close2 = close.copy()
+    close2[[14, 15, 16, 17]] = [109.0, 109.5, 109.0, 108.5]
+    high2 = high.copy()
+    high2[18] = 113.5
+    assert (9, "3") not in [(d["pos"], d["label"]) for d in count_swings(cands, close2, high=high2, low=low)]
+    # ... nor when a close went through the held low (0 at 100) before that close: the swing broke first
+    close3 = close.copy()
+    close3[13] = 99.5
+    low3 = low.copy()
+    low3[13] = 99.25
+    out3 = count_swings(cands, close3, high=high, low=low3)
+    assert (9, "3") not in [(d["pos"], d["label"]) for d in out3]
+
+
+def test_turns_after_a_shared_candle_shift_on_one_by_one_when_each_next_candle_is_taken():
+    # 5 Jan 2022 35m: 10 Leg 2's candle (20:15) also made the next low; 20:50 made a high, 21:25 a low, 22:00 a
+    # high -- every next candle taken. Moving one step left 20:50/21:25 (5.75 and 4 pts) with no point.
+    from src.analysis.swing_count import _fit_turns
+    df = _bars([[5131.25, 5134.0, 5122.25, 5123.75], [5124.0, 5128.0, 5123.5, 5126.5], [5126.5, 5127.0, 5124.0, 5126.5],
+                [5126.5, 5127.5, 5124.0, 5125.25], [5125.25, 5127.0, 5125.0, 5126.0], [5126.0, 5126.5, 5124.0, 5125.25],
+                [5125.25, 5126.0, 5119.25, 5122.75]], start="2022-01-04 20:15", freq="35min")
+    t = df.index
+    majors = pd.DataFrame({"type": ["H", "L"], "price": [5134.0, 5119.25]}, index=t[[0, 6]])
+    minors = pd.DataFrame({"type": ["L", "H", "L", "H"], "price": [5122.25, 5128.0, 5124.0, 5127.5]}, index=t[[0, 1, 2, 3]])
+    pts = [(p[0], p[1]) for p in _fit_turns(majors, minors, df["high"], df["low"], 0.0005) if not p[3]]
+    assert [k for _, k in pts] == ["L", "H", "L", "H"] and len({tt for tt, _ in pts}) == 4
+
+
+def test_a_low_moved_past_a_wide_candle_must_still_be_below_the_high():
+    # 14-15 Feb 2022 4h RTH: 14 Feb 13:00 made the high 4772.75 and then the low 4709.75 and closed between;
+    # the low was moved to the next candle (15 Feb 09:00, low 4788.75) -- a "low" 16 pts ABOVE the high,
+    # drawn as 0 4772.75 -> 1 4788.75 in a falling swing. A low above the high is no turn (31-date check).
+    df = pd.DataFrame([[4755.75, 4771.5, 4730.25, 4765.5], [4765.75, 4772.75, 4709.75, 4747.5],
+                       [4794.25, 4817.0, 4788.75, 4795.75], [4795.5, 4819.5, 4794.25, 4817.25]],
+                      columns=["open", "high", "low", "close"],
+                      index=pd.to_datetime(["2022-02-14 09:00", "2022-02-14 13:00", "2022-02-15 09:00", "2022-02-15 13:00"]))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    pts = list(zip(zz10["type"], zz10["price"]))
+    for (k1, p1), (k2, p2) in zip(pts, pts[1:]):
+        assert (p2 < p1) if k2 == "L" else (p2 > p1), pts
+    assert 4709.75 in zz10["price"].tolist(), pts
+
+
+def test_a_close_through_the_held_level_at_the_charts_end_starts_the_next_swing():
+    # 14-15 Feb 2022 4h RTH: falling 0 4771.50 -> 1 4709.75, then 15 Feb closed 4795.75 and 4817.25 above 0
+    # with no red candle to confirm a turn: the chart ended still "falling" 110 pts higher. A close beyond the
+    # held level ends the swing; the rise is the next swing's forming 1 (31-date check 2026-12-13).
+    df = pd.DataFrame([[4755.75, 4771.5, 4730.25, 4765.5], [4765.75, 4772.75, 4709.75, 4747.5],
+                       [4794.25, 4817.0, 4788.75, 4795.75], [4795.5, 4819.5, 4794.25, 4817.25]],
+                      columns=["open", "high", "low", "close"],
+                      index=pd.to_datetime(["2022-02-14 09:00", "2022-02-14 13:00", "2022-02-15 09:00", "2022-02-15 13:00"]))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    last = zz10.iloc[-1]
+    assert (last.name, last["type"], last["price"], last["label"]) == (pd.Timestamp("2022-02-15 13:00"), "H", 4819.5, "1")
+    assert 4709.75 in zz10["price"].tolist()
+
+
+def test_a_point_does_not_move_forward_past_a_deeper_turn_than_the_next_point():
+    # 14 Feb 2022 3m RTH (2 days): 9 at 15:33 (4755.75), the pullback's real low 15:45 (4740.75), a wick to
+    # 15:48 (4758.75, closed under 9), then 10 drawn at 15:54 (4741.75). Moved onto "its leg's extreme", 9 jumped
+    # to 15:48 over the 15:45 low that is lower than 10 -- the 15 pt pullback vanished (31-date check).
+    from src.analysis.swing_count import _onto_real_extremes
+    hi = np.array([100.5, 104, 110, 106, 104, 111, 105, 104, 120.0])
+    lo = np.array([100.0, 101, 107, 103, 101, 104, 103, 102, 115.0])
+    cl = (hi + lo) / 2
+    big = [{"pos": 0, "kind": "L", "price": 100.0, "label": "8", "seq": 1}, {"pos": 2, "kind": "H", "price": 110.0, "label": "9", "seq": 1},
+           {"pos": 6, "kind": "L", "price": 103.0, "label": "10", "seq": 1}, {"pos": 8, "kind": "H", "price": 120.0, "label": "11", "seq": 1}]
+    out = _onto_real_extremes(big, hi, lo, cl)
+    assert [(p["label"], p["pos"], p["price"]) for p in out] == [("8", 0, 100.0), ("9", 2, 110.0), ("10", 4, 101.0), ("11", 8, 120.0)]
+
+
+# ---- sir, 13 Dec 2026 (phone): a bounce of five or more waves one way is one 3 Leg line ----
+
+def test_a_bounce_of_five_waves_one_way_is_one_3_leg_line():
+    from src.analysis.swing_count import _one_line_bounces
+    t = pd.date_range("2022-01-06 13:39", periods=6, freq="1min")
+    seq = [(t[0], "L", 100.0, True), (t[1], "H", 105.0, False), (t[2], "L", 102.0, False),
+           (t[3], "H", 108.0, False), (t[4], "L", 104.0, False), (t[5], "H", 110.0, True)]
+    assert [p[2] for p in _one_line_bounces(seq)] == [100.0, 110.0]
+    seq[2] = (t[2], "L", 99.5, False)                      # a lower low inside: not one bounce, nothing changes
+    assert [p[2] for p in _one_line_bounces(seq)] == [100.0, 105.0, 99.5, 108.0, 104.0, 110.0]
+
+
+def test_three_waves_stay_and_a_fall_of_five_is_one_line_too():
+    from src.analysis.swing_count import _one_line_bounces
+    t = pd.date_range("2022-01-06 13:39", periods=8, freq="1min")
+    three = [(t[0], "L", 100.0, True), (t[1], "H", 105.0, False), (t[2], "L", 102.0, False), (t[3], "H", 108.0, True)]
+    assert [p[2] for p in _one_line_bounces(three)] == [100.0, 105.0, 102.0, 108.0]
+    # 6 Jan 2022 1m, EL 5044.50 up to 5052.50 (xiii ... xx, equal highs and lows): one rising bounce
+    px = [("L", 5044.5), ("H", 5049.25), ("L", 5045.75), ("H", 5052.0), ("L", 5045.75), ("H", 5052.0), ("L", 5049.25), ("H", 5052.5)]
+    seq = [(t[i], k, p, False) for i, (k, p) in enumerate(px)]
+    assert [p[2] for p in _one_line_bounces(seq)] == [5044.5, 5052.5]
+    fall = [(tt, "H" if k == "L" else "L", 10000 - p, m) for tt, k, p, m in seq]
+    assert [round(10000 - p[2], 2) for p in _one_line_bounces(fall)] == [5044.5, 5052.5]
+
+
+def test_the_close_beyond_the_last_odd_may_be_on_the_pullbacks_own_candle():
+    # 11 Apr 2025 1m (10 -> 11 Apr): 4 at 11:30, the top 11:33 5291.25 over 3 (5287.00) by a wick, the pullback's
+    # own candle 11:34 closed 5287.50 above 3, 11:35 closed back under 11:33's close. The check looked for that
+    # close only AFTER the pullback candle: 5 and 6 were lost and 5 went to 11:39 (31-date check 2026-12-14).
+    close = np.array([101, 104, 107, 108, 106, 105, 105, 107, 108, 109, 110.5, 108, 109.5, 114, 118, 117.0])
+    high, low = close + 0.25, close - 0.25
+    cands = [_Pt(0, "L", 100.0), _Pt(3, "H", 110.0), _Pt(6, "L", 104.0), _Pt(9, "H", 113.0), _Pt(10, "L", 106.0), _Pt(14, "H", 118.0)]
+    for p in cands:
+        (high if p.kind == "H" else low)[p.pos] = p.price
+    high[13] = 115.0                                   # the first candle past the top at 9
+    out = count_swings(cands, close, high=high, low=low)
+    assert [(d["pos"], d["label"]) for d in out] == [(0, "0"), (3, "1"), (6, "2"), (9, "3"), (10, "4"), (14, "5")]
+
+
+APR9_2025_5M_RTH = [[4982.75, 5018.75, 4982.75, 5002.5], [5002.25, 5046.0, 4989.75, 5045.25], [5045.0, 5070.5, 5021.0, 5025.25], [5025.25, 5037.0,
+    5006.25, 5035.75], [5036.0, 5060.0, 5029.25, 5053.25], [5053.5, 5063.75, 5041.25, 5048.25], [5048.25, 5087.25, 5047.25, 5069.25], [5069.0,
+    5071.25, 5026.25, 5033.75], [5033.5, 5053.5, 5016.0, 5022.75], [5022.5, 5041.25, 5021.75, 5037.25], [5037.0, 5054.0, 5016.25, 5038.75],
+    [5038.5, 5044.25, 5020.0, 5039.75], [5040.0, 5067.0, 5034.0, 5060.5], [5060.5, 5061.75, 5033.25, 5038.25], [5038.0, 5040.0, 5024.25, 5026.25],
+    [5026.5, 5048.5, 5015.0, 5018.75], [5018.25, 5024.0, 4986.0, 4995.0], [4995.0, 5002.75, 4980.0, 4981.5], [4981.5, 5006.25, 4980.0, 5004.25],
+    [5004.25, 5027.75, 4999.5, 5017.5], [5017.75, 5025.75, 5008.5, 5014.5], [5014.25, 5041.25, 5014.25, 5034.25], [5034.25, 5047.5, 5032.0,
+    5044.0], [5044.0, 5045.75, 5031.25, 5032.75], [5032.75, 5046.0, 5018.25, 5022.25], [5022.25, 5029.0, 5008.75, 5009.75], [5010.0, 5014.25,
+    4997.5, 5002.0], [5001.5, 5040.75, 5001.25, 5026.0], [5026.0, 5033.5, 5015.5, 5018.0], [5018.0, 5020.25, 5002.0, 5009.25], [5009.0, 5016.25,
+    4997.0, 5006.25], [5006.0, 5028.75, 5003.5, 5024.75], [5025.25, 5054.5, 5020.75, 5049.0], [5048.75, 5054.75, 5043.75, 5049.75], [5049.75,
+    5052.25, 5040.75, 5042.75], [5042.5, 5056.0, 5040.5, 5043.0], [5042.75, 5052.0, 5036.5, 5050.25], [5050.25, 5058.0, 5043.5, 5051.75], [5052.0,
+    5052.75, 5041.25, 5048.0], [5047.75, 5059.0, 5042.25, 5058.5], [5059.0, 5068.5, 5049.5, 5065.75], [5065.75, 5076.75, 5060.5, 5062.75],
+    [5062.75, 5108.25, 5062.0, 5107.25], [5107.5, 5107.5, 5068.25, 5069.75], [5069.75, 5075.0, 5060.5, 5074.75], [5074.75, 5207.0, 5025.0,
+    5179.75], [5180.5, 5295.25, 5125.5, 5288.5], [5289.0, 5388.0, 5283.5, 5292.5], [5293.25, 5376.0, 5283.25, 5372.5], [5372.75, 5420.5, 5324.25,
+    5326.75], [5327.0, 5347.5, 5297.0, 5314.75]]
+
+
+def test_a_point_moved_onto_its_moves_top_is_judged_again_with_every_turn_there():
+    # 9 Apr 2025 5m RTH (real candles 09:30-13:40): 3 stood at 12:15 (5054.75) and moved onto the move's top 12:25 (5056.00,
+    # a candle that closed low); 4 (12:30) was confirmed by 5's close over 3. Recounted at 12:25's own close, 3 did not
+    # "stand" and 3 and 4 vanished -- 3 went to 13:35, 360 pts higher (31-date check 2026-12-14).
+    df = pd.DataFrame(APR9_2025_5M_RTH, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2025-04-09 09:30", periods=len(APR9_2025_5M_RTH), freq="5min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert (zz10.loc["2025-04-09 12:25", "label"], zz10.loc["2025-04-09 12:30", "label"]) == ("3", "4")
+    assert zz10.loc["2025-04-09 13:35", "label"] == "5"
+
+
+def test_a_swings_last_odd_that_never_closed_beyond_the_drawn_odd_before_it_starts_the_next_swing():
+    # 25 Mar 2025 15m: falling C -- 3 moved onto its real low 14:00 (5810.50); 5 at 14:45 (5809.50) wicked 1 pt under it
+    # and closed 5811.75, and no close went under 5810.50 before the swing ended. Judged against the 3 it was moved
+    # from it read "5"; against the drawn 3 it never closed beyond: it is the next swing's start (31-date check).
+    from src.analysis.swing_count import _last_odd_closed_beyond
+    close = np.array([5819.25, 5823.75, 5814.5, 5818.5, 5813.75, 5819.0, 5816.75, 5814.0, 5811.75, 5814.5, 5813.5, 5821.25, 5826.0, 5832.0])
+    high = np.array([5820.5, 5828.25, 5824.25, 5819.75, 5818.75, 5819.25, 5822.25, 5818.75, 5815.5, 5818.75, 5817.75, 5822.0, 5828.5, 5832.25])
+    low = np.array([5814.5, 5822.0, 5812.75, 5814.25, 5813.25, 5810.5, 5815.25, 5811.75, 5809.5, 5811.25, 5813.25, 5811.25, 5819.5, 5830.25])
+    big = [{"pos": 0, "kind": "L", "price": 5814.5, "label": "1", "seq": 3}, {"pos": 1, "kind": "H", "price": 5828.25, "label": "2", "seq": 3},
+           {"pos": 5, "kind": "L", "price": 5810.5, "label": "3", "seq": 3}, {"pos": 6, "kind": "H", "price": 5822.25, "label": "4", "seq": 3},
+           {"pos": 8, "kind": "L", "price": 5809.5, "label": "5", "seq": 3}, {"pos": 13, "kind": "H", "price": 5832.25, "label": "1", "seq": 4}]
+    out = _last_odd_closed_beyond(big, high, low, close)
+    assert (out[4]["label"], out[4]["seq"]) == ("0", 4)
+    # ... a last odd that did close beyond the drawn odd before it keeps its number
+    close2 = close.copy()
+    close2[8] = 5810.0
+    assert _last_odd_closed_beyond(big, high, low, close2)[4]["label"] == "5"
+
+
+OCT21_2022_3M_RTH = [[4061.5, 4063.25, 4054.75, 4056.25], [4056.5, 4062.25, 4056.5, 4061.75], [4062.0, 4068.0, 4060.0, 4062.5], [4062.5, 4063.25,
+    4054.5, 4056.0], [4056.25, 4061.0, 4054.5, 4060.75], [4060.75, 4065.75, 4060.5, 4064.0], [4064.0, 4071.75, 4063.0, 4063.25], [4063.25, 4069.5,
+    4059.25, 4067.75], [4067.75, 4071.5, 4066.5, 4069.5], [4069.5, 4077.0, 4068.75, 4076.5], [4076.5, 4081.5, 4075.75, 4079.5], [4079.5, 4081.0,
+    4078.25, 4080.5], [4080.5, 4081.25, 4074.25, 4074.75], [4074.5, 4076.75, 4073.25, 4075.5], [4075.5, 4081.0, 4074.5, 4081.0], [4081.0, 4082.5,
+    4078.25, 4081.25], [4081.25, 4082.0, 4078.0, 4078.25], [4078.5, 4078.75, 4073.5, 4073.75], [4073.75, 4076.5, 4073.25, 4073.75], [4073.75,
+    4076.25, 4069.25, 4076.0], [4076.25, 4078.25, 4074.75, 4077.75], [4078.0, 4079.5, 4070.5, 4072.75], [4072.75, 4077.0, 4070.25, 4077.0],
+    [4077.25, 4078.25, 4075.5, 4076.0], [4076.0, 4082.25, 4076.0, 4081.75], [4082.0, 4082.25, 4075.5, 4077.5], [4077.5, 4079.5, 4074.5, 4077.0],
+    [4077.25, 4082.0, 4075.75, 4079.5], [4079.75, 4084.25, 4078.75, 4079.5], [4079.75, 4084.75, 4079.5, 4084.0], [4084.25, 4089.0, 4083.5, 4088.0],
+    [4088.0, 4089.5, 4086.0, 4086.5], [4086.5, 4087.75, 4084.5, 4086.25], [4086.25, 4089.0, 4085.75, 4088.75], [4089.0, 4091.5, 4088.0, 4091.25],
+    [4091.25, 4092.75, 4090.0, 4092.75], [4092.75, 4095.25, 4091.0, 4094.75], [4094.75, 4096.25, 4094.0, 4094.5], [4094.5, 4096.0, 4087.75,
+    4088.5], [4088.5, 4091.25, 4082.75, 4087.25], [4087.25, 4088.5, 4085.5, 4087.25], [4087.25, 4087.5, 4085.0, 4085.75], [4085.75, 4086.25,
+    4083.0, 4084.25]]
+
+
+def test_a_push_whose_pullback_was_closed_through_before_its_close_beyond_is_no_odd_point():
+    # 21 Oct 2022 3m, rising: 3 = 12:48 4081.50, pullback 12:57 4073.25, 13:03 wicks to 4082.50 with no close over 3.
+    # 13:21 closes 4072.75, under that pullback, BEFORE 13:30 closes over 3: the 13:03 push failed, so 4 is the
+    # move's real low 13:15 4069.25. The check looked at the level held before the pullback (31-date check 2026-12-15).
+    df = pd.DataFrame(OCT21_2022_3M_RTH, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2022-10-21 12:18", periods=len(OCT21_2022_3M_RTH), freq="3min"))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    # 3 sits on its move's real high, the 13:03 wick
+    assert (zz10.loc["2022-10-21 13:03", "label"], zz10.loc["2022-10-21 13:03", "price"]) == ("3", 4082.5)
+    assert "2022-10-21 12:57" not in zz10.index.strftime("%Y-%m-%d %H:%M")
+    assert (zz10.loc["2022-10-21 13:15", "label"], zz10.loc["2022-10-21 13:15", "price"]) == ("4", 4069.25)
+    # and no pullback that still holds the swing has a close through it before the next odd point
+    pts = list(zz10.itertuples())
+    for a, b in zip(pts, pts[1:]):
+        if a.swing == b.swing and a.label.isdigit() and int(a.label) >= 2 and int(a.label) % 2 == 0:
+            seg = df["close"].loc[a.Index:b.Index].iloc[1:]
+            assert not (seg <= a.price if a.type == "L" else seg > a.price).any(), a.label
+
+
+def _real(rows):
+    return pd.DataFrame([r[1:] for r in rows], columns=["open", "high", "low", "close"], index=pd.to_datetime([r[0] for r in rows]))
+
+
+MAY16_2023_15M_RTH = [['2023-05-16 09:30', 4413.75, 4422.75, 4411.25, 4421.75], ['2023-05-16 09:45', 4421.75, 4423.5, 4408.0, 4411.0],
+    ['2023-05-16 10:00', 4411.25, 4416.25, 4401.75, 4403.5], ['2023-05-16 10:15', 4403.25, 4413.75, 4402.25, 4413.25], ['2023-05-16 10:30',
+    4413.25, 4416.25, 4404.5, 4409.5], ['2023-05-16 10:45', 4409.75, 4414.0, 4407.25, 4409.75], ['2023-05-16 11:00', 4409.5, 4412.5, 4408.5,
+    4409.5], ['2023-05-16 11:15', 4409.5, 4414.25, 4407.0, 4414.25], ['2023-05-16 11:30', 4414.0, 4414.75, 4405.0, 4408.75], ['2023-05-16 11:45',
+    4408.75, 4415.75, 4407.75, 4414.0], ['2023-05-16 12:00', 4414.25, 4415.25, 4412.25, 4414.5], ['2023-05-16 12:15', 4414.5, 4415.5, 4410.5,
+    4413.75], ['2023-05-16 12:30', 4413.75, 4418.5, 4411.25, 4416.25], ['2023-05-16 12:45', 4416.25, 4417.0, 4410.75, 4415.75],
+    ['2023-05-16 13:00', 4415.75, 4416.5, 4413.25, 4415.0], ['2023-05-16 13:15', 4415.0, 4415.75, 4409.5, 4410.5], ['2023-05-16 13:30', 4410.75,
+    4412.5, 4408.75, 4409.25], ['2023-05-16 13:45', 4409.25, 4414.5, 4408.5, 4413.75], ['2023-05-16 14:00', 4413.75, 4414.75, 4406.75, 4408.75],
+    ['2023-05-16 14:15', 4408.5, 4410.25, 4406.75, 4407.75], ['2023-05-16 14:30', 4407.75, 4410.75, 4405.0, 4410.25], ['2023-05-16 14:45', 4410.0,
+    4413.5, 4409.75, 4412.0], ['2023-05-16 15:00', 4412.0, 4413.75, 4410.5, 4411.5], ['2023-05-16 15:15', 4411.5, 4413.5, 4408.75, 4412.0],
+    ['2023-05-16 15:30', 4412.0, 4413.0, 4408.0, 4408.75], ['2023-05-16 15:45', 4408.75, 4408.75, 4397.25, 4397.75], ['2023-05-17 09:30', 4418.5,
+    4419.0, 4411.5, 4414.25], ['2023-05-17 09:45', 4414.25, 4415.25, 4400.75, 4402.25], ['2023-05-17 10:00', 4402.25, 4409.5, 4400.5, 4407.25],
+    ['2023-05-17 10:15', 4407.25, 4412.25, 4406.25, 4411.75], ['2023-05-17 10:30', 4411.75, 4413.5, 4410.25, 4412.75], ['2023-05-17 10:45',
+    4412.75, 4413.75, 4409.75, 4413.5], ['2023-05-17 11:00', 4413.5, 4415.25, 4411.25, 4413.75], ['2023-05-17 11:15', 4414.0, 4423.0, 4406.5,
+    4415.5], ['2023-05-17 11:30', 4415.75, 4421.0, 4413.75, 4420.0], ['2023-05-17 11:45', 4420.0, 4422.5, 4418.25, 4420.5], ['2023-05-17 12:00',
+    4420.5, 4421.75, 4419.0, 4420.0], ['2023-05-17 12:15', 4420.0, 4423.75, 4418.75, 4423.25], ['2023-05-17 12:30', 4423.5, 4433.25, 4423.5,
+    4433.25], ['2023-05-17 12:45', 4433.25, 4441.25, 4432.25, 4439.0], ['2023-05-17 13:00', 4439.25, 4447.25, 4439.25, 4443.25],
+    ['2023-05-17 13:15', 4443.5, 4447.75, 4440.75, 4447.0], ['2023-05-17 13:30', 4447.0, 4451.0, 4446.25, 4449.75], ['2023-05-17 13:45', 4450.0,
+    4453.75, 4449.5, 4452.5], ['2023-05-17 14:00', 4452.5, 4453.25, 4445.25, 4449.25], ['2023-05-17 14:15', 4449.25, 4450.5, 4446.5, 4447.0],
+    ['2023-05-17 14:30', 4447.25, 4448.5, 4442.75, 4443.75], ['2023-05-17 14:45', 4443.75, 4446.5, 4440.0, 4440.5], ['2023-05-17 15:00', 4440.5,
+    4448.25, 4439.5, 4446.5], ['2023-05-17 15:15', 4446.5, 4449.25, 4440.25, 4441.75], ['2023-05-17 15:30', 4441.5, 4445.25, 4439.5, 4444.25],
+    ['2023-05-17 15:45', 4444.25, 4450.0, 4443.5, 4447.0]]
+SEP4_2024_45M_RTH = [['2024-09-03 09:15', 5626.25, 5630.0, 5603.0, 5612.25], ['2024-09-03 10:00', 5612.25, 5612.25, 5581.0, 5582.5],
+    ['2024-09-03 11:30', 5584.0, 5584.5, 5573.75, 5581.25], ['2024-09-03 12:15', 5581.5, 5587.25, 5569.0, 5570.5], ['2024-09-03 13:00', 5570.5,
+    5580.5, 5566.75, 5569.0], ['2024-09-03 13:45', 5569.0, 5571.0, 5551.0, 5552.25], ['2024-09-03 14:30', 5552.25, 5560.25, 5546.5, 5549.0],
+    ['2024-09-03 15:15', 5549.25, 5552.25, 5516.75, 5542.75], ['2024-09-04 09:15', 5522.75, 5546.5, 5520.75, 5545.5], ['2024-09-04 10:00', 5545.5,
+    5556.25, 5521.0, 5556.25], ['2024-09-04 10:45', 5556.0, 5565.0, 5541.5, 5542.25], ['2024-09-04 11:30', 5542.0, 5544.5, 5531.25, 5531.75],
+    ['2024-09-04 12:15', 5531.75, 5551.5, 5531.75, 5543.75], ['2024-09-04 13:00', 5543.5, 5543.75, 5529.25, 5530.0], ['2024-09-04 13:45', 5530.0,
+    5537.5, 5526.25, 5533.75], ['2024-09-04 14:30', 5533.75, 5538.0, 5515.0, 5517.25], ['2024-09-04 15:15', 5517.0, 5540.0, 5516.75, 5528.0]]
+JUN3_2024_5M = [['2024-06-03 12:00', 5346.75, 5350.5, 5343.25, 5345.75], ['2024-06-03 12:05', 5345.75, 5346.5, 5340.0, 5342.25],
+    ['2024-06-03 12:10', 5342.25, 5345.0, 5329.0, 5330.75], ['2024-06-03 12:15', 5330.75, 5334.25, 5327.75, 5328.0], ['2024-06-03 12:20', 5328.0,
+    5329.75, 5322.25, 5325.0], ['2024-06-03 12:25', 5325.0, 5327.5, 5322.5, 5325.25], ['2024-06-03 12:30', 5325.5, 5328.25, 5319.25, 5320.0],
+    ['2024-06-03 12:35', 5320.0, 5328.5, 5319.25, 5328.0], ['2024-06-03 12:40', 5328.25, 5329.0, 5324.0, 5325.0], ['2024-06-03 12:45', 5325.0,
+    5329.0, 5324.0, 5326.25], ['2024-06-03 12:50', 5326.0, 5326.0, 5318.0, 5324.75], ['2024-06-03 12:55', 5325.0, 5326.5, 5323.0, 5323.75],
+    ['2024-06-03 13:00', 5323.75, 5324.5, 5320.25, 5321.25], ['2024-06-03 13:05', 5321.0, 5324.75, 5319.25, 5319.5], ['2024-06-03 13:10', 5319.5,
+    5320.0, 5311.75, 5318.0], ['2024-06-03 13:15', 5318.25, 5325.5, 5317.25, 5324.5], ['2024-06-03 13:20', 5324.5, 5328.75, 5324.0, 5326.5],
+    ['2024-06-03 13:25', 5326.5, 5332.75, 5325.25, 5332.5], ['2024-06-03 13:30', 5332.5, 5338.0, 5331.5, 5335.0]]
+
+
+def test_a_lower_low_with_no_green_close_before_the_gap_up_still_is_the_low():
+    # 16 May 2023 15m RTH: 15:45 made 4397.25 and closed 4397.75, the day's last candle; the next day gapped up and its
+    # first candle was red, so no green close ever confirmed that low. The last low (15:15 4408.75) stayed and the real
+    # low had no 10 Leg point: the high after it was counted from the wrong low (31-date check 2026-12-15).
+    d = _real(MAY16_2023_15M_RTH)
+    zz10, _ = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert zz10.loc["2023-05-16 15:45", "price"] == 4397.25
+
+
+def test_the_newest_3_leg_point_is_on_the_real_low_after_five_waves_became_one_line():
+    # 4 Sep 2024 45m RTH: five waves down became one 3 Leg line ending on 15:15 5516.75, with 14:30 at 5515.00 just before it.
+    d = _real(SEP4_2024_45M_RTH)
+    _, zz3 = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert zz3["price"].iloc[-1] == d["low"].loc["2024-09-04 11:30":].min() == 5515.0
+
+
+def test_a_turn_with_no_room_is_not_moved_into_a_fall_that_already_started():
+    # 3 Jun 2024 5m: the low on 6's own candle 12:40 and its bounce 12:45 were moved on to 12:50 / 12:55, two red candles
+    # inside the fall to 7: no close ever confirmed that low.
+    d = _real(JUN3_2024_5M)
+    _, zz3 = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert not {"12:50", "12:55"} & {t.strftime("%H:%M") for t in zz3.index}
+
+
+FEB15_2022_5M = [['2022-02-15 09:00', 4797.75, 4798.75, 4795.0, 4797.5], ['2022-02-15 09:05', 4797.75, 4800.75, 4797.0, 4799.0],
+    ['2022-02-15 09:10', 4798.75, 4799.0, 4793.25, 4794.0], ['2022-02-15 09:15', 4794.25, 4797.5, 4791.75, 4797.0], ['2022-02-15 09:20', 4796.75,
+    4801.75, 4796.25, 4800.0], ['2022-02-15 09:25', 4800.0, 4800.75, 4792.5, 4794.25], ['2022-02-15 09:30', 4794.25, 4808.25, 4791.5, 4807.75],
+    ['2022-02-15 09:35', 4807.5, 4812.75, 4805.25, 4808.5], ['2022-02-15 09:40', 4808.5, 4812.5, 4804.75, 4807.5], ['2022-02-15 09:45', 4807.25,
+    4815.0, 4801.25, 4802.0], ['2022-02-15 09:50', 4802.0, 4802.75, 4796.25, 4802.0], ['2022-02-15 09:55', 4802.0, 4802.75, 4794.0, 4797.25],
+    ['2022-02-15 10:00', 4797.25, 4802.0, 4792.0, 4796.5], ['2022-02-15 10:05', 4796.5, 4802.0, 4792.75, 4799.0], ['2022-02-15 10:10', 4799.0,
+    4799.5, 4792.75, 4797.0], ['2022-02-15 10:15', 4797.0, 4802.75, 4796.5, 4799.25], ['2022-02-15 10:20', 4799.5, 4802.75, 4795.5, 4800.75],
+    ['2022-02-15 10:25', 4801.0, 4806.75, 4794.5, 4806.5], ['2022-02-15 10:30', 4806.75, 4807.75, 4803.5, 4805.25], ['2022-02-15 10:35', 4805.5,
+    4808.75, 4803.0, 4806.5], ['2022-02-15 10:40', 4806.75, 4812.75, 4806.0, 4812.0], ['2022-02-15 10:45', 4812.25, 4816.0, 4811.25, 4815.25],
+    ['2022-02-15 10:50', 4815.5, 4816.25, 4812.5, 4814.5], ['2022-02-15 10:55', 4814.75, 4816.25, 4809.75, 4812.0], ['2022-02-15 11:00', 4812.25,
+    4815.25, 4811.0, 4815.0], ['2022-02-15 11:05', 4815.0, 4817.0, 4810.25, 4816.25], ['2022-02-15 11:10', 4816.25, 4816.25, 4811.25, 4812.5],
+    ['2022-02-15 11:15', 4812.75, 4814.25, 4810.25, 4810.75], ['2022-02-15 11:20', 4811.0, 4814.0, 4810.25, 4811.25], ['2022-02-15 11:25', 4811.5,
+    4811.5, 4804.75, 4806.75], ['2022-02-15 11:30', 4807.0, 4812.75, 4806.75, 4812.5], ['2022-02-15 11:35', 4812.5, 4816.0, 4811.5, 4814.0],
+    ['2022-02-15 11:40', 4813.75, 4814.5, 4810.0, 4810.25], ['2022-02-15 11:45', 4810.5, 4813.75, 4809.75, 4810.75], ['2022-02-15 11:50', 4810.75,
+    4811.75, 4808.25, 4809.5], ['2022-02-15 11:55', 4809.5, 4814.75, 4809.0, 4813.0], ['2022-02-15 12:00', 4813.25, 4816.25, 4809.25, 4811.25],
+    ['2022-02-15 12:05', 4811.25, 4812.5, 4806.75, 4808.0], ['2022-02-15 12:10', 4808.0, 4809.75, 4804.75, 4805.25], ['2022-02-15 12:15', 4805.25,
+    4806.0, 4799.0, 4800.5], ['2022-02-15 12:20', 4800.5, 4801.0, 4797.0, 4798.0], ['2022-02-15 12:25', 4798.25, 4801.25, 4795.25, 4800.5],
+    ['2022-02-15 12:30', 4800.5, 4802.5, 4796.75, 4797.75], ['2022-02-15 12:35', 4797.75, 4800.75, 4797.75, 4798.75], ['2022-02-15 12:40', 4799.0,
+    4800.75, 4796.5, 4798.5], ['2022-02-15 12:45', 4798.25, 4799.25, 4788.75, 4789.25], ['2022-02-15 12:50', 4789.0, 4793.5, 4788.75, 4792.75],
+    ['2022-02-15 12:55', 4792.75, 4796.0, 4791.75, 4795.75], ['2022-02-15 13:00', 4795.5, 4799.5, 4794.25, 4798.5], ['2022-02-15 13:05', 4798.5,
+    4801.75, 4798.25, 4801.75], ['2022-02-15 13:10', 4801.5, 4802.5, 4799.75, 4801.75], ['2022-02-15 13:15', 4801.75, 4802.0, 4799.0, 4799.75],
+    ['2022-02-15 13:20', 4800.0, 4808.5, 4800.0, 4807.5], ['2022-02-15 13:25', 4807.75, 4811.75, 4807.5, 4810.75], ['2022-02-15 13:30', 4811.0,
+    4812.75, 4809.75, 4810.25], ['2022-02-15 13:35', 4810.5, 4811.25, 4808.25, 4809.75], ['2022-02-15 13:40', 4809.75, 4811.75, 4808.75, 4810.25],
+    ['2022-02-15 13:45', 4810.25, 4812.5, 4809.25, 4812.0], ['2022-02-15 13:50', 4812.0, 4812.75, 4809.75, 4811.0], ['2022-02-15 13:55', 4811.0,
+    4812.75, 4810.75, 4811.75], ['2022-02-15 14:00', 4812.0, 4812.75, 4808.75, 4810.25], ['2022-02-15 14:05', 4810.0, 4810.5, 4801.5, 4805.25],
+    ['2022-02-15 14:10', 4805.25, 4807.5, 4804.0, 4806.75], ['2022-02-15 14:15', 4806.75, 4811.5, 4804.0, 4810.0], ['2022-02-15 14:20', 4809.75,
+    4812.25, 4808.75, 4809.75], ['2022-02-15 14:25', 4809.5, 4811.25, 4808.25, 4810.5], ['2022-02-15 14:30', 4810.25, 4811.75, 4807.0, 4807.5],
+    ['2022-02-15 14:35', 4807.5, 4810.5, 4807.5, 4810.0], ['2022-02-15 14:40', 4810.0, 4812.75, 4803.25, 4812.5], ['2022-02-15 14:45', 4812.5,
+    4814.25, 4807.25, 4808.5], ['2022-02-15 14:50', 4808.5, 4810.0, 4805.5, 4808.5], ['2022-02-15 14:55', 4808.5, 4811.5, 4807.5, 4810.5],
+    ['2022-02-15 15:00', 4810.5, 4815.0, 4809.5, 4814.75], ['2022-02-15 15:05', 4814.75, 4816.5, 4813.5, 4814.25], ['2022-02-15 15:10', 4814.5,
+    4815.5, 4812.5, 4814.0], ['2022-02-15 15:15', 4814.0, 4815.0, 4811.0, 4814.75], ['2022-02-15 15:20', 4814.75, 4815.75, 4809.25, 4811.75],
+    ['2022-02-15 15:25', 4811.75, 4812.75, 4809.75, 4812.75], ['2022-02-15 15:30', 4812.5, 4812.75, 4801.5, 4803.0], ['2022-02-15 15:35', 4803.0,
+    4807.25, 4796.75, 4799.5], ['2022-02-15 15:40', 4799.25, 4806.25, 4795.0, 4805.5], ['2022-02-15 15:45', 4805.5, 4808.5, 4799.0, 4805.25],
+    ['2022-02-15 15:50', 4805.0, 4819.5, 4805.0, 4812.75], ['2022-02-15 15:55', 4812.75, 4819.25, 4808.75, 4817.25], ['2022-02-15 16:00', 4817.25,
+    4817.5, 4808.75, 4809.75], ['2022-02-15 16:05', 4809.75, 4810.25, 4806.0, 4806.75], ['2022-02-15 16:10', 4806.75, 4809.5, 4805.0, 4808.25],
+    ['2022-02-15 16:15', 4808.0, 4810.75, 4807.25, 4810.5], ['2022-02-15 16:20', 4810.25, 4812.25, 4809.75, 4811.75], ['2022-02-15 16:25', 4811.75,
+    4813.5, 4811.75, 4813.0], ['2022-02-15 16:30', 4813.25, 4814.0, 4812.5, 4813.25], ['2022-02-15 16:35', 4813.5, 4814.0, 4812.25, 4812.5],
+    ['2022-02-15 16:40', 4812.75, 4813.25, 4809.75, 4810.25], ['2022-02-15 16:45', 4810.0, 4810.75, 4806.75, 4806.75], ['2022-02-15 16:50',
+    4807.25, 4810.5, 4807.0, 4810.0], ['2022-02-15 16:55', 4809.75, 4812.0, 4808.5, 4809.75]]
+FEB24_2022_35M = [['2022-02-23 17:55', 4568.25, 4576.5, 4561.5, 4568.0], ['2022-02-23 18:30', 4567.75, 4577.25, 4567.0, 4569.25],
+    ['2022-02-23 19:05', 4569.5, 4573.5, 4551.25, 4555.5], ['2022-02-23 19:40', 4555.75, 4559.25, 4543.25, 4547.25], ['2022-02-23 20:15', 4547.25,
+    4552.75, 4536.25, 4549.5], ['2022-02-23 20:50', 4549.5, 4562.25, 4546.5, 4551.0], ['2022-02-23 21:25', 4551.0, 4551.5, 4532.75, 4534.75],
+    ['2022-02-23 22:00', 4534.5, 4537.5, 4479.0, 4483.25], ['2022-02-23 22:35', 4483.25, 4497.5, 4469.25, 4487.5], ['2022-02-23 23:10', 4487.25,
+    4492.5, 4471.5, 4485.0], ['2022-02-23 23:45', 4485.25, 4497.75, 4483.5, 4492.5], ['2022-02-24 00:20', 4492.5, 4497.75, 4478.25, 4490.25],
+    ['2022-02-24 00:55', 4490.25, 4492.5, 4484.25, 4485.75], ['2022-02-24 01:00', 4486.0, 4502.75, 4484.25, 4486.0], ['2022-02-24 01:35', 4485.75,
+    4488.75, 4463.0, 4477.5], ['2022-02-24 02:10', 4477.25, 4477.25, 4454.5, 4474.25], ['2022-02-24 02:45', 4474.25, 4494.5, 4466.25, 4492.5],
+    ['2022-02-24 03:20', 4492.75, 4501.0, 4484.0, 4490.0], ['2022-02-24 03:55', 4490.0, 4516.75, 4489.25, 4501.75], ['2022-02-24 04:30', 4502.0,
+    4506.75, 4486.75, 4491.5], ['2022-02-24 05:05', 4491.5, 4502.5, 4478.0, 4491.75], ['2022-02-24 05:40', 4492.0, 4498.25, 4470.0, 4476.25],
+    ['2022-02-24 06:15', 4476.25, 4487.0, 4463.0, 4482.25], ['2022-02-24 06:50', 4482.5, 4490.5, 4469.5, 4473.0], ['2022-02-24 07:25', 4472.75,
+    4474.5, 4463.0, 4472.25], ['2022-02-24 08:00', 4472.25, 4475.75, 4455.75, 4464.75], ['2022-02-24 08:35', 4464.5, 4485.5, 4462.25, 4480.0],
+    ['2022-02-24 09:10', 4480.0, 4496.75, 4461.5, 4482.75], ['2022-02-24 09:45', 4482.75, 4527.75, 4477.0, 4527.75], ['2022-02-24 10:20', 4527.75,
+    4536.25, 4498.75, 4528.0], ['2022-02-24 10:55', 4528.25, 4549.75, 4517.25, 4532.25], ['2022-02-24 11:30', 4532.0, 4542.75, 4515.75, 4541.0],
+    ['2022-02-24 12:05', 4541.25, 4542.25, 4508.0, 4528.0], ['2022-02-24 12:40', 4527.75, 4534.5, 4512.0, 4533.0], ['2022-02-24 13:15', 4533.25,
+    4565.5, 4519.25, 4563.75], ['2022-02-24 13:50', 4564.0, 4569.5, 4533.25, 4558.0], ['2022-02-24 14:25', 4558.25, 4592.75, 4554.25, 4588.5],
+    ['2022-02-24 15:00', 4588.5, 4620.75, 4584.5, 4620.75], ['2022-02-24 15:35', 4620.75, 4642.75, 4614.5, 4625.25], ['2022-02-24 16:10', 4625.5,
+    4627.0, 4615.25, 4619.25], ['2022-02-24 16:45', 4619.5, 4633.5, 4619.5, 4622.0]]
+MAY16_2023_5M_RTH = [['2023-05-16 10:00', 4411.25, 4412.25, 4408.75, 4411.75], ['2023-05-16 10:05', 4411.5, 4416.25, 4408.25, 4409.5],
+    ['2023-05-16 10:10', 4409.5, 4410.0, 4401.75, 4403.5], ['2023-05-16 10:15', 4403.25, 4408.5, 4402.25, 4408.25], ['2023-05-16 10:20', 4408.25,
+    4409.0, 4405.25, 4407.0], ['2023-05-16 10:25', 4406.75, 4413.75, 4406.25, 4413.25], ['2023-05-16 10:30', 4413.25, 4416.25, 4408.25, 4409.75],
+    ['2023-05-16 10:35', 4409.5, 4409.75, 4405.75, 4406.5], ['2023-05-16 10:40', 4406.5, 4410.25, 4404.5, 4409.5], ['2023-05-16 10:45', 4409.75,
+    4411.75, 4408.0, 4410.0], ['2023-05-16 10:50', 4410.25, 4411.25, 4407.25, 4409.25], ['2023-05-16 10:55', 4409.25, 4414.0, 4409.0, 4409.75],
+    ['2023-05-16 11:00', 4409.5, 4410.75, 4408.5, 4410.5], ['2023-05-16 11:05', 4410.5, 4412.5, 4408.75, 4409.75], ['2023-05-16 11:10', 4410.0,
+    4412.5, 4408.5, 4409.5], ['2023-05-16 11:15', 4409.5, 4410.5, 4407.0, 4409.75], ['2023-05-16 11:20', 4410.0, 4411.0, 4408.75, 4410.5],
+    ['2023-05-16 11:25', 4410.75, 4414.25, 4410.25, 4414.25], ['2023-05-16 11:30', 4414.0, 4414.75, 4409.75, 4410.5], ['2023-05-16 11:35', 4410.5,
+    4411.25, 4405.0, 4406.75], ['2023-05-16 11:40', 4406.5, 4409.25, 4405.0, 4408.75], ['2023-05-16 11:45', 4408.75, 4412.25, 4407.75, 4412.25],
+    ['2023-05-16 11:50', 4412.25, 4415.75, 4411.5, 4413.75], ['2023-05-16 11:55', 4413.75, 4414.25, 4411.75, 4414.0], ['2023-05-16 12:00', 4414.25,
+    4414.75, 4412.25, 4413.25], ['2023-05-16 12:05', 4413.5, 4415.25, 4413.0, 4414.75], ['2023-05-16 12:10', 4414.75, 4415.25, 4413.0, 4414.5],
+    ['2023-05-16 12:15', 4414.5, 4415.5, 4412.25, 4412.75], ['2023-05-16 12:20', 4412.5, 4413.5, 4410.5, 4412.5], ['2023-05-16 12:25', 4412.5,
+    4413.75, 4411.0, 4413.75], ['2023-05-16 12:30', 4413.75, 4414.75, 4411.25, 4413.0], ['2023-05-16 12:35', 4413.25, 4416.25, 4412.25, 4416.25],
+    ['2023-05-16 12:40', 4416.25, 4418.5, 4414.5, 4416.25], ['2023-05-16 12:45', 4416.25, 4417.0, 4410.75, 4413.25], ['2023-05-16 12:50', 4413.5,
+    4415.0, 4412.25, 4414.75], ['2023-05-16 12:55', 4414.75, 4416.75, 4414.25, 4415.75], ['2023-05-16 13:00', 4415.75, 4416.5, 4414.5, 4414.5],
+    ['2023-05-16 13:05', 4414.5, 4416.5, 4413.25, 4415.75], ['2023-05-16 13:10', 4415.75, 4416.25, 4414.25, 4415.0], ['2023-05-16 13:15', 4415.0,
+    4415.75, 4412.5, 4413.25], ['2023-05-16 13:20', 4413.5, 4414.25, 4412.0, 4412.75], ['2023-05-16 13:25', 4412.75, 4413.25, 4409.5, 4410.5],
+    ['2023-05-16 13:30', 4410.75, 4412.25, 4409.5, 4412.25], ['2023-05-16 13:35', 4412.25, 4412.5, 4409.25, 4410.0], ['2023-05-16 13:40', 4410.0,
+    4411.0, 4408.75, 4409.25], ['2023-05-16 13:45', 4409.25, 4412.5, 4408.5, 4412.25], ['2023-05-16 13:50', 4412.25, 4413.25, 4411.5, 4412.5],
+    ['2023-05-16 13:55', 4412.5, 4414.5, 4412.0, 4413.75], ['2023-05-16 14:00', 4413.75, 4414.75, 4409.0, 4409.25], ['2023-05-16 14:05', 4409.25,
+    4410.5, 4406.75, 4409.0], ['2023-05-16 14:10', 4409.0, 4410.0, 4407.25, 4408.75], ['2023-05-16 14:15', 4408.5, 4409.75, 4407.5, 4409.5],
+    ['2023-05-16 14:20', 4409.5, 4410.25, 4407.0, 4407.75], ['2023-05-16 14:25', 4407.5, 4408.5, 4406.75, 4407.75], ['2023-05-16 14:30', 4407.75,
+    4408.5, 4405.0, 4408.0], ['2023-05-16 14:35', 4407.75, 4409.0, 4406.25, 4409.0], ['2023-05-16 14:40', 4409.0, 4410.75, 4408.5, 4410.25],
+    ['2023-05-16 14:45', 4410.0, 4411.0, 4409.75, 4411.0], ['2023-05-16 14:50', 4411.0, 4413.25, 4410.75, 4413.0], ['2023-05-16 14:55', 4413.25,
+    4413.5, 4411.0, 4412.0], ['2023-05-16 15:00', 4412.0, 4413.5, 4411.0, 4412.75], ['2023-05-16 15:05', 4412.75, 4413.0, 4410.5, 4410.5],
+    ['2023-05-16 15:10', 4410.5, 4413.75, 4410.5, 4411.5], ['2023-05-16 15:15', 4411.5, 4412.0, 4410.0, 4410.25], ['2023-05-16 15:20', 4410.5,
+    4412.0, 4408.75, 4412.0], ['2023-05-16 15:25', 4412.25, 4413.5, 4411.25, 4412.0], ['2023-05-16 15:30', 4412.0, 4413.0, 4410.5, 4411.0],
+    ['2023-05-16 15:35', 4411.25, 4411.25, 4409.0, 4410.0], ['2023-05-16 15:40', 4409.75, 4410.0, 4408.0, 4408.75], ['2023-05-16 15:45', 4408.75,
+    4408.75, 4405.25, 4405.75], ['2023-05-16 15:50', 4405.5, 4406.0, 4398.0, 4399.25], ['2023-05-16 15:55', 4399.5, 4400.75, 4397.25, 4397.75],
+    ['2023-05-17 09:30', 4418.5, 4419.0, 4415.0, 4416.0], ['2023-05-17 09:35', 4416.25, 4417.5, 4414.75, 4415.0], ['2023-05-17 09:40', 4415.25,
+    4415.5, 4411.5, 4414.25], ['2023-05-17 09:45', 4414.25, 4415.25, 4408.0, 4408.25], ['2023-05-17 09:50', 4408.25, 4409.5, 4402.75, 4404.25],
+    ['2023-05-17 09:55', 4404.25, 4406.5, 4400.75, 4402.25], ['2023-05-17 10:00', 4402.25, 4405.25, 4400.5, 4403.25], ['2023-05-17 10:05', 4403.5,
+    4409.5, 4403.0, 4406.5], ['2023-05-17 10:10', 4406.5, 4408.25, 4404.5, 4407.25], ['2023-05-17 10:15', 4407.25, 4409.0, 4406.25, 4406.5],
+    ['2023-05-17 10:20', 4406.5, 4409.5, 4406.25, 4408.75], ['2023-05-17 10:25', 4409.0, 4412.25, 4408.75, 4411.75], ['2023-05-17 10:30', 4411.75,
+    4413.5, 4410.75, 4412.75], ['2023-05-17 10:35', 4412.75, 4413.5, 4411.0, 4411.25], ['2023-05-17 10:40', 4411.5, 4412.75, 4410.25, 4412.75],
+    ['2023-05-17 10:45', 4412.75, 4413.25, 4410.0, 4410.5], ['2023-05-17 10:50', 4410.5, 4411.75, 4409.75, 4410.5], ['2023-05-17 10:55', 4410.75,
+    4413.75, 4409.75, 4413.5], ['2023-05-17 11:00', 4413.5, 4415.25, 4413.25, 4414.75]]
+
+
+def test_a_close_through_the_held_level_after_the_newest_bounce_ends_the_swing():
+    # 15 Feb 2022 5m, falling: 4 = 4816.25; the bounce 15:50 wicked to 4819.50 and closed 4812.75, and the NEXT candle
+    # closed 4817.25, over 4. The swing kept "6" at 4819.50: only closes up to the bounce's own candle were looked at.
+    d = _real(FEB15_2022_5M)
+    zz10, _ = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    p = zz10.loc["2022-02-15 15:50"]
+    assert (p["price"], p["label"]) == (4819.5, "1")
+
+
+def test_a_real_bounce_on_the_points_own_candle_is_still_drawn():
+    # 24 Feb 2022 35m: 3's own candle 22:35 also made the bounce; moved on it is 23:45 4497.75 and 00:20 4478.25, 19 pts,
+    # both confirmed by closes -- it must not go with the unconfirmed pairs of 3 Jun 2024.
+    d = _real(FEB24_2022_35M)
+    _, zz3 = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert {4497.75, 4478.25} <= set(zz3["price"])
+
+
+def test_the_low_between_two_highs_over_a_gap_has_its_own_point():
+    # 16 May 2023 5m RTH: high 15:25 4413.50, the day fell to 4397.25 at 15:55 with red candles only, and the next day
+    # opened 4418.50 and fell: the high moved on to 4419.00 and the 16-point low between had no point.
+    d = _real(MAY16_2023_5M_RTH)
+    zz10, _ = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert zz10.loc["2023-05-16 15:55", "price"] == 4397.25
+
+
+FEB11_2022_1M = [['2022-02-11 15:20', 4760.75, 4762.5, 4757.0, 4759.25], ['2022-02-11 15:21', 4759.5, 4766.5, 4759.0, 4764.5], ['2022-02-11 15:22',
+    4764.5, 4766.25, 4761.25, 4761.75], ['2022-02-11 15:23', 4761.5, 4763.5, 4758.0, 4759.5], ['2022-02-11 15:24', 4759.5, 4760.75, 4757.0,
+    4760.5], ['2022-02-11 15:25', 4760.5, 4764.75, 4759.0, 4763.0], ['2022-02-11 15:26', 4763.0, 4768.75, 4761.25, 4766.0], ['2022-02-11 15:27',
+    4766.0, 4769.5, 4762.0, 4763.5], ['2022-02-11 15:28', 4763.75, 4765.5, 4759.25, 4763.0], ['2022-02-11 15:29', 4763.0, 4770.0, 4763.0, 4768.0],
+    ['2022-02-11 15:30', 4767.75, 4768.5, 4763.75, 4764.5], ['2022-02-11 15:31', 4764.75, 4765.0, 4760.75, 4763.5], ['2022-02-11 15:32', 4763.25,
+    4763.25, 4755.5, 4757.0], ['2022-02-11 15:33', 4757.0, 4761.5, 4755.75, 4760.75], ['2022-02-11 15:34', 4761.0, 4770.5, 4761.0, 4766.75],
+    ['2022-02-11 15:35', 4767.0, 4767.5, 4761.25, 4762.5], ['2022-02-11 15:36', 4762.75, 4768.5, 4762.75, 4765.0], ['2022-02-11 15:37', 4765.25,
+    4765.5, 4759.25, 4759.5], ['2022-02-11 15:38', 4759.25, 4765.75, 4758.75, 4762.5], ['2022-02-11 15:39', 4762.25, 4763.5, 4757.0, 4758.5],
+    ['2022-02-11 15:40', 4758.75, 4760.75, 4749.25, 4750.5], ['2022-02-11 15:41', 4750.75, 4752.75, 4747.5, 4748.0], ['2022-02-11 15:42', 4748.25,
+    4750.5, 4746.0, 4748.5], ['2022-02-11 15:43', 4748.75, 4758.25, 4746.75, 4757.0], ['2022-02-11 15:44', 4757.25, 4759.75, 4755.25, 4757.0],
+    ['2022-02-11 15:45', 4757.0, 4764.0, 4755.5, 4762.75], ['2022-02-11 15:46', 4763.0, 4765.25, 4758.25, 4759.0], ['2022-02-11 15:47', 4759.0,
+    4768.75, 4758.5, 4766.75], ['2022-02-11 15:48', 4767.0, 4773.5, 4766.75, 4770.25], ['2022-02-11 15:49', 4770.25, 4776.25, 4768.5, 4775.5],
+    ['2022-02-11 15:50', 4775.75, 4779.25, 4767.75, 4769.0], ['2022-02-11 15:51', 4769.25, 4776.0, 4768.75, 4774.75], ['2022-02-11 15:52', 4774.75,
+    4774.75, 4768.0, 4773.5], ['2022-02-11 15:53', 4773.75, 4775.75, 4770.5, 4771.5], ['2022-02-11 15:54', 4771.5, 4771.75, 4764.75, 4768.25],
+    ['2022-02-11 15:55', 4768.25, 4780.75, 4768.25, 4779.5], ['2022-02-11 15:56', 4779.75, 4782.0, 4772.75, 4774.25], ['2022-02-11 15:57', 4774.25,
+    4775.25, 4768.75, 4770.0], ['2022-02-11 15:58', 4770.0, 4771.75, 4767.5, 4768.25], ['2022-02-11 15:59', 4768.25, 4768.5, 4760.25, 4761.0]]
+
+
+def test_a_bounce_that_can_only_be_drawn_a_candle_later_is_kept():
+    # 11 Feb 2022 1m: 1's own candle 15:50 fell to 4767.75 and 15:51 bounced to 4776.00, 8 points. One candle holds one
+    # point, so the pair sits beside it at 15:52 4768.00 / 15:53 4775.75: the same bounce, not a new move like 3 Jun 2024.
+    d = _real(FEB11_2022_1M)
+    _, zz3 = calc_swing_count(d["high"], d["low"], d["close"], open_=d["open"])
+    assert {4768.0, 4775.75} <= set(zz3["price"])
+
+
+FEB14_2022_5M = [['2022-02-14 14:05', 4716.75, 4720.5, 4709.75, 4715.0], ['2022-02-14 14:10', 4714.5, 4723.0, 4711.25, 4719.5],
+    ['2022-02-14 14:15', 4719.25, 4721.0, 4713.75, 4718.25], ['2022-02-14 14:20', 4718.25, 4724.0, 4716.5, 4717.5], ['2022-02-14 14:25', 4717.5,
+    4744.5, 4713.0, 4731.25], ['2022-02-14 14:30', 4731.25, 4737.25, 4722.0, 4736.25], ['2022-02-14 14:35', 4736.25, 4739.5, 4729.25, 4733.5],
+    ['2022-02-14 14:40', 4733.5, 4740.75, 4729.75, 4731.5], ['2022-02-14 14:45', 4731.5, 4736.5, 4725.75, 4729.0], ['2022-02-14 14:50', 4729.25,
+    4745.5, 4728.5, 4736.25], ['2022-02-14 14:55', 4736.0, 4740.5, 4732.25, 4737.5], ['2022-02-14 15:00', 4737.5, 4741.0, 4733.25, 4736.0],
+    ['2022-02-14 15:05', 4735.75, 4740.25, 4724.75, 4736.5], ['2022-02-14 15:10', 4736.5, 4744.5, 4730.25, 4742.5]]
+
+
+def test_a_dip_no_green_candle_confirmed_is_no_turn_without_a_gap():
+    # 14 Feb 2022 5m: 14:15 and 14:20 are both red; the 14:15 low 4713.75 was never confirmed and nothing gapped, so the
+    # high just goes on from 4723.00 to 4724.00. Only a gap (16 May 2023) stands in for the confirming candle.
+    from src.analysis.swing_count import _trigger_turns
+    a = np.array([r[1:] for r in FEB14_2022_5M])
+    pts = _trigger_turns(a[:, 0], a[:, 1], a[:, 2], a[:, 3], 0.0005)
+    assert 4713.75 not in [p.price for p in pts] and 4724.0 in [p.price for p in pts]
+
+NOV6_2012_4H = [
+    ("05 17:00", 1594.25, 1595, 1593.5, 1594.5),
+    ("05 21:00", 1594.5, 1598, 1593.75, 1596.75),
+    ("06 01:00", 1596.75, 1599.25, 1594.25, 1599),
+    ("06 05:00", 1599.25, 1601.25, 1596.75, 1600.25),
+    ("06 09:00", 1600.25, 1612.75, 1598.5, 1609.25),
+    ("06 13:00", 1609, 1611.25, 1605.25, 1609.25),
+    ("06 17:00", 1608.5, 1609.25, 1600.5, 1602.25),
+    ("06 21:00", 1602.25, 1606.5, 1594.5, 1604.25),
+    ("07 01:00", 1604, 1615.25, 1603, 1611.5),
+    ("07 05:00", 1611.75, 1613.75, 1595, 1596.25),
+    ("07 09:00", 1596, 1596.75, 1567.5, 1576.75),
+    ("07 13:00", 1576.75, 1583.25, 1571.25, 1575),
+]
+
+
+def test_a_failed_push_before_the_break_is_the_swings_real_top():
+    # 15-year check 2026-12-16 (real /ES 4h 6-7 Nov 2012): 1615.25 wicked over 1 without a close, then 1567.50
+    # closed through 0 with no turn back yet, and the chart stopped at 2 with the swing still rising.
+    df = pd.DataFrame([r[1:] for r in NOV6_2012_4H], columns=["open", "high", "low", "close"],
+                      index=pd.to_datetime([f"2012-11-{r[0]}" for r in NOV6_2012_4H]))
+    zz10, _ = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    assert [(int(p.swing), p.label, p.price) for p in zz10.itertuples()] == [
+        (1, "0", 1593.5), (1, "1", 1615.25), (2, "1", 1567.5)]
+
+
+DEC17_2013_10M = [
+    ("09:30", 1994.75, 1995.5, 1989.25, 1989.75),
+    ("09:40", 1989.5, 1990.25, 1987.75, 1989.25),
+    ("09:50", 1989.5, 1991.75, 1987.25, 1991),
+    ("10:00", 1991, 1991.75, 1990, 1991),
+    ("10:10", 1991, 1992, 1989.25, 1989.5),
+    ("10:20", 1989.5, 1990.5, 1989.25, 1989.75),
+    ("10:30", 1989.5, 1990.75, 1988.25, 1990.5),
+    ("10:40", 1990.75, 1990.75, 1985.75, 1986.5),
+    ("10:50", 1986.25, 1986.5, 1984.75, 1985.75),
+    ("11:00", 1986, 1986, 1984, 1985.5),
+    ("11:10", 1985.25, 1986, 1984.5, 1985.75),
+    ("11:20", 1985.75, 1986, 1983.5, 1984),
+    ("11:30", 1984.25, 1985.25, 1983.5, 1985),
+    ("11:40", 1985, 1986.25, 1984, 1986),
+    ("11:50", 1986, 1986.5, 1985.25, 1986),
+    ("12:00", 1986, 1986.25, 1985.5, 1985.5),
+    ("12:10", 1985.5, 1987.5, 1985, 1986.75),
+    ("12:20", 1987, 1987.25, 1986, 1986.5),
+    ("12:30", 1986.75, 1987.25, 1986.25, 1986.5),
+    ("12:40", 1986.5, 1987.75, 1986.25, 1987.5),
+    ("12:50", 1987.5, 1989, 1987.5, 1988),
+    ("13:00", 1988, 1989, 1987.75, 1988),
+    ("13:10", 1988, 1988.5, 1987.5, 1988.25),
+    ("13:20", 1988.25, 1988.5, 1987.75, 1988.25),
+    ("13:30", 1988.5, 1989.25, 1988, 1988.5),
+    ("13:40", 1988.75, 1988.75, 1986.75, 1987.25),
+    ("13:50", 1987, 1988, 1986.75, 1988),
+    ("14:00", 1988, 1991.25, 1987.75, 1991),
+    ("14:10", 1991.25, 1992.5, 1990.75, 1990.75),
+    ("14:20", 1990.75, 1992, 1990.75, 1991.25),
+    ("14:30", 1991.25, 1991.25, 1988.5, 1988.75),
+    ("14:40", 1988.75, 1990, 1988.5, 1989.75),
+    ("14:50", 1989.75, 1989.75, 1988.25, 1989.25),
+    ("15:00", 1989, 1990.25, 1989, 1990.25),
+    ("15:10", 1990.25, 1990.75, 1989.75, 1990.75),
+    ("15:20", 1990.75, 1991.25, 1990, 1990.5),
+    ("15:30", 1990.5, 1991, 1988.75, 1989.5),
+    ("15:40", 1989.25, 1989.5, 1988, 1989),
+    ("15:50", 1988.75, 1989, 1987.25, 1987.25),
+]
+
+
+def test_a_wiggle_beside_a_point_does_not_push_the_next_dip_off_the_chart():
+    # 15-year check 2026-12-16 (real /ES 10m 17 Dec 2013): after 2 at 14:10, the dip to 1988.50 and its
+    # bounce to 1990.00 had no 3 Leg point; the 1.25 pt wiggle on 2's own candle had taken their place.
+    df = pd.DataFrame([r[1:] for r in DEC17_2013_10M], columns=["open", "high", "low", "close"],
+                      index=pd.to_datetime([f"2013-12-17 {r[0]}" for r in DEC17_2013_10M]))
+    _, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+    after = zz3[zz3.index > "2013-12-17 14:10"]
+    assert list(zip(after["label"], after["price"])) == [("i", 1988.5), ("ii", 1990.0), ("iii", 1988.25), ("iv", 1991.25)]

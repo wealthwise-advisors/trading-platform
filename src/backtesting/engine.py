@@ -52,6 +52,7 @@ class BacktestEngine:
         self.session_start = session_start
         self.session_end = session_end
 
+        self.commission_per_contract = commission_per_contract
         self.broker = PaperBroker(
             initial_capital=initial_capital,
             commission_per_contract=commission_per_contract,
@@ -69,8 +70,10 @@ class BacktestEngine:
     # ------------------------------------------------------------------
     def _attach_minute_delta(self, df: pd.DataFrame, start: datetime, end: datetime) -> pd.DataFrame:
         """Candles loaded at their own timeframe (no session hours, or Daily): load the
-        1-minute candles too and add their Delta up onto each candle. Candles the minutes
-        do not reach keep the candle's own estimate (api/serializers.py)."""
+        1-minute candles too and add their Delta up onto each candle, with the candle's own
+        volume-weighted price for VWAP (2026-12-15: a 24-hour chart used (H+L+C)/3 and its VWAP
+        sat 1-2 points off the same chart with session hours). Candles the minutes do not reach
+        keep the candle's own estimate (api/serializers.py)."""
         from src.analysis.indicators import with_minute_delta
         from src.data.resample import bar_anchor, day_session_anchor, is_daily_or_longer, resample_ohlcv
         if df.empty or "volume" not in df:
@@ -86,10 +89,12 @@ class BacktestEngine:
         if minutes.empty or "delta" not in minutes:
             return df
         anchor = day_session_anchor(self.symbol) if is_daily_or_longer(self.timeframe) else bar_anchor(self.symbol)
-        summed = resample_ohlcv(minutes, self.timeframe, anchor)["delta"]
+        daily = is_daily_or_longer(self.timeframe)
+        built = resample_ohlcv(minutes, self.timeframe, anchor, with_vwap_price=not daily)
         # Daily candles are matched by their trading date: Schwab stamps them 01:00, the resample 00:00.
-        keys = df.index.normalize() if is_daily_or_longer(self.timeframe) else df.index
-        return df.assign(delta=summed.reindex(keys).to_numpy())
+        keys = df.index.normalize() if daily else df.index
+        cols = ["delta"] if daily else ["delta", "vwap_price"]
+        return df.assign(**{c: built[c].reindex(keys).to_numpy() for c in cols})
 
     # Public API
     # ------------------------------------------------------------------
@@ -99,8 +104,48 @@ class BacktestEngine:
             f"Backtest: {self.strategy.name} | {self.symbol} | "
             f"{start.date()} -> {end.date()}"
         )
+        df, loaded = self.candles(start, end)
+        bars = DataProvider.df_to_bars(df, self.symbol, self.timeframe)
+        self.strategy.reset()
 
-        from src.data.resample import bar_anchor, is_daily_or_longer, resample_ohlcv
+        for bar in bars:
+            self._on_bar(bar, df)
+
+        # Force-close any open position at last bar close
+        if self._open_trade and bars:
+            last = bars[-1]
+            self._force_close(last.close, last.timestamp)
+
+        equity_series = pd.Series(
+            {ts: val for ts, val in self._equity},
+            name="equity",
+        )
+
+        results = BacktestResults(
+            symbol=self.symbol,
+            strategy_name=self.strategy.name,
+            timeframe=self.timeframe,
+            start_date=start,
+            end_date=end,
+            initial_capital=self.initial_capital,
+            trades=self._completed_trades,
+            equity_curve=equity_series,
+            price_data=df,
+            volume_context=self._volume_context(loaded, df, start),
+        )
+        compute_metrics(results)
+        logger.info(
+            f"Done: {results.total_trades} trades | "
+            f"P&L ${results.total_pnl:,.0f} | "
+            f"Return {results.total_return_pct:.1f}% | "
+            f"Win {results.win_rate:.0f}%"
+        )
+        return results
+
+    def candles(self, start: datetime, end: datetime) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """(the chart's candles, everything loaded for them). Export Data uses this too: its own
+        copy cut finished candles by their label and lost the RTH open (2026-12-15)."""
+        from src.data.resample import bar_anchor, is_daily_or_longer, resample_ohlcv, with_minute_price
         # With session hours on an intraday timeframe above 1m, cut the MINUTES to the
         # session and then build the candles, as the Market Grid does. Cutting finished
         # candles by their open time threw away the 9:00 1h/2h/4h candle under RTH --
@@ -210,43 +255,9 @@ class BacktestEngine:
             raise ValueError(
                 f"No data returned for {self.symbol} between {start.date()} and {end.date()}."
             )
-
-        bars = DataProvider.df_to_bars(df, self.symbol, self.timeframe)
-        self.strategy.reset()
-
-        for bar in bars:
-            self._on_bar(bar, df)
-
-        # Force-close any open position at last bar close
-        if self._open_trade and bars:
-            last = bars[-1]
-            self._force_close(last.close, last.timestamp)
-
-        equity_series = pd.Series(
-            {ts: val for ts, val in self._equity},
-            name="equity",
-        )
-
-        results = BacktestResults(
-            symbol=self.symbol,
-            strategy_name=self.strategy.name,
-            timeframe=self.timeframe,
-            start_date=start,
-            end_date=end,
-            initial_capital=self.initial_capital,
-            trades=self._completed_trades,
-            equity_curve=equity_series,
-            price_data=df,
-            volume_context=self._volume_context(loaded, df, start),
-        )
-        compute_metrics(results)
-        logger.info(
-            f"Done: {results.total_trades} trades | "
-            f"P&L ${results.total_pnl:,.0f} | "
-            f"Return {results.total_return_pct:.1f}% | "
-            f"Win {results.win_rate:.0f}%"
-        )
-        return results
+        if self.timeframe == "1m":
+            df = with_minute_price(df)
+        return df, loaded
 
     # ------------------------------------------------------------------
     # Internal
@@ -268,13 +279,16 @@ class BacktestEngine:
         lookback = max(timedelta(days=5), step * VOLUME_AVG_MAX_LENGTH * 3)
         try:
             earlier = self.data_provider.load(self.symbol, start - lookback, start - timedelta(minutes=1), self.timeframe)
-            earlier = earlier.loc[earlier.index < loaded.index.min(), "volume"].tail(VOLUME_AVG_MAX_LENGTH)
+            # A candle running across the run's first midnight is cut in two by the two loads
+            # (23:00-01:00 on 2h): its halves are added back together below (2026-12-15).
+            earlier = earlier.loc[(earlier.index <= loaded.index.min()) & ~earlier.index.isin(kept.index),
+                                  "volume"].tail(VOLUME_AVG_MAX_LENGTH)
         except Exception as exc:
             # History before the run is a nicety; the run itself has succeeded.
             logger.debug(f"No volume history before {start}: {exc}")
             earlier = pd.Series(dtype=float)
         parts = [s for s in (earlier, outside) if not s.empty]
-        return pd.concat(parts).sort_index() if parts else pd.Series(dtype=float)
+        return pd.concat(parts).groupby(level=0).sum() if parts else pd.Series(dtype=float)
 
     def _on_bar(self, bar: Bar, full_df: pd.DataFrame):
         self._bars.append(bar)
@@ -379,7 +393,12 @@ class BacktestEngine:
     def _force_close(self, price: float, timestamp: datetime):
         if self._open_trade is None:
             return
-        self._close_trade(price, timestamp, commission=0.0, order_id="forced_close")
+        # Closing costs its commission here too: the run's last trade was charged only for its entry
+        # (2026-12-16), and the equity curve ends on the same figure.
+        fee = self.commission_per_contract * self._open_trade.quantity
+        self._close_trade(price, timestamp, commission=fee, order_id="forced_close")
+        if self._equity:
+            self._equity[-1] = (self._equity[-1][0], self._equity[-1][1] - fee)
 
     def _unrealised_pnl(self, position: int, current_price: float) -> float:
         if position == 0 or self._open_trade is None:

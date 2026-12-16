@@ -164,3 +164,24 @@ def test_context_survives_the_database(tmp_path, monkeypatch):
     loaded = bt_repo.fetch("bt1", uid)[0].volume_context
     assert loaded.tolist() == [5.0, 6.0]
     assert list(loaded.index) == list(results.volume_context.index)
+
+
+def test_a_candle_cut_by_the_runs_first_midnight_keeps_all_its_volume():
+    """2026-12-15: on 2h RTH the 23:00-01:00 candle counted only its minutes after midnight, so
+    the first averages of the day were low."""
+    from src.data.resample import bar_anchor, resample_ohlcv
+
+    idx = pd.date_range("2022-01-05 00:00", "2022-01-06 15:59", freq="1min")
+    minutes = pd.DataFrame({c: 100.0 for c in ("open", "high", "low", "close")} | {"volume": 1.0}, index=idx)
+
+    class Source:
+        def load(self, symbol, start, end, timeframe):
+            m = minutes[(minutes.index >= start) & (minutes.index <= end)]
+            return resample_ohlcv(m, "2h", bar_anchor("ES"))
+
+    start = datetime(2022, 1, 6)
+    loaded = Source().load("ES", start, idx[-1], "2h")
+    kept = loaded[loaded.index >= datetime(2022, 1, 6, 9)]
+    engine = BacktestEngine.__new__(BacktestEngine)
+    engine.data_provider, engine.symbol, engine.timeframe = Source(), "ES", "2h"
+    assert engine._volume_context(loaded, kept, start)[pd.Timestamp("2022-01-05 23:00")] == 120

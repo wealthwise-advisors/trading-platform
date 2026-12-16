@@ -7,6 +7,24 @@ commits — this is the first release with a formal changelog process.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Swing count, 2026-12-16.** A pullback never protected by a close moves to its
+  leg's real high / low, and a swing closed through its held level at the chart's
+  end shows as ended. A wiggle beside a point no longer hides the next 3 Leg dip.
+- **Studies.** EMA, RSI, StochRSI, MFI and ATR use the 250 candles before the
+  chart; VWAP uses each candle's minute-built price, and its session follows the
+  candle's last minute; a 4h RTH chart over a weekend keeps its VWAP; a price on a
+  Volume Profile row's edge goes into the row above, on the server as in the
+  browser; StochRSI is empty while price stands still; Composite and CVD sessions
+  follow the candle that holds the open.
+- **One value everywhere.** Scanner, alerts, Replay and Export Data build their
+  candles and history as the chart does.
+- **Backtest totals.** A trade closed at the end of the run pays commission;
+  Sharpe and Sortino are annualised per candle of the timeframe.
+- **Patterns.** Morning / Evening Star need a middle body under half the first.
+- **Data.** Large CSV files are read from the date asked for, not from line one.
+
 ### Removed
 
 - **Sign-in, 2026-10-16.** The app now opens straight from its link; every

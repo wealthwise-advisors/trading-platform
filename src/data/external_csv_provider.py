@@ -190,6 +190,35 @@ class ExternalCSVProvider(DataProvider):
     # File reading — chunked so we skip rows outside [start, end]
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _offset_near(path: Path, start: datetime) -> int:
+        """Where to begin reading for bars from `start`: the byte of a line two days before it,
+        found by halving. Every load read the file from its first line, and the 18-year ES file
+        (351 MB) took 12 seconds each time (2026-12-15). 0 -- the whole file -- when it is small
+        or not in time order."""
+        size = path.stat().st_size
+        if size < 5_000_000:
+            return 0
+        target = pd.Timestamp(start) - pd.Timedelta(days=2)      # clears the hour repeated in November
+        with open(path, "rb") as f:
+            def line_at(pos: int) -> tuple[int, pd.Timestamp]:
+                f.seek(pos)
+                f.readline()                                     # the rest of a cut line, or the header
+                at = f.tell()
+                return at, pd.Timestamp(f.readline().split(b",", 1)[0].decode())
+            try:
+                # shortcut: order judged from 33 lines; check every line if a shuffled file ever turns up
+                probes = [line_at(size * k // 33)[1] for k in range(33)]
+                if any(b <= a for a, b in zip(probes, probes[1:])):
+                    return 0
+                lo, hi = 0, size
+                while hi - lo > 4096:
+                    mid = (lo + hi) // 2
+                    lo, hi = (mid, hi) if line_at(mid)[1] < target else (lo, mid)
+                return line_at(lo)[0] if lo else 0
+            except ValueError:                                   # an unexpected line: read it all, as before
+                return 0
+
     def _read_file_ranged(self, path: Path, start: datetime, end: datetime) -> pd.DataFrame:
         # Peek at headers to find the datetime column name
         header = pd.read_csv(path, nrows=0)
@@ -198,38 +227,43 @@ class ExternalCSVProvider(DataProvider):
 
         chunks_kept: list[pd.DataFrame] = []
         # Read 50k rows at a time — enough for ~35 days of 1-minute bars per chunk
+        at = self._offset_near(path, start)
+        source = open(path, "rb")
+        source.seek(at)
         reader = pd.read_csv(
-            path,
+            source,
+            **({"header": None, "names": list(header.columns)} if at else {}),
             parse_dates=[dt_col],
             index_col=dt_col,
             dtype=float_cols,
             chunksize=50_000,
         )
-        for chunk in reader:
-            chunk.columns = chunk.columns.str.strip().str.lower()
-            chunk.index.name = "timestamp"
-            chunk.index = pd.to_datetime(chunk.index).tz_localize(None)
+        with source:
+            for chunk in reader:
+                chunk.columns = chunk.columns.str.strip().str.lower()
+                chunk.index.name = "timestamp"
+                chunk.index = pd.to_datetime(chunk.index).tz_localize(None)
 
-            chunk_end = chunk.index.max()
-            chunk_start = chunk.index.min()
+                chunk_end = chunk.index.max()
+                chunk_start = chunk.index.min()
 
-            # Skip chunks entirely before the start date
-            if chunk_end < start:
-                continue
+                # Skip chunks entirely before the start date
+                if chunk_end < start:
+                    continue
 
-            # Stop reading once the chunk is entirely past the end date
-            if chunk_start > end:
-                break
+                # Stop reading once the chunk is entirely past the end date
+                if chunk_start > end:
+                    break
 
-            # Keep only the rows inside [start, end] using a boolean mask
-            # (avoids KeyError when the chunk index is not monotonic)
-            sliced = chunk[(chunk.index >= start) & (chunk.index <= end)]
-            if not sliced.empty:
-                needed = {"open", "high", "low", "close", "volume"}
-                missing = needed - set(sliced.columns)
-                if missing:
-                    raise ValueError(f"{path.name} is missing columns: {missing}")
-                chunks_kept.append(sliced[["open", "high", "low", "close", "volume"]])
+                # Keep only the rows inside [start, end] using a boolean mask
+                # (avoids KeyError when the chunk index is not monotonic)
+                sliced = chunk[(chunk.index >= start) & (chunk.index <= end)]
+                if not sliced.empty:
+                    needed = {"open", "high", "low", "close", "volume"}
+                    missing = needed - set(sliced.columns)
+                    if missing:
+                        raise ValueError(f"{path.name} is missing columns: {missing}")
+                    chunks_kept.append(sliced[["open", "high", "low", "close", "volume"]])
 
         return pd.concat(chunks_kept) if chunks_kept else pd.DataFrame()
 

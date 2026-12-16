@@ -13,8 +13,8 @@ plumbing through the endpoint for all five formats.
 import io
 import itertools
 import json
-import math
 import re
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -382,18 +382,19 @@ def test_levels_print_to_the_cent_exactly_as_the_browser_prints_them(golden):
     assert not mismatches, mismatches[:5]
 
 
-def test_the_old_server_profile_is_not_what_the_chart_draws(golden):
-    # Why the report no longer uses calc_volume_profile: its floor division
-    # (a // w) files some bar edges one bucket lower than the browser's
-    # Math.floor(a / w), so its POC and value area could differ from the chart.
-    # Recorded so the reason survives; see chart_settings_draw.py's docstring.
-    bars = golden["bars"]
-    lo = min(b["l"] for b in bars)
-    hi = max(b["h"] for b in bars)
-    w = (hi - lo) / 48
-    edges = [b[k] for b in bars for k in ("h", "l")]
-    assert any(math.floor((x - lo) / w) != int((x - lo) // w) for x in edges)
-    assert calc_volume_profile is not None
+def test_a_price_on_a_rows_edge_goes_into_the_row_above():
+    # 2026-12-16: the rounded row width put it one row down -- the server's POC sat a row off the
+    # chart's on 15 Jun 2021. Exact arithmetic decides here, for every range up to 100 points.
+    for ticks in range(48, 401):
+        lo, hi = 4500.0, 4500.0 + ticks / 4
+        edge = [lo + t / 4 for t in range(0, ticks + 1) if t * 48 % ticks == 0]
+        for price in edge:
+            row = min(int(Fraction(price - lo) * 48 / Fraction(hi - lo)), 47)
+            highs, lows, vols = [hi, price], [lo, price], [48.0, 1000.0]
+            frame = {k: pd.Series(v) for k, v in (("h", highs), ("l", lows), ("v", vols))}
+            for volumes in (compute_volume_profile(highs, lows, vols).volumes,
+                            calc_volume_profile(frame["h"], frame["l"], frame["h"], frame["v"])["volumes"]):
+                assert int(np.argmax(volumes)) == row, (ticks, price)
 
 
 @pytest.mark.parametrize("value,digits,text", [

@@ -18,12 +18,14 @@ export const DEFAULT_WINDOW_BARS = 40
 
 /** The bar size: the smallest gap between consecutive timestamps near the start. */
 export function barStepMs(t: readonly string[]): number {
-  let step = Infinity
+  // The low quartile, not the smallest: 25m and 35m candles start again each day at 1 AM ET, so
+  // one gap there is short (5 minutes on 35m) and every volume bar was drawn that thin (2026-12-15).
+  const gaps: number[] = []
   for (let i = 1; i < Math.min(t.length, 60); i++) {
     const gap = new Date(t[i]).getTime() - new Date(t[i - 1]).getTime()
-    if (gap > 0 && gap < step) step = gap
+    if (gap > 0) gaps.push(gap)
   }
-  return Number.isFinite(step) ? step : 0
+  return gaps.length ? gaps.sort((a, b) => a - b)[Math.floor((gaps.length - 1) / 4)] : 0
 }
 
 export function defaultWindowMs(t: readonly string[]): number {

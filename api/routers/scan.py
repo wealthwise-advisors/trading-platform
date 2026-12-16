@@ -6,6 +6,7 @@ row with its reason, so one bad symbol never fails the scan. Matches are listed 
 """
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal, Union
 
@@ -15,7 +16,8 @@ from pydantic import BaseModel, Field
 from api.auth import PROTECTED
 from api.deps import SYMBOL_PATTERN, TIMEFRAME_PATTERN, get_contract_spec
 from src.analysis import scanner
-from src.data.resample import is_daily_or_longer
+from src.data.resample import bar_anchor, is_daily_or_longer, resample_ohlcv, with_minute_price
+from src.data.warmup import MAX_DAYS, history_days
 
 router = APIRouter(prefix="/scan", tags=["scan"])
 MAX_SYMBOLS = 25
@@ -68,18 +70,37 @@ class ScanRequest(BaseModel):
 
 
 def _bars(req: ScanRequest, symbol: str):
+    """(candles, volumes outside the session), built as the chart builds them: the minutes cut to
+    the session, then the candles. Finished candles were cut by their label before, so 1h RTH lost
+    its open, and 5 days left RSI cold on 1h and 4h: 26 of 30 scans differed from the chart
+    (2026-12-15). Still one data request a symbol."""
     from api.routers import backtests
     from api.routers.replay import _apply_session
     end = req.end_date or date.today()
-    start = end - timedelta(days=400 if is_daily_or_longer(req.timeframe) else 5)
+    daily = is_daily_or_longer(req.timeframe)
+    # shortcut: 30 days is one Schwab request; 4h RTH then has ~40 candles there, not 250
+    days = 400 if daily else min(30 if req.data_source == "schwab" else MAX_DAYS, math.ceil(history_days(req.timeframe, req.session_start, req.session_end)))
+    start, last = end - timedelta(days=days), datetime.combine(end, time(23, 59))
+    if end < date.today():                          # a past day ends at its session's close, as on the chart
+        last = backtests.run_window(end, end, req.session_start, req.session_end)[1]
     provider = backtests._build_provider(req.data_source, symbol, req.timeframe, start, end,
                                          get_contract_spec(symbol), session_start=req.session_start)
-    df = provider.load(symbol, datetime.combine(start, time(0, 0)), datetime.combine(end, time(23, 59)), req.timeframe)
-    if req.session_start and req.session_end:
-        df = _apply_session(df, req.session_start, req.session_end)
+    from_minutes = not daily and getattr(provider, "real_minutes", False)
+    whole = provider.load(symbol, datetime.combine(start, time(0, 0)), last, "1m" if from_minutes else req.timeframe)
+    df = whole
+    if req.session_start and req.session_end and not daily:
+        df = _apply_session(whole, req.session_start, req.session_end)
+    if from_minutes and req.timeframe != "1m" and not df.empty:
+        anchor = bar_anchor(symbol)
+        whole = resample_ohlcv(whole, req.timeframe, anchor)
+        df = resample_ohlcv(df, req.timeframe, anchor, with_vwap_price=True)
+    elif from_minutes:
+        df = with_minute_price(df)
     if df is None or df.empty:
         raise ValueError("no bars in the last few days")
-    return df
+    # VolumeAvg runs over every candle traded; only the day being scanned is cut to its session.
+    today = df.index[df.index >= df.index[-1].normalize()]
+    return df, (whole.loc[~whole.index.isin(today), "volume"] if "volume" in whole else None)
 
 
 @router.post("")
@@ -88,8 +109,8 @@ def run_scan(req: ScanRequest, user=PROTECTED):
     rows = []
     for sym in dict.fromkeys(s.upper() for s in req.symbols):
         try:
-            df = _bars(req, sym)
-            r = scanner.evaluate(df, conds, req.combine, req.session_start)
+            df, context = _bars(req, sym)
+            r = scanner.evaluate(df, conds, req.combine, req.session_start, context)
             rows.append({"symbol": sym, "matched": r["matched"], "values": r["values"], "error": None,
                          "last": float(df["close"].iloc[-1]), "bar_time": df.index[-1].isoformat()})
         except Exception as exc:                    # this symbol only; the scan goes on

@@ -13,10 +13,11 @@ import pandas as pd
 from src.backtesting.results import BacktestResults, Trade
 from src.backtesting.replay_engine import FrameState
 from src.analysis.indicators import (
-    calc_rsi, calc_stochrsi, calc_mfi, calc_vwap_bands,
+    calc_atr, calc_rsi, calc_stochrsi, calc_mfi, calc_vwap_bands,
     calc_volume_profile, calc_volume_delta, calc_cvd,
 )
 from src.data.resample import bars_are_daily_or_longer
+from src.data.warmup import with_warmup
 
 
 def _safe(x):
@@ -152,7 +153,11 @@ def trades_to_records(results: BacktestResults, quality_by_index: dict | None = 
 
 
 def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = None,
-                           volume_context: pd.Series | None = None) -> dict:
+                           volume_context: pd.Series | None = None,
+                           warmup: pd.DataFrame | None = None) -> dict:
+    """`warmup`: candles before the chart (src/data/warmup.py). EMA, RSI, StochRSI, MFI and
+    ATR run through them; they are never returned as bars."""
+    full = with_warmup(df, warmup)
     bars = [
         {
             "t": ts.isoformat(),
@@ -163,21 +168,22 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
         for ts, row in df.iterrows()
     ]
 
-    ema9 = df["close"].ewm(span=9, adjust=False).mean()
-    ema21 = df["close"].ewm(span=21, adjust=False).mean()
+    ema9 = full["close"].ewm(span=9, adjust=False).mean()
+    ema21 = full["close"].ewm(span=21, adjust=False).mean()
     # EMA 20 and 50, added 2026-10-26 at sir's request beside 9 and 21. Same
     # construction (span, adjust=False) so all four read alike.
-    ema20 = df["close"].ewm(span=20, adjust=False).mean()
-    ema50 = df["close"].ewm(span=50, adjust=False).mean()
-    rsi2 = calc_rsi(df["close"], 2)
-    rsi13 = calc_rsi(df["close"], 13)
+    ema20 = full["close"].ewm(span=20, adjust=False).mean()
+    ema50 = full["close"].ewm(span=50, adjust=False).mean()
+    rsi2 = calc_rsi(full["close"], 2)
+    rsi13 = calc_rsi(full["close"], 13)
     # StochRSI (RSI 14, K 3, D 3, Wilder's). The exported report calls the same
     # function with the same defaults; tests/test_oscillator_report_parity.py
     # holds the two to identical values.
-    stochrsi_k, stochrsi_d = calc_stochrsi(df["close"])
+    stochrsi_k, stochrsi_d = calc_stochrsi(full["close"])
     # Money Flow Index (length 20). All-NaN without volume, like VWAP below --
     # the chart then draws no MFI line. The report uses the same call.
-    mfi = calc_mfi(df["high"], df["low"], df["close"], df["volume"] if "volume" in df else None)
+    mfi = calc_mfi(full["high"], full["low"], full["close"], full["volume"] if "volume" in full else None)
+    atr14 = calc_atr(full["high"], full["low"], full["close"], 14)
     # Session VWAP ±2σ. Comes back all-NaN when the dataset carries no volume
     # column, which serialises to nulls -- the chart then simply has nothing to
     # draw rather than plotting a fake line.
@@ -209,6 +215,8 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
         delta = delta_pct = cvd = pd.Series(np.nan, index=df.index)
 
     def series_to_list(s: pd.Series) -> list:
+        if len(s) != len(df):
+            s = s.iloc[len(s) - len(df):]          # the earlier candles are not drawn
         return [_safe(float(v)) if pd.notna(v) else None for v in s]
 
     indicators = {
@@ -221,6 +229,7 @@ def price_data_to_response(df: pd.DataFrame, session_start: time_type | None = N
         "stochrsi_k": series_to_list(stochrsi_k),
         "stochrsi_d": series_to_list(stochrsi_d),
         "mfi": series_to_list(mfi),
+        "atr14": series_to_list(atr14),
         "vwap": series_to_list(vwap),
         "vwap_upper": series_to_list(vwap_u),
         "vwap_lower": series_to_list(vwap_l),
