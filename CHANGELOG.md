@@ -15,9 +15,11 @@ commits — this is the first release with a formal changelog process.
 - **Swing count, from the check of every trading day since 2008.** An even point
   closed through before the next odd point was confirmed is no point; two points
   less than a 10 Leg move apart are no turn; a swing closed through after its
-  newest point shows as ended; waves after a merged 3 Leg line in the open last
-  leg keep their numbers. CVD restarts at midnight when a Globex day's data
-  starts late.
+  newest point, or by that point's own candle, shows as ended; waves after a
+  merged 3 Leg line in the open last leg keep their numbers. The swing also ends
+  when a candle closes through its held point before the next odd point comes, and
+  a 3 Leg wave on the chart's last candles needs its confirming close. CVD restarts
+  at midnight when a Globex day's data starts late.
 - **Studies.** EMA, RSI, StochRSI, MFI and ATR use the 250 candles before the
   chart; VWAP uses each candle's minute-built price, and its session follows the
   candle's last minute; a 4h RTH chart over a weekend keeps its VWAP; a price on a

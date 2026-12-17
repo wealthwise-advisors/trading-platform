@@ -346,7 +346,10 @@ def count_swings(
                     last_odd, tent, phase = tent, None, "even"
                     best_odd = None
                     # fall through: c is the first candidate for the pullback
-                elif breaks(c):
+                elif breaks(c) or (valid and last_odd is not None and (
+                        (close[tent.pos] <= last_even.price) if up else (close[tent.pos] > last_even.price))):
+                    # ... or the new odd point's own candle closed through the even point it holds, and the pullback
+                    # stayed inside (23 Apr 2021 45m RTH: 3 at 4514.00 closed 4498.00 under 2 at 4499.00)
                     flip(c)
                     break
                 else:
@@ -855,6 +858,9 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
             stop = merged[k + 1][0] if k + 1 < len(merged) else None
             rest = [x for x in pts if q[0] < x[0] <= was and not x[3] and (stop is None or x[0] < stop)]
             rest = rest[1:] if rest and rest[0][1] == q[1] else rest
+            if confirmed is not None:
+                # each of them closed back by the chart's end (2 Sep 2019 20m: 3181.50 and 3186.75 on the last two candles)
+                rest = rest[:next((j for j, x in enumerate(rest) if not confirmed(x[1], x[0], idx[-1])), len(rest))]
             out += rest[:len(rest) // 2 * 2]
         if len(out) > len(merged):
             merged = _snap_to_extremes(_one_line_bounces(out), high, low)      # the waves put back may be one line too
@@ -1033,10 +1039,11 @@ ONE_MINUTE_10_LEG_FACTOR = 1.5
 
 
 def _is_one_minute(index: pd.Index) -> bool:
-    """Bars one minute apart (the typical gap; session breaks are longer)."""
+    """Bars one minute apart: the smallest gap. The typical one is two minutes or more on a day with hardly any
+    trading (19 Dec 2025), and the 1-minute chart then counted with the other timeframes' 10 Leg size."""
     if not isinstance(index, pd.DatetimeIndex) or len(index) < 3:
         return False
-    return bool(pd.Series(index).diff().median() == pd.Timedelta(minutes=1))
+    return bool(pd.Series(index).diff().min() == pd.Timedelta(minutes=1))
 
 
 def _small_points(big: list[dict], open_: pd.Series, high: pd.Series, low: pd.Series,
@@ -1114,7 +1121,43 @@ def _big_points(cands: list[_Pt], h: np.ndarray, lo_: np.ndarray, c: np.ndarray,
         if [(p["pos"], p["label"], p["seq"]) for p in again] == [(p["pos"], p["label"], p["seq"]) for p in big]:
             break
         big = again
+    split = _closed_through_before_next_odd(big, cands, h, lo_, c)
+    if split is not None:
+        big = _onto_real_extremes(count_swings(split, c, "big", high=h, low=lo_, walk_tail=walk_tail), h, lo_, c)
     return _last_odd_closed_beyond(_restart_past_held(big, c), h, lo_, c)
+
+
+def _closed_through_before_next_odd(big: list[dict], cands: list[_Pt], h: np.ndarray, lo: np.ndarray,
+                                    c: np.ndarray) -> list[_Pt] | None:
+    """The points to count again when, as drawn, a candle closed through an even point before the swing's next odd
+    point: the push before that close is the swing's last odd point and the turn after it starts the next swing
+    (27 Apr 2022 35m: 2 at 4533.75, 4588.50 closed 4532.00, 3 drawn only at 4597.50). Both must be turns by sir's
+    trigger; None when there is nothing to count again."""
+    turns = {(q.pos, q.kind) for q in cands}
+    for k in range(1, len(big) - 1):
+        before, even, odd = big[k - 1:k + 2]
+        if not (even["label"].isdigit() and int(even["label"]) >= 2 and int(even["label"]) % 2 == 0
+                and before["seq"] == even["seq"] == odd["seq"] and odd["label"].isdigit()):
+            continue
+        a, b = even["pos"] + 1, odd["pos"]
+        up = odd["kind"] == "H"
+        through = np.nonzero((c[a:b] <= even["price"]) if up else (c[a:b] > even["price"]))[0]
+        if not through.size:
+            continue
+        end = a + int(through[0])
+        seg = h[a:end + 1] if up else lo[a:end + 1]
+        top = a + int(np.argmax(seg) if up else np.argmin(seg))
+        beyond = (c[a:end + 1] > before["price"]) if up else (c[a:end + 1] < before["price"])
+        rest = lo[top + 1:b] if up else h[top + 1:b]
+        if not rest.size or not beyond.any():
+            continue
+        turn = top + 1 + int(np.argmin(rest) if up else np.argmax(rest))
+        back = "L" if up else "H"
+        if (top, odd["kind"]) in turns and (turn, back) in turns:
+            pts = [_Pt(q["pos"], q["kind"], q["price"]) for q in big]
+            return pts[:k + 1] + [_Pt(top, odd["kind"], float(h[top] if up else lo[top])),
+                                  _Pt(turn, back, float(lo[turn] if up else h[turn]))] + pts[k + 1:]
+    return None
 
 
 def _held_of(big: list[dict], odd: dict) -> dict | None:
