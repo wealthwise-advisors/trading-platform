@@ -35,6 +35,8 @@ import { FlaskConical, FlaskRound,
 } from "lucide-react"
 import { DivergencesTable } from "@/components/tables/DivergencesTable"
 import { useTimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
+import { ClustersTable } from "@/components/tables/ClustersTable"
+import { useCvdClusters } from "@/features/backtest/useCvdClusters"
 import { useCompositeBars } from "@/features/backtest/useCompositeBars"
 import { MultiChartGrid } from "@/features/backtest/MultiChartGrid"
 import { useFollowLive } from "@/features/backtest/useFollowLive"
@@ -190,6 +192,10 @@ export function ResultsPage() {
   const tfDivergences = useTimeframeDivergences(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10, dev1 },
                                                 divShown || resultsTab === "divergences",
                                                 summaryQ.data?.data_source !== "synthetic")
+  const [clusterShown, setClusterShown] = useState(false)
+  const cvdClusters = useCvdClusters(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10 },
+                                     clusterShown || resultsTab === "divergences",
+                                     summaryQ.data?.data_source !== "synthetic")
   // Sir's Composite on the chart: the ten composite timeframes, loaded only while the study is on.
   const [compositeShown, setCompositeShown] = useState(false)
   const compositeBars = useCompositeBars(backtestId ?? undefined, summaryQ.data?.timeframe, compositeShown,
@@ -463,6 +469,8 @@ export function ResultsPage() {
                         fetchCompare={(sym) => api.compareSymbol(backtestId!, sym)}
                         timeframeDivergences={tfDivergences}
                         onDivergenceShown={setDivShown}
+                        cvdClusters={cvdClusters}
+                        onClusterShown={setClusterShown}
                         compositeBars={compositeBars}
                         compositeOpen={(s.session_start ?? "18:00").slice(0, 5)}
                         onCompositeShown={setCompositeShown}
@@ -535,6 +543,7 @@ export function ResultsPage() {
             </TabsContent>
             <TabsContent value="divergences" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
+                <ClustersTable data={cvdClusters} />
                 <DivergencesTable data={tfDivergences}
                                   note={summaryQ.data?.data_source === "synthetic" && summaryQ.data.timeframe !== "1m"
                                     ? `Timeframes finer than ${summaryQ.data.timeframe} need real data (Schwab or CSV), because the demo data is made separately for each timeframe. Run on 1m to see every timeframe.`

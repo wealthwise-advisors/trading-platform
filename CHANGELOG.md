@@ -7,6 +7,14 @@ commits — this is the first release with a formal changelog process.
 
 ## [Unreleased]
 
+### Added
+
+- **CVD Cluster, 2026-12-17.** Settings > Order Flow > CVD Cluster marks a Buy or
+  Sell where CVD divergence agrees on 1h or 30m, and on 15m, 5m and 1m, between
+  10 Leg points, with its score of 12. CVD is counted once a day from 5 PM CT for
+  it. Judged on closed candles at each minute, so a mark never disappears later.
+  The CVD Divergences tab lists every cluster; a live chart updates on each new candle.
+
 ### Fixed
 
 - **Swing count, 2026-12-16.** A pullback never protected by a close moves to its

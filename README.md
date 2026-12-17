@@ -459,7 +459,7 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 |---|---|
 | **Studies** | EMA 9 / 20 / 50 (each switchable) and EMA Cluster, VWAP bands, Volume Profile and Composite, RSI, StochRSI, MFI, VolumeAvg |
 | **Swings** | 10 / 3 / 1 Leg counts with HH / HL / LH / LL, Volume Breakeven, 50% Equilibrium, Buyer Control |
-| **Order flow** | Volume Delta, CVD and CVD Divergence, built from 1-minute candles |
+| **Order flow** | Volume Delta, CVD, CVD Divergence and CVD Cluster (divergence on 1h or 30m, and 15m, 5m and 1m together), built from 1-minute candles |
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |
 | **Workflow** | Data panel, candle pinning, measure tool, study sets, templates, drawing tools |
 | **Live** | Streaming bars, live strategy signals, server-side price alerts |

@@ -22,6 +22,8 @@ from src.backtesting.live_signals import LiveSignalRunner
 from src.backtesting.monte_carlo import monte_carlo
 from src.analysis.candlestick_patterns import detect_candlestick_patterns
 from src.analysis.chart_patterns import find_chart_patterns
+from src.analysis.cvd_cluster import find_clusters, trading_day
+from src.analysis.indicators import with_minute_delta
 from src.analysis.elliott_wave import (
     DEFAULT_RATIO,
     DEFAULT_SCALES,
@@ -478,7 +480,6 @@ def _run_minutes(stored) -> pd.DataFrame:
         raise HTTPException(422, "Finer timeframes than the run need real data (Schwab or CSV): "
                                  "the demo data is made separately for each timeframe.")
     from api.routers.replay import _apply_session  # replay imports this module
-    from src.analysis.indicators import with_minute_delta
     provider = _build_provider(stored.data_source, r.symbol, "1m", r.start_date.date(), r.end_date.date(),
                                get_contract_spec(r.symbol), session_start=stored.session_start)
     try:
@@ -515,6 +516,35 @@ def get_zigzag(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Q
                dev_1: float = Query(0.0, ge=0.0), timeframe: str = Query(""), user=PROTECTED):
     stored = _get_or_404(backtest_id, user)
     return serializers.zigzag_to_records(_as_timeframe(stored, timeframe), dev_3, dev_10, dev_1)
+
+
+#: shortcut: a trading day takes 2 to 12 seconds the first time, so a long run gets its newest days
+#: only; store finished days if sir wants clusters over months.
+CLUSTER_DAYS = 10
+
+
+@router.get("/{backtest_id}/cvd-clusters")
+def get_cvd_clusters(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Query(0.0010), user=PROTECTED):
+    """Sir's CVD divergence clusters, as each was seen at the minute it completed."""
+    stored = _get_or_404(backtest_id, user)
+    r = stored.results
+    live, now = stored.data_source == "schwab", datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+    if live and r.timeframe != "1m" and stored.minutes is not None and not stored.minutes.empty \
+            and not is_daily_or_longer(r.timeframe) \
+            and r.price_data.index.max() + timedelta(minutes=_tf_minutes(r.timeframe)) > now \
+            and stored.minutes.index.max() + timedelta(minutes=2) <= now:
+        stored.minutes = None             # a larger live candle is forming: its minutes have moved on
+    minutes = _as_timeframe(stored, "1m")
+    if "delta" not in minutes:
+        minutes = with_minute_delta(minutes)
+    if live:
+        minutes = minutes[minutes.index + timedelta(minutes=1) <= now]    # closed candles only
+    days = trading_day(minutes.index)
+    shown = days.unique()[-CLUSTER_DAYS:]
+    if len(shown):
+        minutes = minutes[days >= shown[0]]
+    return {"clusters": find_clusters(minutes, dev_10, dev_3, stored.cluster_cache),
+            "from_day": shown[0].date().isoformat() if len(shown) < len(days.unique()) else None}
 
 
 @router.get("/{backtest_id}/elliott-wave", response_model=ElliottWaveResponse)

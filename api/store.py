@@ -68,6 +68,8 @@ class StoredBacktest:
     minutes: object | None = None
     #: The candles before the run, per timeframe (src/data/warmup.py).
     warm: dict = field(default_factory=dict)
+    #: Swing counts behind the CVD clusters (src/analysis/cvd_cluster.py).
+    cluster_cache: dict = field(default_factory=dict)
 
 
 #: Keyed by (user_id, backtest_id). See the note in the module docstring.

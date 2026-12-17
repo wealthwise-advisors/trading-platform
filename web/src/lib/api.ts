@@ -9,7 +9,7 @@ import type { AlertEvent } from "@/lib/alertEvents"
 
 import type {
   StrategyMeta, DataSourceMeta, SymbolMeta, BacktestRequest, BacktestSummary, OrderTicket,
-  TradeRecord, PriceDataResponse, EquityPoint, ZigZagResponse, WinLoss,
+  TradeRecord, PriceDataResponse, EquityPoint, ZigZagResponse, CvdClusterResponse, WinLoss,
   CandlestickPatternRecord, ChartPatternRecord, MonthlyReturns,
   ReplayCreateRequest, ReplayCreateResponse, SchwabStatus,
   OptimizeRequest, OptimizeResponse, ElliottWaveResponse, QuotesResponse,
@@ -189,6 +189,9 @@ export const api = {
   getEquityCurve: (id: string) => request<EquityPoint[]>(`/backtests/${id}/equity-curve`),
   getZigZag: (id: string, dev3: number, dev10: number, dev1 = 0, timeframe = "") =>
     request<ZigZagResponse>(`/backtests/${id}/zigzag?dev_3=${dev3}&dev_10=${dev10}&dev_1=${dev1}${timeframe ? `&timeframe=${timeframe}` : ""}`),
+  /** Sir's CVD divergence clusters, as each was seen when it completed. */
+  getCvdClusters: (id: string, dev3: number, dev10: number) =>
+    request<CvdClusterResponse>(`/backtests/${id}/cvd-clusters?dev_3=${dev3}&dev_10=${dev10}`, { timeoutMs: LONG_TIMEOUT_MS }),
   // Elliott Wave. The three params are the pivot ladder's D-13 values -- the
   // only knobs the backend actually exposes. Defaults intentionally omitted so
   // the server's own defaults apply and the two cannot drift (SRS FR-1e.4).

@@ -55,7 +55,7 @@ function layoutKey(axis: string) {
 // Swing labels (3 Leg "liv") in a face whose "l" has a tail: in the UI font it read as "Iiv" (2026-12-13).
 const numeralFont = (s: string) => (/\bLeg\b/.test(s) ? { fontFamily: "Trebuchet MS, Consolas, monospace" } : undefined)
 
-export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras, emaClusterBox, compositeBox }: {
+export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox }: {
   hostRef: RefObject<HTMLDivElement | null>
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
    *  show the latest bar when the mouse is off the chart; absent, they float over the chart. */
@@ -80,6 +80,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   emaClusterBox?: (i: number) => { title: string; lines: ReadoutLine[] }
   /** Sir's Composite for the session of candle i (null outside one). */
   compositeBox?: (i: number) => { title: string; lines: ReadoutLine[] } | null
+  /** CVD Cluster on: the one at or last before the bar at time t. */
+  cvdClusterBox?: (t: string) => { title: string; color?: string; lines: ReadoutLine[] }
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
   // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
@@ -92,11 +94,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // Shift + drag measures; gone on release, so nothing is left on the chart.
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
-  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox })
+  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox })
   // Set during render, not after it: the Data panel builds its sections in this render, and a
   // timeframe switch keeps this component mounted -- an index from the new bars into the old
   // ones crashed the page (2026-11-30).
-  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox }
+  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox }
   // A swing's box lines, worked out once per swing per dataset, not per pixel.
   const swingCache = useRef<{ bars: OHLCVRecord[] | null; byKey: Map<string, ReadoutLine[]> }>({ bars: null, byKey: new Map() })
   // Bar times in the axis's own units, worked out once per dataset.
@@ -118,6 +120,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
     if (ema?.lines.length) boxes.splice(1, 0, { axis: "ema", title: ema.title, top: 0, lines: ema.lines, onRight: false })
     const comp = latest.current.compositeBox?.(i)
     if (comp) boxes.splice(1, 0, { axis: "composite", title: comp.title, top: 0, lines: comp.lines, onRight: false })
+    const cluster = latest.current.cvdClusterBox?.(bar.t)
+    if (cluster) boxes.push({ axis: "cluster", title: cluster.title, top: 0, lines: cluster.lines, onRight: false, titleColor: cluster.color, width: SWING_BOX_WIDTH })
     const div = latest.current.divergenceBox?.(bar.t)
     if (div) boxes.push({ axis: "div", title: div.title, top: 0, lines: div.lines, onRight: false, titleColor: div.color, width: SWING_BOX_WIDTH })
     const sw = swingAt(swingSpans, bar.t)

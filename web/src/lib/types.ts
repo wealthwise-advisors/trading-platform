@@ -221,6 +221,24 @@ export interface ZigZagPoint {
   structure?: string
 }
 
+export interface CvdCluster {
+  side: "Buy" | "Sell"
+  /** The 1-minute low / high and its price. */
+  t: string
+  price: number
+  score: number
+  tfs: string[]
+  /** Its last candle has closed; one minute after, entry is looked at. */
+  closed: string
+  enter: string
+}
+
+export interface CvdClusterResponse {
+  clusters: CvdCluster[]
+  /** A long run's first day looked at; null when all of it was. */
+  from_day: string | null
+}
+
 export interface ZigZagResponse {
   zigzag_10: ZigZagPoint[]
   zigzag_3: ZigZagPoint[]

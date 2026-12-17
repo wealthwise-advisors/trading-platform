@@ -1402,6 +1402,33 @@ test("a timeframe switch redraws the chart in place: full screen stays, no big d
   await own.close()
 })
 
+test("CVD Cluster: its switch, its ⓘ and its list", async ({ browser }) => {
+  test.setTimeout(240_000)
+  const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
+  // The rule has its own tests; here one cluster comes back and must reach the list and the ⓘ.
+  await own.route("**/cvd-clusters**", (r) => r.fulfill({ json: { from_day: null, clusters: [{ side: "Buy", t: "2024-03-05T08:43:00",
+    price: 5242.75, score: 12, tfs: ["1h", "30m", "15m", "5m", "1m"], closed: "2024-03-05T09:00:00", enter: "2024-03-05T09:01:00" }] } }))
+  await openApp(own)
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  await own.getByRole("group", { name: "Bar interval" }).getByRole("button", { name: "1m", exact: true }).click()
+  await expect.poll(() => own.getByTestId("chart-interval").first().innerText(), { timeout: 30_000 }).toBe("1")
+  await openStudies(own, "Order Flow")
+  const win = own.getByRole("dialog", { name: "Settings · Order Flow" })
+  await win.getByRole("checkbox", { name: "Show CVD Cluster", exact: true }).check()
+  await win.getByRole("button", { name: "About CVD Cluster", exact: true }).click()
+  await expect(win.getByTestId("study-note-cluster")).toContainText("1 on this chart; newest Buy")
+  // Once for the ⓘ, once for the window.
+  await own.keyboard.press("Escape")
+  if (await win.isVisible()) await own.keyboard.press("Escape")
+  await expect(win).toBeHidden()
+  await own.getByRole("tab", { name: /CVD Divergences/ }).click()
+  const row = own.getByTestId("clusters-table").getByRole("row").nth(1)
+  await expect(row).toContainText("1h · 30m · 15m · 5m · 1m")
+  await expect(row).toContainText("5,242.75")
+  await own.close()
+})
+
 test("the CVD Divergences tab lists every timeframe's divergences in a table", async ({ browser }) => {
   test.setTimeout(240_000)
   const own = await browser.newPage({ viewport: { width: 1600, height: 1000 } })

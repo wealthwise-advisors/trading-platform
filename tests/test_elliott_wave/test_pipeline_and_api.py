@@ -371,4 +371,5 @@ class TestExistingApiUnchanged:
         # +1 for /api/scan (Feature 7, the futures scanner).
         # +2 for the economic calendar (Feature 8): /api/calendar and
         # /api/calendar/{uid} (manual events only).
-        assert len(paths) == 51, sorted(paths)
+        # +1 for /api/backtests/{id}/cvd-clusters (2026-12-17): sir's CVD divergence cluster.
+        assert len(paths) == 52, sorted(paths)

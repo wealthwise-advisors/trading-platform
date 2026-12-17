@@ -21,6 +21,7 @@ type DragMode =
 import { useThemeStore } from "@/store/themeStore"
 import type { Data, Layout, Shape, Annotations, PlotRelayoutEvent } from "plotly.js"
 import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal } from "@/lib/types"
+import type { CvdClusters } from "@/features/backtest/useCvdClusters"
 import type { TimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
 import { chartMarks, type EconEvent } from "@/lib/econCalendar"
 import { computeRangebreaks } from "@/lib/rangebreaks"
@@ -123,6 +124,9 @@ interface CandlestickChartProps {
   timeframeDivergences?: TimeframeDivergences | null
   /** Told whenever CVD Divergence is switched on or off, so the page loads the timeframes only when needed. */
   onDivergenceShown?: (on: boolean) => void
+  /** Sir's CVD divergence clusters (null while loading); see useCvdClusters. */
+  cvdClusters?: CvdClusters
+  onClusterShown?: (on: boolean) => void
   /** Sir's Composite: the run on each composite timeframe (Eastern times), null while loading or off. */
   compositeBars?: Record<string, SessionBar[]> | null
   /** Session open ("HH:MM" Eastern) the Composite groups its sessions by. */
@@ -247,7 +251,7 @@ const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yancho
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
-const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv"
+const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv", CLUSTER_KEY = "autotrader.studies.cvdcluster"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels", SWING_TAGS_KEY = "autotrader.studies.swingtags", EMA_LINES_KEY = "autotrader.studies.emalines"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
   // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
@@ -272,6 +276,7 @@ export function ZonedCandlestickChart(props: CandlestickChartProps) {
   const trades = useMemo(() => shiftTimes(props.trades, off), [props.trades, off])
   const liveSignals = useMemo(() => shiftTimes(props.liveSignals, off), [props.liveSignals, off])
   const econEvents = useMemo(() => shiftTimes(props.econEvents, off), [props.econEvents, off])
+  const cvdClusters = useMemo(() => shiftTimes(props.cvdClusters, off), [props.cvdClusters, off])
   const { fetchCompare } = props
   const compare = useMemo(() => fetchCompare && ((sym: string) => fetchCompare(sym).then((r) => shiftTimes(r, off))),
                           [fetchCompare, off])
@@ -279,7 +284,7 @@ export function ZonedCandlestickChart(props: CandlestickChartProps) {
   // every setting from storage, exactly as it does when it first opens.
   const epoch = useChartTemplateEpoch((s) => s.epoch)
   return <CandlestickChart key={epoch} {...props} bars={bars} indicators={indicators} volumeContext={volumeContext}
-                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} fetchCompare={compare} zoneOffset={off} />
+                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} cvdClusters={cvdClusters} fetchCompare={compare} zoneOffset={off} />
 }
 
 export function CandlestickChart({
@@ -291,7 +296,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, cvdClusters, onClusterShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -465,6 +470,9 @@ export function CandlestickChart({
   const [emaClusterOn, setEmaClusterOn] = useState(() => readFlag(EMA_CLUSTER_KEY))
   useEffect(() => writeFlag(EMA_CLUSTER_KEY, emaClusterOn), [emaClusterOn])
   useEffect(() => { onDivergenceShown?.(divOn) }, [divOn, onDivergenceShown])
+  // Sir's CVD divergence cluster (2026-12-17); off until switched on.
+  const [clusterOn, setClusterOn] = useState(() => readFlag(CLUSTER_KEY))
+  useEffect(() => { writeFlag(CLUSTER_KEY, clusterOn); onClusterShown?.(clusterOn) }, [clusterOn, onClusterShown])
   // Sir's Composite on the chart (2026-12-08); off until switched on, like every order-flow study.
   const [compositeOn, setCompositeOn] = useState(() => readFlag(COMPOSITE_KEY))
   useEffect(() => writeFlag(COMPOSITE_KEY, compositeOn), [compositeOn])
@@ -2423,6 +2431,36 @@ export function CandlestickChart({
 
   const axisEndMs = visibleRange ? visibleRange.end : (bars.length ? new Date(bars[bars.length - 1].t).getTime() : 0)
   const axisStartMs = visibleRange ? visibleRange.start : axisEndMs - defaultWindow
+  // CVD Cluster: one filled label per cluster, and a dot at its 1-minute low / high; the rest is in the Data panel.
+  const cvdClusterList = clusterOn && cvdClusters && cvdClusters !== "missing" ? cvdClusters.clusters : []
+  // Labels that would sit on each other step further out, three deep.
+  const clusterLane = { Buy: { ms: -Infinity, lane: 0 }, Sell: { ms: -Infinity, lane: 0 } }
+  for (const c of cvdClusterList) {
+    const near = clusterLane[c.side], cMs = new Date(c.t).getTime()
+    near.lane = cMs - near.ms < (axisEndMs - axisStartMs) * 0.22 ? (near.lane + 1) % 3 : 0
+    near.ms = cMs
+    const buy = c.side === "Buy", color = buy ? ss.div.bull : ss.div.bear
+    const x = onDisplayCandle([c.t], candleTimes)[0], y = drawnEdge({ t: c.t, type: buy ? "L" : "H", price: c.price })
+    annotations.push({
+      x, y, xref: "x", yref: "y", text: `<b>${c.side} cluster · ${c.score}</b>`,
+      showarrow: true, arrowhead: 0, arrowwidth: 1.5, arrowcolor: color, ax: 0, ay: (buy ? 1 : -1) * (38 + near.lane * 24),
+      font: { size: 11, color: "#0b0c10" }, bgcolor: color, bordercolor: color, borderpad: 3,
+    } as Partial<Annotations>)
+    data.push({ type: "scatter", mode: "markers", x: [x], y: [y], hoverinfo: "skip", showlegend: false,
+                marker: { size: 9, color, line: { color: "#0b0c10", width: 1 } }, xaxis: "x", yaxis: "y" } as unknown as Data)
+  }
+  const cvdClusterBox = clusterOn ? (bt: string) => {
+    const c = cvdClusterList.filter((x) => onDisplayCandle([x.t], candleTimes)[0] <= bt).at(-1)
+    if (!c) return { title: "CVD Cluster", lines: [{ label: "None up to this candle", value: "" }] }
+    const here = onDisplayCandle([c.t], candleTimes)[0] === bt
+    return {
+      title: here ? "CVD Cluster" : "CVD Cluster · last before this candle", color: c.side === "Buy" ? ss.div.bull : ss.div.bear,
+      lines: [{ label: `${c.side} cluster`, value: "", kind: "heading" as const },
+              { label: "Score", value: `${c.score} of 12` }, { label: "Timeframes", value: c.tfs.join(" · ") },
+              { label: "1m point", value: `${c.price.toFixed(2)} at ${cursorTimeLabel(c.t)}` },
+              { label: "Candles closed", value: cursorTimeLabel(c.closed) }, { label: "Entry check from", value: cursorTimeLabel(c.enter) }],
+    }
+  } : undefined
   const volAxisTop = bars.length ? volumeAxisMax(bars, volAvg, axisStartMs, axisEndMs) : 1
   // Delta and CVD have no fixed scale: fitted to what is on screen. CVD is fitted to
   // the line alone, not forced to show 0, so its swings read (forcing 0 flattened it).
@@ -3472,6 +3510,10 @@ export function CandlestickChart({
     )
   }
 
+  if (clusterOn) {
+    legendEntries.push({ label: "CVD Cluster", color: ss.div.bull, kind: "band", note: "filled label, green Buy or red Sell: CVD divergence on 1h or 30m, and 15m, 5m and 1m; the number is its score of 12" })
+  }
+
   // The chart's own controls, handed to ChartHeader so they land on the
   // instrument line instead of on a row of their own. Same buttons, same
   // state, same handlers -- only the parent that draws them changed.
@@ -3963,6 +4005,11 @@ export function CandlestickChart({
             summary: `${ss.div.swings} Leg swings · min ${ss.div.minStrength} · strong > ${ss.div.strongAbove}`,
             settings: <DivergenceSettings />,
             note: divOn ? divStatus : null },
+          ...(onClusterShown ? [{ key: "cluster", label: "CVD Cluster", aria: "Show CVD Cluster", checked: clusterOn, onChange: setClusterOn,
+            title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
+            summary: "1h or 30m, and 15m, 5m, 1m · 10 Leg",
+            note: !clusterOn ? null : cvdClusters === "missing" ? "Needs 1-minute data for this run." : !cvdClusters ? "Loading the timeframes…"
+              : `${cvdClusterList.length} on this chart${cvdClusters.from_day ? ` since ${cvdClusters.from_day}` : ""}${cvdClusterList.length ? `; newest ${cvdClusterList.at(-1)!.side} at ${cursorTimeLabel(cvdClusterList.at(-1)!.t)}` : ""}.` }] : []),
     ] },
   ]
 
@@ -4145,7 +4192,7 @@ export function CandlestickChart({
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleTimes} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox}
+                        swingPoints={swingPointInfo} candleTimes={candleTimes} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox} cvdClusterBox={cvdClusterBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
