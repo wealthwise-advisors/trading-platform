@@ -2583,7 +2583,7 @@ export function CandlestickChart({
   // as a chart analyst marks them, and the trade as TradingView's position tool -- a red zone from the
   // entry to the stop, the move to the exit beside it, small tags at the edge. The rest is in Chart Values.
   const ring = (xs: string[], ys: number[], xaxis = "x", yaxis = "y") =>
-    add({ xaxis, yaxis, mode: "markers", x: xs, y: ys, marker: { symbol: "circle-open", size: 20, color: "#ffffff", line: { color: "#ffffff", width: 2 } } })
+    add({ xaxis, yaxis, mode: "markers", x: xs, y: ys, marker: { symbol: "circle-open", size: 20, color: INK, line: { color: INK, width: 2 } } })  // the theme's ink: white on dark, dark on light
   const pill = (x: string, y: number, text: string, bg: string, ink = "#ffffff") =>
     // inside the box at its right end, so the chart's edge never cuts them
     annotations.push({ x, y, xref: "x", yref: "y", xanchor: "right", yanchor: "middle", xshift: -4, showarrow: false, text, font: { size: 10.5, color: ink }, bgcolor: bg, borderpad: 3 } as Partial<Annotations>)

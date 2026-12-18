@@ -50,6 +50,8 @@ commits — this is the first release with a formal changelog process.
   right margin) and Events (economic events). Template / Cancel / Ok; nothing changes
   until Ok. Replaces the small Style panel.
 ### Fixed
+- **Light theme, Chart Values (2026-12-18):** Open / High / Low / Close, Range and POC were white on
+  white; they read dark now. The CVD Cluster's rings take the theme's ink, so they show on light too.
 
 - **Swing count, 2026-12-16.** A pullback never protected by a close moves to its
   leg's real high / low, and a swing closed through its held level at the chart's
