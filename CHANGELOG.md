@@ -49,6 +49,9 @@ commits — this is the first release with a formal changelog process.
   price line, high and low), Canvas (background, grid lines, crosshair, scale text,
   right margin) and Events (economic events). Template / Cancel / Ok; nothing changes
   until Ok. Replaces the small Style panel.
+- **A clean chart with the CVD Cluster, 2026-12-18:** while it is on, the strategy's own trade
+  marks (green ▲, red ▼, ✖) are not drawn, only the cluster's Entry and Exit; the Trade Log and
+  Trade boxes keep every trade.
 ### Fixed
 - **Light theme, Chart Values (2026-12-18):** Open / High / Low / Close, Range and POC were white on
   white; they read dark now. The CVD Cluster's rings take the theme's ink, so they show on light too.

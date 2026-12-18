@@ -1971,9 +1971,12 @@ export function CandlestickChart({
 
   // ── Trade entry / exit markers ─────────────────────────────────────────
   const barTimes = new Set(t)
-  const longs = trades.filter((tr) => tr.direction === "LONG" && barTimes.has(tr.entry_time))
-  const shorts = trades.filter((tr) => tr.direction === "SHORT" && barTimes.has(tr.entry_time))
-  const exits = trades.filter((tr) => tr.exit_time && barTimes.has(tr.exit_time))
+  // With the CVD Cluster on, only its own Entry and Exit are on the candles (user, 2026-12-18):
+  // the strategy's marks beside them read as clutter. Trade Log and Trade boxes still have them.
+  const marked = clusterOn ? [] : trades
+  const longs = marked.filter((tr) => tr.direction === "LONG" && barTimes.has(tr.entry_time))
+  const shorts = marked.filter((tr) => tr.direction === "SHORT" && barTimes.has(tr.entry_time))
+  const exits = marked.filter((tr) => tr.exit_time && barTimes.has(tr.exit_time))
   // Trade markers sit just outside their candle -- above its high or below its low -- never on
   // its body or wick (user, 2026-12-12). The hover gives the real price.
   // Clear of the neighbouring candles too: zoomed out a marker is wider than one candle and sat on
@@ -3681,7 +3684,7 @@ export function CandlestickChart({
     legendEntries.push({ label: "Live signal", color: INK, kind: "marker", symbol: "diamond",
                          note: "the strategy on bars after the run; ringed green to buy, red to sell" })
   }
-  if (trades.length) {
+  if (trades.length && !clusterOn) {
     legendEntries.push(
       { label: "Long Entry", color: GREEN, kind: "marker", symbol: "triangle-up" },
       { label: "Exit", color: RED, kind: "marker", symbol: "x",
