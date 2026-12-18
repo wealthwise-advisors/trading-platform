@@ -45,31 +45,18 @@ export function makeSummaryRows(opts: {
 }
 
 export function SummaryPanel({ rows }: { rows: SummaryRow[] }) {
+  // A plain read-out (2026-12-18): no teal glow, capitals or decorative trace under it.
   return (
-    <div className="relative overflow-hidden rounded-xl border border-teal-400/25
-                    bg-gradient-to-b from-teal-500/[0.07] to-transparent px-4 py-2.5">
-      <div className="space-y-2">
+    <div className="rounded-md border border-[color:var(--hairline-soft)] px-4 py-2.5">
+      <div className="space-y-1.5">
         {rows.map((r) => (
           <div key={r.label} className="flex items-center gap-2.5">
-            <r.Icon size={14} strokeWidth={2} className="text-teal-800 dark:text-teal-400 shrink-0" />
-            <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-muted-foreground">
-              {r.label}
-            </span>
-            <span className="ml-auto text-[13.5px] font-bold text-teal-800 dark:text-teal-300 tabular-nums whitespace-nowrap">
-              {r.value}
-            </span>
+            <r.Icon size={14} strokeWidth={1.9} className="text-muted-foreground shrink-0" />
+            <span className="text-[12px] text-muted-foreground">{r.label}</span>
+            <span className="ml-auto text-[13px] font-semibold text-foreground tabular-nums whitespace-nowrap">{r.value}</span>
           </div>
         ))}
       </div>
-      {/* A quiet trace along the foot. Decoration, and marked as such -- it
-          carries no data and must never be read as a chart. */}
-      <svg aria-hidden viewBox="0 0 120 16" preserveAspectRatio="none"
-           className="absolute inset-x-0 bottom-0 h-4 w-full opacity-30">
-        <polyline
-          points="0,13 10,10 20,12 30,6 40,9 50,4 60,8 70,3 80,7 90,2 100,6 110,3 120,5"
-          fill="none" stroke="#38bdf8" strokeWidth="1" vectorEffect="non-scaling-stroke"
-        />
-      </svg>
     </div>
   )
 }
@@ -105,7 +92,7 @@ export function ParamCard({
     <div className="rounded-xl border border-[color:var(--hairline-soft)] bg-[var(--grid-head)] px-3.5 py-2">
       <div className="flex items-center gap-2">
         <Icon size={16} strokeWidth={2} className={tone.text} />
-        <span className="text-[11.5px] font-bold uppercase tracking-[0.07em] text-foreground">
+        <span className="text-[13px] font-semibold text-foreground">
           {label}
         </span>
         <span

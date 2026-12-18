@@ -90,20 +90,40 @@ def test_stop_is_six_points_past_the_low_and_a_gap_fills_worse(world):
     assert run(m)["trade"]["exit_price"] == 85.0
 
 
-def test_exit_on_a_close_under_the_last_confirmed_higher_low(world):
-    world["points"] += [("09:30", 120.0, "H", "HH"), ("09:45", 98.0, "L", "HL"), ("10:00", 125.0, "H", "HH")]
-    m = flat(t0905=110.25, t0950=97.0, t1010=97.75)
-    m.loc[T("10:11"), "open"] = 97.5
+def test_exit_takes_five_points(world):
+    # Sir, 18 Dec 2026: "leave stop same and 5 points profit, that's all". Entry is 9:06's open, 100.
+    m = flat(t0905=110.25)
+    m.loc[T("10:00"), "high"] = 106.0
     got = run(m)["trade"]
-    # 9:50 closes under 98 too, but that low has no point after it yet: not confirmed.
-    assert (got["why"], got["exit"], got["exit_price"]) == ("change of character", f"{DAY}T10:11:00", 97.5)
+    assert (got["why"], got["exit"], got["exit_price"], got["points"]) == ("target", f"{DAY}T10:00:00", 105.0, 5.0)
+
+
+def test_a_gap_past_the_target_fills_at_the_open(world):
+    m = flat(t0905=110.25)
+    m.loc[T("10:00"), ["open", "high"]] = [107.0, 108.0]
+    assert run(m)["trade"]["exit_price"] == 107.0
+
+
+def test_stop_and_target_in_one_candle_count_the_stop(world):
+    # Which came first inside one minute is unknown: the cautious reading, as before.
+    m = flat(t0905=110.25)
+    m.loc[T("10:00"), ["high", "low"]] = [106.0, 88.0]
+    assert run(m)["trade"]["why"] == "stop"
+
+
+def test_a_swing_break_no_longer_exits(world):
+    # The change-of-character exit is gone: a close under the last higher low leaves it on.
+    world["points"] += [("09:30", 120.0, "H", "HH"), ("09:45", 98.0, "L", "HL"), ("10:00", 125.0, "H", "HH")]
+    got = run(flat(t0905=110.25, t0950=97.0, t1010=97.75))["trade"]
+    assert got["why"] == "day end"
 
 
 def test_a_sell_is_the_mirror(world):
-    world["points"] = [("07:00", 90.0, "L", "L"), ("08:43", 105.0, "H", "HH"),
-                       ("09:30", 80.0, "L", "LL"), ("09:45", 102.0, "H", "LH"), ("10:00", 78.0, "L", "LL")]
-    got = run(flat(t0905=89.5, t1010=102.5), {**CLUSTER, "side": "Sell", "price": 105.0})["trade"]
-    assert (got["enter"], got["stop"], got["why"], got["points"]) == (f"{DAY}T09:06:00", 111.0, "change of character", 0.0)
+    world["points"] = [("07:00", 90.0, "L", "L"), ("08:43", 105.0, "H", "HH")]
+    m = flat(t0905=89.5)
+    m.loc[T("10:10"), "low"] = 94.0
+    got = run(m, {**CLUSTER, "side": "Sell", "price": 105.0})["trade"]
+    assert (got["enter"], got["stop"], got["why"], got["exit_price"], got["points"]) == (f"{DAY}T09:06:00", 111.0, "target", 95.0, 5.0)
 
 
 def test_day_end_closes_it_and_a_live_day_leaves_it_open(world):

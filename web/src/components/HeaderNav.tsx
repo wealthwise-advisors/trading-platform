@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Search } from "lucide-react"
+import { BarChart3, CalendarDays, CandlestickChart, CalendarRange, FileText, FlaskConical, LayoutGrid, Radar, Search, TrendingUp, type LucideIcon } from "lucide-react"
 
 import { api, type Me } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
@@ -24,12 +24,18 @@ type Page = "backtest" | "replay" | "export" | "scanner" | "calendar"
 
 interface NavItem {
   label: string
-  /** Picture in public/nav/: a tile in the feature's own hue (sir: clearly different colours, no look-alikes). */
+  /** Its icon and colour in NAV_ICON (sir: clearly different colours, no look-alikes). */
   img: string
   page: Page
   /** Results tab to open with it, where the name refers to one. */
   tab?: string
   title: string
+}
+
+const NAV_ICON: Record<string, [LucideIcon, string]> = {
+  chart: [CandlestickChart, "#2dd4bf"], backtest: [BarChart3, "#60a5fa"], "market-grid": [LayoutGrid, "#fb923c"],
+  "strategy-lab": [FlaskConical, "#c084fc"], analytics: [TrendingUp, "#4ade80"], "monthly-returns": [CalendarRange, "#f472b6"],
+  scanner: [Radar, "#fde047"], calendar: [CalendarDays, "#f87171"], reports: [FileText, "#cbd5e1"],
 }
 
 const NAV: NavItem[] = [
@@ -103,7 +109,9 @@ export function HeaderNav() {
           onClick={() => goTo(n.page, n.tab, navKey(n))}
           className={`nav-pill${n === current ? " nav-pill-on" : ""}`}
         >
-          <img src={`/nav/${n.img}.svg`} alt="" width={18} height={18} className="nav-img shrink-0" draggable={false} />
+          {/* A line icon in the tab's own colour (2026-12-18: the filled tiles looked "AI-made"); the colours stay
+              clearly apart for sir, who cannot tell close shades apart. */}
+          {(() => { const [Icon, hue] = NAV_ICON[n.img]; return <Icon size={16} strokeWidth={1.9} color={hue} className="shrink-0" aria-hidden /> })()}
           <span className="hidden lg:inline">{n.label}</span>
         </button>
       ))}

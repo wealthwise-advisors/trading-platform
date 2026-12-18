@@ -19,7 +19,8 @@ commits — this is the first release with a formal changelog process.
   line. Every number is in the panel beside the chart, now named Chart Values.
 - **Entry, stop and exit on a CVD cluster, 2026-12-18.** Enter once a minute closes
   beyond the last swing point and 8 of 9 parameters agree; stop 6 points past the
-  cluster's low / high; exit on a change of character, the stop or the day's end.
+  cluster's low / high; exit at 5 points of profit, the stop or the day's end (sir, 18 Dec:
+  the change-of-character exit of his first answers replaced by the 5-point target).
   Chart Values lists every parameter with YES or NO, as a table with its own
   switch at the top of the panel and in Settings.
 - **New chart designs, 2026-12-18**, each with its own switch in Settings: key levels
@@ -52,6 +53,22 @@ commits — this is the first release with a formal changelog process.
 - **A clean chart with the CVD Cluster, 2026-12-18:** while it is on, the strategy's own trade
   marks (green ▲, red ▼, ✖) are not drawn, only the cluster's Entry and Exit; the Trade Log and
   Trade boxes keep every trade.
+- **A trading platform's look, not an "AI-made" one, 2026-12-18:** the neon run dial and its
+  "Backtest Console" are gone: before a run, an empty area with the setup in one line and one
+  Run Backtest button; while running, grey placeholders and a thin progress line at the top
+  (and only that line over a chart being re-run). Buttons flat (one solid blue action, grey keys
+  with a thin border), no cut corners, capitals or glow; selected pills a lighter grey; no
+  pulsing cards. Numbers in one clean sans with even digits (was Times New Roman). Headings in
+  plain words ("Total Return", "Watchlist", "Chart Values"). Section tabs with a line icon in
+  each tab's own colour instead of filled tiles. The sidebar without numbered 1-6 circles. No
+  tagline under the logo.
+  The KPI row is one flat strip, as TradingView's Strategy Tester (label over value, thin
+  dividers, no icons or cards). The page ground is plain (no grid or haze) and panels are flat
+  (no glass, lit edge or deep shadow). Market Grid: plain panels without numbered badges, grey
+  field labels, a plain period read-out, the chosen session in blue instead of a lit teal card.
+- **CVD Cluster on live data, 2026-12-18:** tags close together step apart; the CVD tag near the
+  right edge reads leftwards; stepping to a cluster also frames its trade; the Entry and
+  Exit / Now tags sit on opposite sides of their lines.
 ### Fixed
 - **Study settings Ok / Cancel (2026-12-18):** always clickable, as TradingView's; after Ok the
   greyed button dropped the focus out of the window and Escape no longer closed it.

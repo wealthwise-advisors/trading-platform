@@ -185,7 +185,7 @@ function App({ user }: { user: Me }) {
               four pixels tall. The h1 is kept for the document outline, with the
               wordmark carrying its alt text. */}
           {/* The h1 keeps the document outline; its text is the name in the logo. */}
-          <h1 className="min-w-0 shrink-0"><BrandLogo tagline /></h1>
+          <h1 className="min-w-0 shrink-0"><BrandLogo /></h1>
 
           {/* The sections, immediately after the brand.
               NOT centred any more. xl:justify-center pushed the nav into the

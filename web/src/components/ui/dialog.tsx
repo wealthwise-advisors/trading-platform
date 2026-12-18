@@ -35,7 +35,7 @@ function DialogContent({
       >
         <div className="flex items-center gap-3 px-5 py-4 border-b border-[color:var(--hairline-soft)] shrink-0">
           <DialogPrimitive.Title asChild>
-            <h2 className="text-[14px] font-bold uppercase tracking-[0.11em] text-foreground">
+            <h2 className="text-[15px] font-semibold text-foreground">
               {title}
             </h2>
           </DialogPrimitive.Title>

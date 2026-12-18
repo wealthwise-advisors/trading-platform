@@ -4,11 +4,13 @@ Enter   after the wait minute, once a minute has closed beyond the last 10 Leg p
         cluster (the PDF's Market Structure Shift) and at least 8 of the 9 parameters agree. No time
         limit: it stays open until price reaches the stop level, or the trading day ends.
 Stop    6 points beyond the cluster's low (Buy) or high (Sell).
-Exit    change of character: a minute closes beyond the last higher low (Buy) or lower high (Sell)
-        that a new point has already confirmed. "Will touch base later on this but now fix this way."
+Exit    5 points of profit (his reply, 18 Dec 2026: "leave stop same and 5 points profit, that's all").
+        The change-of-character exit of his first answers is gone.
 
 Mine, not his, until he says otherwise: the trading day's end closes a trade (the CVD day is the
-cluster's), and a fill is the next minute's open, the stop its own price or a worse open.
+cluster's); a fill is the next minute's open; the stop and the target fill at their own price, or at
+the open when it gapped past them; when one minute reaches both, the stop counts (which came first
+inside it is unknown).
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from src.data.warmup import with_warmup
 
 MINUTE = pd.Timedelta(minutes=1)
 STOP_POINTS = 6.0
+TARGET_POINTS = 5.0
 MAY_MISS = 1
 #: RSI 13, RSI 2, StochRSI, MFI: above for a Buy, below for a Sell. RSI 2 Sell is 5, sir's own correction.
 LIMITS = (("RSI 13", "rsi13", 60, 40), ("RSI 2", "rsi2", 94, 5), ("StochRSI", "stoch", 80, 20), ("MFI", "mfi", 55, 45))
@@ -136,13 +139,9 @@ def trade_of(c: dict, day: Day, quiet=lambda t: False) -> dict:
             why, at, leave = "stop", i, float(min(stop, o[i]) if buy else max(stop, o[i]))
             break
         top = max(top, (h[i] - price) if buy else (price - lo[i]))
-        # The last higher low (lower high) with a later point after it, as it stood one candle ago.
-        zz = day.swings(i - 1)
-        kind, other = ("L", "HL") if buy else ("H", "LH")
-        held = zz[(zz["type"] == kind) & (zz.index < zz.index[-1])] if len(zz) else zz
-        if len(held) and held["structure"].iloc[-1] == other and (cl[i] - float(held["price"].iloc[-1])) * sign < 0:
-            nxt = i + 1 < len(m)
-            why, at, leave = "change of character", i + 1 if nxt else i, float(o[i + 1]) if nxt else float(cl[i])
+        if top >= TARGET_POINTS:
+            goal = price + sign * TARGET_POINTS
+            why, at, leave = "target", i, float(max(goal, o[i]) if buy else min(goal, o[i]))
             break
     # The minute it left in; a trade still on at the last candle leaves when that one closes.
     left = t[at] + MINUTE if why == "day end" else t[at]

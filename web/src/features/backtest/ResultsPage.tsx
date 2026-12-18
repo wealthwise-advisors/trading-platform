@@ -44,7 +44,7 @@ import { useFollowLive } from "@/features/backtest/useFollowLive"
 import { useLiveSession } from "@/features/live/useLiveSession"
 import { PaperTradingPanel } from "@/features/live/PaperTradingPanel"
 import { ResearchPanel } from "@/features/backtest/ResearchPanel"
-import { RunGauge } from "@/features/backtest/RunGauge"
+import { RunGauge, RunProgress } from "@/features/backtest/RunGauge"
 import { RUN_BACKTEST_KEY } from "@/features/backtest/useRunBacktest"
 
 /**
@@ -333,8 +333,8 @@ export function ResultsPage() {
     // and only there. The same reasoning is why flex-1/min-h-0/overflow-y-auto
     // are xl:-prefixed all the way down this file.
     <div className="relative xl:h-full flex flex-col gap-1.5 px-3 pt-0.5 pb-3 xl:pb-1.5 w-full max-w-none">
-      {/* 100% for a moment, laid OVER the results so the chart still mounts the instant they land. */}
-      {bigDial && (running || refreshing || landed) && <div className="run-gauge-over"><RunGauge stage={running || refreshing ? "running" : "done"} /></div>}
+      {/* A re-run: the thin progress line over the results, which stay on screen (2026-12-18). */}
+      {bigDial && (running || refreshing || landed) && <div className="run-gauge-over"><RunProgress stage={running || refreshing ? "running" : "done"} /></div>}
       {/* THE TOP ROW: eight metrics, ONE grid.
            It used to be two containers -- six cards in a grid, then Avg Win
            and Avg Loss in a separate 338px box nudged 25px down and rendered

@@ -2558,7 +2558,8 @@ export function CandlestickChart({
     const c = cvdClusterList[at] ?? cvdClusterList.at(-1)
     if (!c || !bars.length) return
     setClusterPick(c.t + c.side)
-    const from = new Date(c.divergences[0].from.t).getTime(), to = new Date(c.closed).getTime()
+    // Its line and its trade: the entry can come an hour after the cluster (live ES, 2026-12-18).
+    const from = new Date(c.divergences[0].from.t).getTime(), to = Math.max(new Date(c.closed).getTime(), c.trade ? new Date(c.trade.exit).getTime() : 0)
     const width = Math.max(axisEndMs - axisStartMs, (to - from) * 1.5), first = new Date(bars[0].t).getTime()
     const last = Math.max(first + width, new Date(bars[bars.length - 1].t).getTime())
     const start = Math.max(first, Math.min((from + to) / 2 - width / 2, last - width))
@@ -2587,9 +2588,16 @@ export function CandlestickChart({
   // entry to the stop, the move to the exit beside it, small tags at the edge. The rest is in Chart Values.
   const ring = (xs: string[], ys: number[], xaxis = "x", yaxis = "y") =>
     add({ xaxis, yaxis, mode: "markers", x: xs, y: ys, marker: { symbol: "circle-open", size: 20, color: INK, line: { color: INK, width: 2 } } })  // the theme's ink: white on dark, dark on light
-  const pill = (x: string, y: number, text: string, bg: string, ink = "#ffffff") =>
+  const pill = (x: string, y: number, text: string, bg: string, ink = "#ffffff", yanchor: "middle" | "top" | "bottom" = "middle") =>
     // inside the box at its right end, so the chart's edge never cuts them
-    annotations.push({ x, y, xref: "x", yref: "y", xanchor: "right", yanchor: "middle", xshift: -4, showarrow: false, text, font: { size: 10.5, color: ink }, bgcolor: bg, borderpad: 3 } as Partial<Annotations>)
+    annotations.push({ x, y, xref: "x", yref: "y", xanchor: "right", yanchor, xshift: -4, showarrow: false, text, font: { size: 10.5, color: ink }, bgcolor: bg, borderpad: 3 } as Partial<Annotations>)
+  const lanes = { Buy: { ms: -Infinity, lane: 0 }, Sell: { ms: -Infinity, lane: 0 } }
+  const laneFor = (side: "Buy" | "Sell", ms: number) => {
+    const l = lanes[side]
+    l.lane = ms - l.ms < (axisEndMs - axisStartMs) * (90 / Math.max(300, plotWidthPx)) ? (l.lane + 1) % 3 : 0
+    l.ms = ms
+    return l.lane
+  }
   for (const c of cvdClusterList) {
     const main = c === shownCluster, buy = c.side === "Buy", color = clusterColor(c), gold = buy ? CLUSTER_UP : CLUSTER_DOWN
     const { from, to } = c.divergences[0]
@@ -2597,8 +2605,11 @@ export function CandlestickChart({
     const [y0, y1] = [from, to].map((e) => drawnEdge({ t: e.t, type: buy ? "L" : "H", price: e.price }))
     add({ mode: "lines", x: [x0, x1], y: [y0, y1], line: { color, width: main ? 1.6 : 1.1, dash: "dash" }, opacity: main ? 0.9 : 0.45 })
     if (main) ring([x0, x1], [y0, y1])
+    // Tags close together on the same side step further out, so two never sit on each other
+    // (live ES 2026-12-18: two Buy 8/12 four minutes apart overlapped).
+    const lane = laneFor(c.side, new Date(to.t).getTime())
     // Its signal with the score, as picture 197's BUY / SELL tag (user, 2026-12-18: "that part is important").
-    annotations.push({ x: x1, y: y1, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: buy ? -14 : 14, showarrow: false, opacity: main ? 1 : 0.6,
+    annotations.push({ x: x1, y: y1, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: (buy ? -1 : 1) * (14 + lane * 22), showarrow: false, opacity: main ? 1 : 0.6,
                        text: `<b>${buy ? "BUY" : "SELL"} ${c.score}/12</b>`, font: { size: main ? 11.5 : 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#c62828", borderpad: 3 } as Partial<Annotations>)
     const d = main ? c.trade : null
     const xIn = d && onDisplayCandle([d.enter], candleTimes)[0]
@@ -2608,9 +2619,12 @@ export function CandlestickChart({
                   { type: "rect", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.exit_price, fillcolor: won ? "#14b8a6" : "#ef4444", opacity: 0.2, line: { width: 0 }, layer: "below" },
                   { type: "line", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.entry, line: { color: "#cbd5e1", width: 1 } })
       add({ mode: "lines", x: [xIn, xEnd], y: [d.entry, d.exit_price], line: { color: "#cbd5e1", width: 1, dash: "dot" } })
-      pill(xEnd, d.entry, `Entry ${d.entry.toFixed(2)}`, "#475569")
+      // Entry and Exit each sit on the far side of their line from the other, so a price near the
+      // entry never hides its tag (live ES 2026-12-18: "Now" covered "Entry", 3.5 points apart).
+      const exitAbove = d.exit_price >= d.entry
+      pill(xEnd, d.entry, `Entry ${d.entry.toFixed(2)}`, "#475569", "#ffffff", exitAbove ? "top" : "bottom")
       pill(xEnd, d.stop, `SL ${d.stop.toFixed(2)}`, "#b91c1c")
-      pill(xEnd, d.exit_price, `${d.open ? "Now" : "Exit"} ${d.exit_price.toFixed(2)} (${signedPts(d.points).replace(" pts", "")})`, won ? "#0f766e" : "#b91c1c")
+      pill(xEnd, d.exit_price, `${d.open ? "Now" : "Exit"} ${d.exit_price.toFixed(2)} (${signedPts(d.points).replace(" pts", "")})`, won ? "#0f766e" : "#b91c1c", "#ffffff", exitAbove ? "bottom" : "top")
       // The entry candle itself, as the pictures' small BUY / SELL tag under or over it.
       annotations.push({ x: xIn, y: d.entry, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: buy ? -8 : 8, showarrow: false,
                          text: `<b>${buy ? "BUY" : "SELL"}</b>`, font: { size: 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#b91c1c", borderpad: 2 } as Partial<Annotations>)
@@ -2622,7 +2636,9 @@ export function CandlestickChart({
       if (main) {
         ring(xs, [from.cvd, to.cvd], `x${s}`, `y${s}`)
         // Picture 227's tags on the CVD line, clear of the rings: each point's CVD, the second with its divergence and score.
-        const tag = (x: string, y: number, text: string) => annotations.push({ x, y, xref: "x", yref: `y${s}`, xanchor: "left", xshift: 14, yanchor: "middle", showarrow: false,
+        // Near the right edge a tag reads leftwards, so the price scale never cuts it.
+        const nearRight = (x: string) => (axisEndMs - new Date(x).getTime()) / Math.max(1, axisEndMs - axisStartMs) < 0.3
+        const tag = (x: string, y: number, text: string) => annotations.push({ x, y, xref: "x", yref: `y${s}`, xanchor: nearRight(x) ? "right" : "left", xshift: nearRight(x) ? -14 : 14, yanchor: "middle", showarrow: false,
           text, font: { size: 11, color: "#f5d94e" }, bgcolor: "rgba(60,48,8,0.92)", bordercolor: "#a1862a", borderwidth: 1, borderpad: 3 } as Partial<Annotations>)
         tag(xs[0], from.cvd, `CVD ${compactSigned(from.cvd)}`)
         tag(xs[1], to.cvd, `${buy ? "BULL" : "BEAR"} ${c.score}/12 · CVD ${compactSigned(to.cvd)}`)
@@ -3506,7 +3522,9 @@ export function CandlestickChart({
     // that study's own settings panel, which is where it belongs.
     title: { text: "" },
     paper_bgcolor: chartStyle.background ?? (chartStyle.maroon ? MAROON_BG : BG), plot_bgcolor: chartStyle.background ?? (chartStyle.maroon ? MAROON_BG : BG),
-    font: { color: INK },
+    // The app's own face (2026-12-18): unset, every label without its own fell back to the library's
+    // "Open Sans", missing on Windows, and printed in an odd substitute.
+    font: { color: INK, family: '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif' },
     // Driven by the drawing rail. "pan" until a tool is picked, which is the
     // behaviour the chart had before the rail existed.
     dragmode: dragMode, hovermode: "closest",
