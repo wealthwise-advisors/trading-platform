@@ -8,6 +8,7 @@ export const BUILT_IN_SETS: StudySet[] = [
   // The divergences sit on 10 Leg points, so the swing count comes with them.
   { name: "Order flow", keys: ["count", "delta", "cvd", "div"] },
   { name: "Momentum", keys: ["rsi2", "rsi13", "stochrsi", "mfi"] },
+  // "New designs" removed (user, 2026-12-18): each design has its own switch in Settings.
   { name: "Candles only", keys: [] },
 ]
 

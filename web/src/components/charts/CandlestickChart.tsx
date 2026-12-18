@@ -20,7 +20,7 @@ type DragMode =
   | "drawline" | "drawrect" | "drawcircle" | "drawopenpath"
 import { useThemeStore } from "@/store/themeStore"
 import type { Data, Layout, Shape, Annotations, PlotRelayoutEvent } from "plotly.js"
-import type { OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal } from "@/lib/types"
+import type { CvdCluster, KeyLevel, OHLCVRecord, IndicatorSeries, ZigZagResponse, TradeRecord, ZigZagPoint, LiveSignal } from "@/lib/types"
 import type { CvdClusters } from "@/features/backtest/useCvdClusters"
 import type { TimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
 import { chartMarks, type EconEvent } from "@/lib/econCalendar"
@@ -38,7 +38,7 @@ import { onDisplayCandle } from "@/lib/resample"
 import { joinWithin } from "@/lib/swingLines"
 import { newWheelGate, passesWheel } from "@/lib/wheelGate"
 import { swingStatus } from "@/lib/swingStatus"
-import { cvdDivergences, cvdMarks, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
+import { cvdDivergences, cvdMarks, cvdSessions, cvdSessionStarts, cvdSummary, deltaBarText, deltaSummary, alsoOnTimeframes, compactSigned, cvdBoxLines, deltaBoxLines, divergenceAt, divergenceLines, divergenceWords, levelPoints, higherTimeframeMinutes, higherTrend, pickDeltaLabels, trendWords } from "@/lib/cvdDivergence"
 
 /** Swing circles and tags shrink with a short price row: at full size on a
  *  ~150px row they took the room the candles needed, and the price scale blew
@@ -69,11 +69,20 @@ import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
 import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
+import { cvdBoxes, tradeBoxes, trendRows, type TrendSeries } from "@/lib/chartDesigns"
+import { checklistRows } from "@/lib/checklist"
+import { emaLine } from "@/lib/emaLine"
+import { DEFAULT_VISIBILITY, useVisibility, visibleOn } from "@/lib/studyVisibility"
+import { EmaSettings } from "./EmaSettings"
+import { StudyTabs } from "./StudyTabs"
+import { ColorField, FieldGroup, LineFields } from "./StudyFields"
+import { cvdTable, signalTable } from "@/lib/clusterPanel"
+import { clusterCvd, runningEma } from "@/lib/cvdCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { CompositeSettings, EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { useLayoutStore } from "@/store/layoutStore"
-import { ALL_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
+import { ALL_VWAP_LEVELS, DEFAULT_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
 import { ChartCrosshair } from "@/components/charts/ChartCrosshair"
 import { RowResizeHandles } from "@/components/charts/RowResizeHandles"
 import { fibShapes, lastDrawingSize } from "@/lib/fibonacci"
@@ -127,6 +136,12 @@ interface CandlestickChartProps {
   /** Sir's CVD divergence clusters (null while loading); see useCvdClusters. */
   cvdClusters?: CvdClusters
   onClusterShown?: (on: boolean) => void
+  /** Previous day, week open and night levels; undefined while loading or off. */
+  keyLevels?: KeyLevel[]
+  onLevelsShown?: (on: boolean) => void
+  /** EMA, RSI, VWAP and swing on five timeframes; undefined while loading or off. */
+  timeframeTrend?: Record<string, TrendSeries>
+  onTrendShown?: (on: boolean) => void
   /** Sir's Composite: the run on each composite timeframe (Eastern times), null while loading or off. */
   compositeBars?: Record<string, SessionBar[]> | null
   /** Session open ("HH:MM" Eastern) the Composite groups its sessions by. */
@@ -218,8 +233,15 @@ const LEVEL_LINE = "#d8c9a0"
 const LEVEL_STOCH = "#22d3ee"
 
 /** EMA 20 / 50 line colours -- the trace and the Legend read these, never a copy. */
-const EMA20_COLOR = "#a3e635"
-const EMA50_COLOR = "#c4b5fd"
+const EMA_KEYS = ["ema9", "ema20", "ema50"] as const
+type LineLook = { color: string; width: number; dash: "solid" | "dash" | "dot" }
+type VwapStyle = { vwap: LineLook; upper: LineLook; lower: LineLook }
+const VWAP_STYLE: VwapStyle = {
+  vwap: { color: "#e879f9", width: 1.8, dash: "solid" },
+  upper: { color: "#fde047", width: 1.5, dash: "solid" },
+  lower: { color: "#f472b6", width: 1.5, dash: "solid" },
+}
+type EmaKey = (typeof EMA_KEYS)[number]
 
 /** A header menu's title row, with the × that closes it. */
 function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) {
@@ -251,12 +273,23 @@ const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yancho
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
+const CLUSTER_CVD_COLOR = "#fab414", CLUSTER_UP = "#fab414", CLUSTER_DOWN = "#e22832"
+/** Key levels by the first word of their name, each its own hue. */
+const LEVEL_COLORS: Record<string, string> = { Previous: "#f59e0b", Week: "#c084fc", Overnight: "#67e8f9" }
+/** "+6.25 pts", "−10.75 pts" */
+const signedPts = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(2)} pts`
 const DELTA_KEY = "autotrader.studies.delta", CVD_KEY = "autotrader.studies.cvd", DIV_KEY = "autotrader.studies.cvddiv", CLUSTER_KEY = "autotrader.studies.cvdcluster"
 const CVD_STYLE_KEY = "autotrader.studies.cvdstyle", SWING_COUNT_KEY = "autotrader.studies.swingcount", SWING_LABELS_KEY = "autotrader.studies.swinglabels", SWING_TAGS_KEY = "autotrader.studies.swingtags", EMA_LINES_KEY = "autotrader.studies.emalines"
 const DATA_PANEL_KEY = "autotrader.chart.datapanel", FOLDED_ROWS_KEY = "autotrader.chart.foldedrows",
   // v2 (2026-11-30): drops sizes saved before the price row had its floor (a squashed price row).
   ROW_WEIGHTS_KEY = "autotrader.chart.rowweights.v2"
 // CVD bars: cyan above zero, pink below; the divergence ("confluence") bars in gold.
+/** A study's own switch, remembered in this browser; off until it is turned on. */
+function useFlag(key: string): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => readFlag(key))
+  useEffect(() => writeFlag(key, on), [key, on])
+  return [on, setOn]
+}
 function readFlag(key: string): boolean {
   try { return localStorage.getItem(key) === "1" } catch { return false }
 }
@@ -277,6 +310,8 @@ export function ZonedCandlestickChart(props: CandlestickChartProps) {
   const liveSignals = useMemo(() => shiftTimes(props.liveSignals, off), [props.liveSignals, off])
   const econEvents = useMemo(() => shiftTimes(props.econEvents, off), [props.econEvents, off])
   const cvdClusters = useMemo(() => shiftTimes(props.cvdClusters, off), [props.cvdClusters, off])
+  const keyLevels = useMemo(() => shiftTimes(props.keyLevels, off), [props.keyLevels, off])
+  const timeframeTrend = useMemo(() => shiftTimes(props.timeframeTrend, off), [props.timeframeTrend, off])
   const { fetchCompare } = props
   const compare = useMemo(() => fetchCompare && ((sym: string) => fetchCompare(sym).then((r) => shiftTimes(r, off))),
                           [fetchCompare, off])
@@ -284,7 +319,7 @@ export function ZonedCandlestickChart(props: CandlestickChartProps) {
   // every setting from storage, exactly as it does when it first opens.
   const epoch = useChartTemplateEpoch((s) => s.epoch)
   return <CandlestickChart key={epoch} {...props} bars={bars} indicators={indicators} volumeContext={volumeContext}
-                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} cvdClusters={cvdClusters} fetchCompare={compare} zoneOffset={off} />
+                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} cvdClusters={cvdClusters} keyLevels={keyLevels} timeframeTrend={timeframeTrend} fetchCompare={compare} zoneOffset={off} />
 }
 
 export function CandlestickChart({
@@ -296,7 +331,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, cvdClusters, onClusterShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, cvdClusters, onClusterShown, keyLevels, onLevelsShown, timeframeTrend, onTrendShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -340,7 +375,11 @@ export function CandlestickChart({
   // trip, and does not fork the VWAP maths into TypeScript.
   // Which studies are on: the applied (or default) template's choice when there is one.
   const [studies0] = useState(loadStudies)
-  const [vwapOn, setVwapOn] = useState(studies0.vwap ?? showVwap)
+  // Switched on, and drawn on this timeframe: a study's Visibility tab can keep it off some (2026-12-18).
+  const visBy = useVisibility((v) => v.by)
+  const here = (k: string) => visibleOn(visBy[k] ?? DEFAULT_VISIBILITY, interval)
+  const [vwapSwitch, setVwapOn] = useState(studies0.vwap ?? showVwap)
+  const vwapOn = vwapSwitch && here("vwap")
   const [eventsOn, setEventsOn] = useState(studies0.events ?? true)
   // Sir's swing levels drawn across every swing (2026-11-17); on by default so they show without hunting.
   const [swingLevelsOn, setSwingLevelsOn] = useState(studies0.swingLevels ?? true)
@@ -420,11 +459,7 @@ export function CandlestickChart({
   // calendar date. It is surfaced as a labelled control anyway so the reset
   // behaviour is visible rather than an unstated assumption.
   const [vwapTimeframe] = useState("DAY")
-  const [vwapStyle, setVwapStyle] = useState({
-    vwap: { color: "#e879f9", width: 1.8, dash: "solid" },
-    upper: { color: "#fde047", width: 1.5, dash: "solid" },
-    lower: { color: "#f472b6", width: 1.5, dash: "solid" },
-  })
+  const [vwapStyle, setVwapStyle] = useState<VwapStyle>(VWAP_STYLE)
 
   // ── Volume Profile settings (session-only) ─────────────────────────────
   // Computed locally rather than refetched: bins re-bucket from raw bars, which
@@ -464,14 +499,25 @@ export function CandlestickChart({
   const [volLength, setVolLength] = useState(() => loadVolumeAvgSettings().length)
   useEffect(() => { saveVolumeAvgSettings({ on: volOn, length: volLength }) }, [volOn, volLength])
   // Volume Delta and CVD rows (sir, 2026-11-26): off until switched on, remembered per browser.
-  const [deltaOn, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
-  const [cvdOn, setCvdOn] = useState(() => readFlag(CVD_KEY))
-  const [divOn, setDivOn] = useState(() => readFlag(DIV_KEY))
-  const [emaClusterOn, setEmaClusterOn] = useState(() => readFlag(EMA_CLUSTER_KEY))
-  useEffect(() => writeFlag(EMA_CLUSTER_KEY, emaClusterOn), [emaClusterOn])
+  const [deltaSwitch, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
+  const [cvdSwitch, setCvdOn] = useState(() => readFlag(CVD_KEY))
+  const [divSwitch, setDivOn] = useState(() => readFlag(DIV_KEY))
+  const [emaClusterSwitch, setEmaClusterOn] = useState(() => readFlag(EMA_CLUSTER_KEY))
+  const [deltaOn, cvdOn, divOn, emaClusterOn] = [deltaSwitch && here("delta"), cvdSwitch && here("cvd"), divSwitch && here("div"), emaClusterSwitch && here("emacluster")]
+  useEffect(() => writeFlag(EMA_CLUSTER_KEY, emaClusterSwitch), [emaClusterSwitch])
   useEffect(() => { onDivergenceShown?.(divOn) }, [divOn, onDivergenceShown])
   // Sir's CVD divergence cluster (2026-12-17); off until switched on.
   const [clusterOn, setClusterOn] = useState(() => readFlag(CLUSTER_KEY))
+  const [clusterPick, setClusterPick] = useState("")
+  // The 2026-12-18 upgrade, from the pictures the user chose, each with its own switch.
+  const [levelsOn, setLevelsOn] = useFlag("autotrader.studies.keylevels")
+  const [trendOn, setTrendOn] = useFlag("autotrader.studies.trendtable")
+  const [ribbonOn, setRibbonOn] = useFlag("autotrader.studies.emaribbon")
+  const [boxesOn, setBoxesOn] = useFlag("autotrader.studies.tradeboxes")
+  // The checklist table comes with the CVD Cluster unless it is switched off.
+  const [checklistOff, setChecklistOff] = useFlag("autotrader.studies.checklistoff")
+  useEffect(() => { onLevelsShown?.(levelsOn) }, [levelsOn, onLevelsShown])
+  useEffect(() => { onTrendShown?.(trendOn) }, [trendOn, onTrendShown])
   useEffect(() => { writeFlag(CLUSTER_KEY, clusterOn); onClusterShown?.(clusterOn) }, [clusterOn, onClusterShown])
   // Sir's Composite on the chart (2026-12-08); off until switched on, like every order-flow study.
   const [compositeOn, setCompositeOn] = useState(() => readFlag(COMPOSITE_KEY))
@@ -512,9 +558,9 @@ export function CandlestickChart({
     try { return localStorage.getItem(CVD_STYLE_KEY) === "line" ? "line" : "bars" } catch { return "bars" }
   })
   useEffect(() => { try { localStorage.setItem(CVD_STYLE_KEY, cvdStyle) } catch { /* switch still works */ } }, [cvdStyle])
-  useEffect(() => writeFlag(DIV_KEY, divOn), [divOn])
-  useEffect(() => writeFlag(DELTA_KEY, deltaOn), [deltaOn])
-  useEffect(() => writeFlag(CVD_KEY, cvdOn), [cvdOn])
+  useEffect(() => writeFlag(DIV_KEY, divSwitch), [divSwitch])
+  useEffect(() => writeFlag(DELTA_KEY, deltaSwitch), [deltaSwitch])
+  useEffect(() => writeFlag(CVD_KEY, cvdSwitch), [cvdSwitch])
   const [vpRowMode, setVpRowMode] = useState<RowHeightMode>("AUTOMATIC")
   const [vpRowHeight, setVpRowHeight] = useState(1)
   const [vpTimePer, setVpTimePer] = useState<TimePerProfile>("CHART")
@@ -638,7 +684,7 @@ export function CandlestickChart({
   const [templateNote, setTemplateNote] = useState("")
   const loadTemplates = () => api.listTemplates().then(setTemplates).catch(() => setTemplates([]))
   const studiesNow = (): Studies => ({
-    vwap: vwapOn, swingLevels: swingLevelsOn, volumeProfile: vpOn, events: eventsOn,
+    vwap: vwapSwitch, swingLevels: swingLevelsOn, volumeProfile: vpOn, events: eventsOn,
     rsi2: osc.rsi2, stochrsi: osc.stochrsi, rsi13: osc.rsi13, mfi: osc.mfi, ...emaOn,
   })
   const templateAction = async (what: string, run: () => Promise<unknown>) => {
@@ -748,6 +794,10 @@ export function CandlestickChart({
   /** The fitted price range of the last draw, for telling a drag from a zoom. */
   const priceYRangeRef = useRef<[number, number] | undefined>(undefined)
   useEffect(() => { setManualY(null) }, [runKey])
+  // Dollars per point for the cluster's plain-words story; the app's own contract table.
+  const contractsQ = useQuery({ queryKey: ["contracts"], queryFn: api.contracts, staleTime: Infinity, enabled: clusterOn })
+  const spec = contractsQ.data?.[symbol] as { point_value?: number; tick_size?: number; tick_value?: number } | undefined
+  const perPoint = spec?.point_value ?? (spec?.tick_size && spec.tick_value ? spec.tick_value / spec.tick_size : 0)
   const compareQ = useQuery({
     queryKey: ["compare", chartStyle.compare, runKey],
     queryFn: () => fetchCompare!(chartStyle.compare!),
@@ -1086,6 +1136,9 @@ export function CandlestickChart({
   // Each study's own settings (Studies panel, 2026-11-27). At the standard lengths the
   // server's series is drawn; a changed length is worked out here (lib/oscCalc.ts).
   const ss = useStudySettings((st) => st.s)
+  const emaShown = Object.fromEntries(EMA_KEYS.map((k) => [k, emaOn[k] && visibleOn(visBy[k] ?? DEFAULT_VISIBILITY, interval)])) as Record<EmaKey, boolean>
+  const emaLines = useMemo(() => Object.fromEntries(EMA_KEYS.map((k) => [k, emaLine(bars, ss[k], indicators[k], Number(k.slice(3)))])) as Record<EmaKey, (number | null)[]>,
+                           [bars, indicators, ss])
   const D = DEFAULT_STUDY_SETTINGS
   const osc2 = useMemo(() => {
     const close = bars.map((b) => b.c)
@@ -1192,17 +1245,21 @@ export function CandlestickChart({
   // oscillator switched on, in the order RSI(2) / StochRSI / RSI(13) / MFI. Axis
   // suffixes are assigned by position, so a row below one that is switched off
   // moves up a slot. See lib/oscillatorStudies.ts.
-  const oscillatorRows = activeOscillatorRows(osc)
+  // Each one's Visibility tab can keep it off this timeframe (2026-12-18).
+  const oscillatorRows = activeOscillatorRows(Object.fromEntries(Object.entries(osc).map(([k, on]) => [k, on && visibleOn(visBy[k] ?? DEFAULT_VISIBILITY, interval)])) as OscToggles)
   // A dataset with no volume gets no row: there would be nothing to draw in it.
   const volRow = volOn && bars.some((b) => (b.v ?? 0) > 0)
   const deltaRow = deltaOn && (indicators.delta ?? []).some((v) => v != null)
   const cvdRow = cvdOn && (indicators.cvd ?? []).some((v) => v != null)
-  const indicatorRows: (OscRowKey | "vol" | "delta" | "cvd")[] = [
+  // Sir's CVD Cluster brings its own CVD, counted once a day: the CVD study restarts three times.
+  const clusterRow = clusterOn && (indicators.delta ?? []).some((v) => v != null)
+  const indicatorRows: (OscRowKey | "vol" | "delta" | "cvd" | "clustercvd")[] = [
     ...oscillatorRows, ...(volRow ? ["vol" as const] : []),
     ...(deltaRow ? ["delta" as const] : []), ...(cvdRow ? ["cvd" as const] : []),
+    ...(clusterRow ? ["clustercvd" as const] : []),
   ]
   const totalRows = 1 + indicatorRows.length
-  const axisSuffix = ["", "2", "3", "4", "5", "6", "7", "8"].slice(0, totalRows)
+  const axisSuffix = ["", "2", "3", "4", "5", "6", "7", "8", "9"].slice(0, totalRows)
   const rowIndexOf = (name: (typeof indicatorRows)[number]) => 1 + indicatorRows.indexOf(name)
   const suffixOf = (name: (typeof indicatorRows)[number]) => axisSuffix[rowIndexOf(name)]
 
@@ -1316,18 +1373,17 @@ export function CandlestickChart({
   // stay the primary price representation, but clearly visible in their
   // own right rather than faded out. EMA 21 removed on request (2026-10-28);
   // the API still sends it, nothing draws it.
-  if (emaOn.ema9) data.push(
-    { type: "scatter", mode: "lines", x: t, y: indicators.ema9, name: "EMA9",
-      line: { color: "#ffab40", width: 1.0 }, opacity: 0.85, xaxis: "x", yaxis: "y" } as unknown as Data,
-  )
-  // EMA 20 and 50, added 2026-10-26 beside 9 and 21. Lime and lavender: clear
-  // of the orange/teal EMAs, the magenta VWAP, the yellow/sky ZigZags and the
-  // green/red candles. Skipped when an older response has no such series.
-  for (const [key, name, color] of [["ema20", "EMA20", EMA20_COLOR], ["ema50", "EMA50", EMA50_COLOR]] as const) {
-    const y = indicators[key]
-    if (y?.length && emaOn[key]) {
-      data.push({ type: "scatter", mode: "lines", x: t, y, name,
-        line: { color, width: 1.0 }, opacity: 0.85, xaxis: "x", yaxis: "y" } as unknown as Data)
+  // Each drawn as its own Inputs / Style / Visibility say (2026-12-18); at the defaults, exactly as before.
+  // EMA 20 and 50 skipped when an older response has no such series.
+  for (const k of EMA_KEYS) {
+    const set = ss[k], y = emaLines[k]
+    if (!emaShown[k] || !y.some((v) => v != null)) continue
+    data.push({ type: "scatter", mode: "lines", x: t, y, name: `EMA${k.slice(3)}`,
+      line: { color: set.color, width: set.width, dash: set.dash }, opacity: set.opacity / 100, xaxis: "x", yaxis: "y" } as unknown as Data)
+    const last = lastReading(y)
+    if (set.priceLabel && last != null) {
+      annotations.push({ x: 1, xref: "paper", xanchor: "left", y: last, yref: "y", yanchor: "middle", showarrow: false,
+                         text: last.toFixed(set.precision < 0 ? 2 : set.precision), font: { size: 10, color: "#0b0c10" }, bgcolor: set.color, borderpad: 2 } as Partial<Annotations>)
     }
   }
 
@@ -2011,6 +2067,13 @@ export function CandlestickChart({
   const pushZones = (values: (number | null)[], row: "rsi2" | "rsi13", suffix: string) => {
     const lv = oscLevels(row)
     const { above, below } = zoneOverlays(values, lv.overbought, lv.oversold)
+    const axes = { xaxis: `x${suffix}`, yaxis: `y${suffix}`, showlegend: false, hoverinfo: "skip" }
+    for (const [level, color, past] of [[lv.overbought, ss.zones.above, Math.max], [lv.oversold, ss.zones.below, Math.min]] as const) {
+      // The area past the level, filled (2026-12-18), in the zone's own colour.
+      data.push({ type: "scatter", mode: "lines", x: [...t], y: t.map(() => level), line: { width: 0, color }, ...axes } as unknown as Data)
+      data.push({ type: "scatter", mode: "lines", x: [...t], y: values.map((v) => (v == null ? level : past(v, level))), line: { width: 0, color },
+                  fill: "tonexty", fillcolor: `${color}59`, ...axes } as unknown as Data)
+    }
     for (const [y, color] of [[above, ss.zones.above], [below, ss.zones.below]] as const) {
       data.push({ type: "scatter", mode: "lines", x: [...t], y, showlegend: false, hoverinfo: "skip",
                   line: { color, width: 2 }, xaxis: `x${suffix}`, yaxis: `y${suffix}` } as unknown as Data)
@@ -2177,7 +2240,11 @@ export function CandlestickChart({
   const deltaAxis = deltaRow ? `y${suffixOf("delta")}` : null, cvdAxis = cvdRow ? `y${suffixOf("cvd")}` : null
   const boxExtras = (axis: string, i: number): ReadoutLine[] =>
     axis === deltaAxis ? deltaBoxLines(indicators.delta?.[i] ?? null, indicators.delta_pct?.[i] ?? null, bars[i]?.v ?? null, ss.delta.filter)
-    : axis === cvdAxis ? cvdBoxLines(t, indicators.cvd ?? [], i, zoneOffset) : []
+    : axis === cvdAxis ? cvdBoxLines(t, indicators.cvd ?? [], i, zoneOffset)
+    : clusterRow && axis === `y${suffixOf("clustercvd")}` ? [
+        { label: "Delta", value: compactSigned(indicators.delta?.[i] ?? 0) },
+        { label: "Last 5 candles", value: ((d) => (d > 0 ? "rising" : d < 0 ? "falling" : "flat"))(clusterCvdLine[i] - clusterCvdLine[Math.max(0, i - 5)]) },
+      ] : []
   // The same divergence on other timeframes (2026-12-03): one backed by another timeframe reads stronger.
   const alsoLine = (d: (typeof divergences)[number]) => {
     const chartMs = (x: string) => Date.parse(`${x.slice(0, 19)}Z`) - zoneOffset * 60_000
@@ -2204,8 +2271,32 @@ export function CandlestickChart({
               { label: divergenceWords(d.kind), value: "", bullet: true }, ...more],
     }
   } : undefined
+  // After the "CVD Delta Divergence" look the user chose (2026-12-18): Delta as faint bars, CVD as
+  // one thick line, gold while it rises and red while it falls, and its 20-candle average.
+  const twoColour = (v: readonly number[], avg: readonly number[], s: string) => {
+    const row = { xaxis: `x${s}`, yaxis: `y${s}`, hoverinfo: "skip", showlegend: false }
+    const rises = (i: number) => v[i] >= v[i - 1]
+    data.push({ type: "bar", x: t, y: indicators.delta, width: (barStepMs(t) || 60_000) * 0.6, ...row,
+                marker: { line: { width: 0 }, color: (indicators.delta ?? []).map((d) => ((d ?? 0) >= 0 ? "rgba(250,180,20,0.42)" : "rgba(226,40,50,0.42)")) } } as unknown as Data)
+    data.push({ type: "scatter", mode: "lines", x: t, y: avg, line: { color: "#7f1d1d", width: 2 }, ...row } as unknown as Data)
+    for (const [color, mine] of [[CLUSTER_UP, true], [CLUSTER_DOWN, false]] as const) {
+      const y = v.map((c, i) => ((i > 0 && rises(i) === mine) || (i + 1 < v.length && rises(i + 1) === mine) ? c : null))
+      data.push({ type: "scatter", mode: "lines", x: t, y, line: { color: `${color}38`, width: 8 }, ...row } as unknown as Data)
+      data.push({ type: "scatter", mode: "lines", x: t, y, line: { color, width: 2.6 }, ...row } as unknown as Data)
+    }
+  }
   if (cvdRow) {
     const s = suffixOf("cvd")
+    if (ss.cvd.boxes) {
+      // One box per CVD session: green when buyers ended it ahead, violet when sellers did.
+      for (const b of cvdBoxes(t, indicators.cvd ?? [], cvdSessions(t, zoneOffset))) {
+        const color = b.last >= 0 ? "#16a34a" : "#a21caf"
+        shapes.push({ type: "rect", xref: `x${s}` as Shape["xref"], yref: `y${s}` as Shape["yref"], x0: b.from, x1: b.to, y0: b.lo, y1: b.hi,
+                      fillcolor: color, opacity: 0.2, line: { color, width: 1 }, layer: "below" })
+        if (!cvdMarksOn) annotations.push({ x: b.to, xref: `x${s}`, y: b.last >= 0 ? b.hi : b.lo, yref: `y${s}`, xanchor: "right", yanchor: b.last >= 0 ? "bottom" : "top", showarrow: false,
+                                            text: compactSigned(b.last), font: { size: 11, color: b.last >= 0 ? "#4ade80" : "#e879f9" } } as Partial<Annotations>)
+      }
+    }
     if (cvdStyle === "bars") {
       // Bars (sir, 2026-11-27), each swing point of a divergence in gold: the confluence.
       const confluence = new Set(divergences.flatMap((d) => [d.from.t, d.to.t]))
@@ -2216,7 +2307,7 @@ export function CandlestickChart({
                   xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
     } else {
       data.push({ type: "scatter", mode: "lines", x: t, y: indicators.cvd, name: "CVD", showlegend: false,
-                  line: { color: ss.cvd.line, width: 1.4 }, xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
+                  line: { color: ss.cvd.line, width: cvdStyle === "two" ? 0 : 1.4 }, xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
     }
     shapes.push({ type: "line", xref: "paper", yref: `y${s}` as Shape["yref"], x0: 0, x1: 1, y0: 0, y1: 0,
                   line: { color: LEVEL_LINE, width: 1, dash: "dot" } })
@@ -2251,6 +2342,25 @@ export function CandlestickChart({
         } as Partial<Annotations>)
       }
     }
+  }
+  const clusterCvdLine = useMemo(() => (clusterOn ? clusterCvd(bars.map((b) => b.t), indicators.delta ?? [], zoneOffset) : []),
+                                 [clusterOn, bars, indicators.delta, zoneOffset])
+  // A new day's count starts at its first candle's own Delta; so does its average.
+  const clusterCvdAvg = useMemo(() => runningEma(clusterCvdLine, 20, (i) => i > 0 && clusterCvdLine[i] === (indicators.delta?.[i] ?? 0) && clusterCvdLine[i - 1] !== 0),
+                                [clusterCvdLine, indicators.delta])
+  if (cvdRow && cvdStyle === "two") {
+    const own = (indicators.cvd ?? []).map((c) => c ?? 0), sessions = cvdSessions(t, zoneOffset)
+    twoColour(own, runningEma(own, 20, (i) => i > 0 && sessions[i] !== sessions[i - 1]), suffixOf("cvd"))
+  }
+  if (clusterRow) {
+    const s = suffixOf("clustercvd")
+    twoColour(clusterCvdLine, clusterCvdAvg, s)
+    const v = clusterCvdLine
+    // The values under the cursor come from this one.
+    data.push({ type: "scatter", mode: "lines", x: t, y: v, name: "Cluster CVD", showlegend: false, line: { color: CLUSTER_CVD_COLOR, width: 0 },
+                xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
+    shapes.push({ type: "line", xref: "paper", yref: `y${s}` as Shape["yref"], x0: 0, x1: 1, y0: 0, y1: 0,
+                  line: { color: LEVEL_LINE, width: 1, dash: "dot" } })
   }
   // EMA Cluster (2026-12-03): a soft band on price wherever the EMAs are in compression -- by the
   // zone table on /ES 1m - 1h, by that timeframe's delta elsewhere.
@@ -2431,35 +2541,132 @@ export function CandlestickChart({
 
   const axisEndMs = visibleRange ? visibleRange.end : (bars.length ? new Date(bars[bars.length - 1].t).getTime() : 0)
   const axisStartMs = visibleRange ? visibleRange.start : axisEndMs - defaultWindow
-  // CVD Cluster: one filled label per cluster, and a dot at its 1-minute low / high; the rest is in the Data panel.
+  // CVD Cluster: each one's divergence on price and on its own CVD row. The chosen cluster (or the
+  // newest on screen) is drawn in full and named in the panel over the chart; the others stay faint.
   const cvdClusterList = clusterOn && cvdClusters && cvdClusters !== "missing" ? cvdClusters.clusters : []
-  // Labels that would sit on each other step further out, three deep.
-  const clusterLane = { Buy: { ms: -Infinity, lane: 0 }, Sell: { ms: -Infinity, lane: 0 } }
-  for (const c of cvdClusterList) {
-    const near = clusterLane[c.side], cMs = new Date(c.t).getTime()
-    near.lane = cMs - near.ms < (axisEndMs - axisStartMs) * 0.22 ? (near.lane + 1) % 3 : 0
-    near.ms = cMs
-    const buy = c.side === "Buy", color = buy ? ss.div.bull : ss.div.bear
-    const x = onDisplayCandle([c.t], candleTimes)[0], y = drawnEdge({ t: c.t, type: buy ? "L" : "H", price: c.price })
-    annotations.push({
-      x, y, xref: "x", yref: "y", text: `<b>${c.side} cluster · ${c.score}</b>`,
-      showarrow: true, arrowhead: 0, arrowwidth: 1.5, arrowcolor: color, ax: 0, ay: (buy ? 1 : -1) * (38 + near.lane * 24),
-      font: { size: 11, color: "#0b0c10" }, bgcolor: color, bordercolor: color, borderpad: 3,
-    } as Partial<Annotations>)
-    data.push({ type: "scatter", mode: "markers", x: [x], y: [y], hoverinfo: "skip", showlegend: false,
-                marker: { size: 9, color, line: { color: "#0b0c10", width: 1 } }, xaxis: "x", yaxis: "y" } as unknown as Data)
+  const onScreen = (k: CvdCluster) => { const ms = new Date(k.t).getTime(); return ms >= axisStartMs && ms <= axisEndMs }
+  const shownCluster = cvdClusterList.find((k) => k.t + k.side === clusterPick && onScreen(k)) ?? cvdClusterList.filter(onScreen).at(-1) ?? null
+  const clusterColor = (c: CvdCluster) => (c.side === "Buy" ? ss.div.bull : ss.div.bear)
+  /** The next cluster either way, moved onto the screen with its whole line. */
+  const stepCluster = (by: 1 | -1) => {
+    const at = shownCluster ? cvdClusterList.indexOf(shownCluster) + by
+      : by > 0 ? cvdClusterList.findIndex((k) => new Date(k.t).getTime() > axisEndMs) : cvdClusterList.findLastIndex((k) => new Date(k.t).getTime() < axisEndMs)
+    const c = cvdClusterList[at] ?? cvdClusterList.at(-1)
+    if (!c || !bars.length) return
+    setClusterPick(c.t + c.side)
+    const from = new Date(c.divergences[0].from.t).getTime(), to = new Date(c.closed).getTime()
+    const width = Math.max(axisEndMs - axisStartMs, (to - from) * 1.5), first = new Date(bars[0].t).getTime()
+    const last = Math.max(first + width, new Date(bars[bars.length - 1].t).getTime())
+    const start = Math.max(first, Math.min((from + to) / 2 - width / 2, last - width))
+    setVisibleRange({ start, end: start + width })
+    setActiveRange(null)
   }
-  const cvdClusterBox = clusterOn ? (bt: string) => {
-    const c = cvdClusterList.filter((x) => onDisplayCandle([x.t], candleTimes)[0] <= bt).at(-1)
-    if (!c) return { title: "CVD Cluster", lines: [{ label: "None up to this candle", value: "" }] }
-    const here = onDisplayCandle([c.t], candleTimes)[0] === bt
-    return {
-      title: here ? "CVD Cluster" : "CVD Cluster · last before this candle", color: c.side === "Buy" ? ss.div.bull : ss.div.bear,
-      lines: [{ label: `${c.side} cluster`, value: "", kind: "heading" as const },
-              { label: "Score", value: `${c.score} of 12` }, { label: "Timeframes", value: c.tfs.join(" · ") },
-              { label: "1m point", value: `${c.price.toFixed(2)} at ${cursorTimeLabel(c.t)}` },
-              { label: "Candles closed", value: cursorTimeLabel(c.closed) }, { label: "Entry check from", value: cursorTimeLabel(c.enter) }],
+  const add = (trace: object) => data.push({ type: "scatter", hoverinfo: "skip", showlegend: false, xaxis: "x", yaxis: "y", ...trace } as unknown as Data)
+  // The ribbon (after the "MSL Buy Sell" look): sir's own EMAs 9, 20 and 50, under price and green
+  // while 20 is over 50, above it and red while it is under. With the CVD Cluster, or on its own.
+  const [e9, e20, e50] = [indicators.ema9 ?? [], indicators.ema20 ?? [], indicators.ema50 ?? []]
+  const isUp = (i: number) => (e20[i] ?? 0) >= (e50[i] ?? 0)
+  if ((clusterOn || ribbonOn) && e50.some((v) => v != null)) {
+    for (const up of [true, false]) {
+      const color = up ? ss.div.bull : ss.div.bear, pick = up ? Math.max : Math.min
+      const on = (i: number) => e9[i] != null && e20[i] != null && e50[i] != null && isUp(i) === up
+      const mid = t.map((_, i) => (on(i) ? e20[i] : e50[i]))
+      add({ mode: "lines", x: t, y: e50, line: { width: 0, color } })
+      add({ mode: "lines", x: t, y: mid, line: { width: 0, color }, fill: "tonexty", fillcolor: `${color}40` })
+      add({ mode: "lines", x: t, y: t.map((_, i) => (on(i) ? pick(e9[i]!, e20[i]!) : e50[i])), line: { width: 0, color }, fill: "tonexty", fillcolor: `${color}1f` })
+      add({ mode: "lines", x: t, y: e50.map((v, i) => (on(i) || on(i + 1) ? v : null)), line: { color, width: 2.4 } })
     }
+  }
+  const hhmm = (k: string) => cursorTimeLabel(k).split(" ").slice(1).join(" ")
+  // As in the pictures the user chose (2026-12-18, "realistic"): the divergence's two points ringed,
+  // as a chart analyst marks them, and the trade as TradingView's position tool -- a red zone from the
+  // entry to the stop, the move to the exit beside it, small tags at the edge. The rest is in Chart Values.
+  const ring = (xs: string[], ys: number[], xaxis = "x", yaxis = "y") =>
+    add({ xaxis, yaxis, mode: "markers", x: xs, y: ys, marker: { symbol: "circle-open", size: 20, color: "#ffffff", line: { color: "#ffffff", width: 2 } } })
+  const pill = (x: string, y: number, text: string, bg: string, ink = "#ffffff") =>
+    // inside the box at its right end, so the chart's edge never cuts them
+    annotations.push({ x, y, xref: "x", yref: "y", xanchor: "right", yanchor: "middle", xshift: -4, showarrow: false, text, font: { size: 10.5, color: ink }, bgcolor: bg, borderpad: 3 } as Partial<Annotations>)
+  for (const c of cvdClusterList) {
+    const main = c === shownCluster, buy = c.side === "Buy", color = clusterColor(c), gold = buy ? CLUSTER_UP : CLUSTER_DOWN
+    const { from, to } = c.divergences[0]
+    const [x0, x1] = onDisplayCandle([from.t, to.t], candleTimes)
+    const [y0, y1] = [from, to].map((e) => drawnEdge({ t: e.t, type: buy ? "L" : "H", price: e.price }))
+    add({ mode: "lines", x: [x0, x1], y: [y0, y1], line: { color, width: main ? 1.6 : 1.1, dash: "dash" }, opacity: main ? 0.9 : 0.45 })
+    if (main) ring([x0, x1], [y0, y1])
+    // Its signal with the score, as picture 197's BUY / SELL tag (user, 2026-12-18: "that part is important").
+    annotations.push({ x: x1, y: y1, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: buy ? -14 : 14, showarrow: false, opacity: main ? 1 : 0.6,
+                       text: `<b>${buy ? "BUY" : "SELL"} ${c.score}/12</b>`, font: { size: main ? 11.5 : 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#c62828", borderpad: 3 } as Partial<Annotations>)
+    const d = main ? c.trade : null
+    const xIn = d && onDisplayCandle([d.enter], candleTimes)[0]
+    if (d && xIn) {
+      const xEnd = d.open ? t[t.length - 1] : onDisplayCandle([d.exit], candleTimes)[0] ?? t[t.length - 1], won = d.points >= 0
+      shapes.push({ type: "rect", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.stop, fillcolor: "#ef4444", opacity: 0.16, line: { width: 0 }, layer: "below" },
+                  { type: "rect", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.exit_price, fillcolor: won ? "#14b8a6" : "#ef4444", opacity: 0.2, line: { width: 0 }, layer: "below" },
+                  { type: "line", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.entry, line: { color: "#cbd5e1", width: 1 } })
+      add({ mode: "lines", x: [xIn, xEnd], y: [d.entry, d.exit_price], line: { color: "#cbd5e1", width: 1, dash: "dot" } })
+      pill(xEnd, d.entry, `Entry ${d.entry.toFixed(2)}`, "#475569")
+      pill(xEnd, d.stop, `SL ${d.stop.toFixed(2)}`, "#b91c1c")
+      pill(xEnd, d.exit_price, `${d.open ? "Now" : "Exit"} ${d.exit_price.toFixed(2)} (${signedPts(d.points).replace(" pts", "")})`, won ? "#0f766e" : "#b91c1c")
+      // The entry candle itself, as the pictures' small BUY / SELL tag under or over it.
+      annotations.push({ x: xIn, y: d.entry, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: buy ? -8 : 8, showarrow: false,
+                         text: `<b>${buy ? "BUY" : "SELL"}</b>`, font: { size: 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#b91c1c", borderpad: 2 } as Partial<Annotations>)
+    }
+    if (clusterRow) {
+      const s = suffixOf("clustercvd"), xs = onDisplayCandle([from.cvd_t, to.cvd_t], candleTimes)
+      // The same two points on CVD, ringed with their values: price one way, CVD the other.
+      add({ xaxis: `x${s}`, yaxis: `y${s}`, mode: "lines", x: xs, y: [from.cvd, to.cvd], line: { color: gold, width: main ? 2 : 1.4, dash: "dash" }, opacity: main ? 1 : 0.5 })
+      if (main) {
+        ring(xs, [from.cvd, to.cvd], `x${s}`, `y${s}`)
+        // Picture 227's tags on the CVD line, clear of the rings: each point's CVD, the second with its divergence and score.
+        const tag = (x: string, y: number, text: string) => annotations.push({ x, y, xref: "x", yref: `y${s}`, xanchor: "left", xshift: 14, yanchor: "middle", showarrow: false,
+          text, font: { size: 11, color: "#f5d94e" }, bgcolor: "rgba(60,48,8,0.92)", bordercolor: "#a1862a", borderwidth: 1, borderpad: 3 } as Partial<Annotations>)
+        tag(xs[0], from.cvd, `CVD ${compactSigned(from.cvd)}`)
+        tag(xs[1], to.cvd, `${buy ? "BULL" : "BEAR"} ${c.score}/12 · CVD ${compactSigned(to.cvd)}`)
+      }
+    }
+  }
+  if (boxesOn) {
+    for (const b of tradeBoxes(trades, axisStartMs, axisEndMs)) {
+      const color = b.won ? ss.div.bull : ss.div.bear, [x0, x1] = onDisplayCandle([b.from, b.to], candleTimes)
+      shapes.push({ type: "rect", xref: "x", yref: "y", x0, x1, y0: b.lo, y1: b.hi, fillcolor: color, opacity: 0.22, line: { color, width: 1.2 } })
+      const wide = ((new Date(b.to).getTime() - new Date(b.from).getTime()) / Math.max(1, axisEndMs - axisStartMs)) * plotWidthPx
+      if (wide > 34) annotations.push({ x: x1, y: b.hi, xref: "x", yref: "y", xanchor: "right", yanchor: "bottom", showarrow: false, text: signedPts(b.points).replace(" pts", ""),
+                                        font: { size: 10, color }, bgcolor: "rgba(11,12,16,0.7)" } as Partial<Annotations>)
+    }
+  }
+  const trendStep = barStepMs(t) || 60_000
+  const trendBox = trendOn && onTrendShown ? (bt: string) => {
+    const tint = (w: number) => (w > 0 ? "#22c55e" : w < 0 ? "#ef4444" : "#94a3b8")
+    const rows = timeframeTrend ? trendRows(timeframeTrend, toNaiveString(new Date(bt).getTime() + trendStep)) : []
+    const all = rows.flatMap((x) => x.cells), up = all.filter((x) => x.way > 0).length, down = all.filter((x) => x.way < 0).length
+    return { title: "All timeframes", lines: !rows.length ? [{ label: "Loading, or no 1-minute data for this run", value: "" }] : [
+      { label: "", value: "", header: true, cells: ["", "EMA", "RSI 13", "VWAP", "Swing"] },
+      ...rows.map((x) => ({ label: "", value: "", cells: [x.tf, ...x.cells.map((c) => c.text)], cellColors: [undefined, ...x.cells.map((c) => tint(c.way))] })),
+      { label: "Up · down", value: `${up} · ${down} of ${all.length}`, valueColor: tint(up - down) },
+    ] }
+  } : undefined
+  // Everything about a cluster, in the Data panel, not over the candles (user, 2026-12-18): the one at
+  // or last before the candle under the cursor; off the chart, the one whose entry and exit are drawn.
+  const clusterAt = (bt: string) => {
+    const before = cvdClusterList.filter((x) => onDisplayCandle([x.t], candleTimes)[0] <= bt).at(-1) ?? null
+    return bt === t[t.length - 1] ? shownCluster ?? before : before ?? shownCluster
+  }
+  const checklistBox = clusterOn && !checklistOff ? (bt: string) => {
+    const c = clusterAt(bt)
+    if (!c) return null
+    // Read on 1-minute candles whatever the chart shows. Chart times back to Eastern, then an hour to Central: sir's day session is on his clock.
+    const ct = c.checked ? new Date(new Date(c.checked).getTime() - (zoneOffset + 60) * 60_000) : null
+    return checklistRows(c, `${symbol} / 1m`, ct ? ct.getHours() * 60 + ct.getMinutes() : null)
+  } : undefined
+  const cvdClusterBox = clusterOn ? (bt: string) => {
+    const c = clusterAt(bt)
+    if (!c) {
+      return { title: "CVD Cluster", lines: [{ label: cvdClusters === "missing" ? "Needs 1-minute data for this run" : !cvdClusters ? "Loading…" : "No cluster on this chart", value: "" }] }
+    }
+    // The pictures' two boxes (user, 2026-12-18): the signal, then CVD in numbers.
+    const i = Math.max(0, t.indexOf(bt)), [a, m, z] = [e9[i], e20[i], e50[i]]
+    const trend = a == null || m == null || z == null ? null : a > m && m > z ? "up" : a < m && m < z ? "down" : "mixed"
+    return { title: "", lines: [], lists: [signalTable(c, trend, hhmm, perPoint), cvdTable(c, clusterCvdLine, indicators.delta ?? [], i, cvdClusterList, hhmm)] }
   } : undefined
   const volAxisTop = bars.length ? volumeAxisMax(bars, volAvg, axisStartMs, axisEndMs) : 1
   // Delta and CVD have no fixed scale: fitted to what is on screen. CVD is fitted to
@@ -2493,14 +2700,16 @@ export function CandlestickChart({
   // Bars rise from 0, so their scale has to show 0; the line is fitted to itself.
   const cvdExt: [number, number] = cvdStyle === "bars" ? [Math.min(0, cvdFit[0]), Math.max(0, cvdFit[1])] : cvdFit
   const cvdPad = Math.max((cvdExt[1] - cvdExt[0]) * 0.12, 1)
+  const clusterFit = visibleExtent(clusterRow ? clusterCvdLine : undefined), clusterPad = Math.max((clusterFit[1] - clusterFit[0]) * 0.12, 1)
   /** Each indicator row's y range. */
   const rowRange = (name: string): [number, number] =>
-    name === "vol" ? [0, volAxisTop] : name === "delta" ? [-deltaTop, deltaTop]
+    // Room for the words at the line's two ends.
+    name === "clustercvd" ? [clusterFit[0] - clusterPad * 1.5, clusterFit[1] + clusterPad * 2.5] : name === "vol" ? [0, volAxisTop] : name === "delta" ? [-deltaTop, deltaTop]
       // Room above and below the bars for the Peak / Low words.
       // (and the summary box in the top-right corner, clear of the bars and the Peak word).
       : name === "cvd" ? [cvdExt[0] - cvdPad * (cvdMarksOn ? 2.5 : 1),
                           cvdExt[1] + cvdPad * (cvdRow && ss.cvd.extras ? 4.5 : cvdMarksOn ? 2.5 : 1)] : name === "rsi13" ? rsi13Range : [0, 100]
-  const freeScale = (name: string) => name === "vol" || name === "delta" || name === "cvd"
+  const freeScale = (name: string) => name === "vol" || name === "delta" || name === "cvd" || name === "clustercvd"
   // How many divergences, and where the newest is -- in the Order Flow panel, not on the
   // chart: a note over the candles was clutter (user, 2026-11-27: "keep it clean").
   const lastDiv = divergences.at(-1)
@@ -2685,10 +2894,36 @@ export function CandlestickChart({
           if (highs.length) hi = Math.max(hi, Math.max(...highs) + reachPx * perPx, ...sHighs)
           if (lows.length) lo = Math.min(lo, Math.min(...lows) - reachPx * perPx, ...sLows)
         }
+        if (shownCluster) {
+          // Room for the cluster's Buy / Sell tag past its candle.
+          const rowPx = measuredPriceRowPx ?? Math.max(120, ((plotHostRef.current?.clientHeight || 700) - 110) * (domains[0][1] - domains[0][0]))
+          const reachPx = Math.min(rowPx * 0.35, 84), reach = (reachPx * (hi - lo)) / Math.max(40, rowPx - reachPx)
+          if (shownCluster.side === "Buy") lo = Math.min(lo, shownCluster.price - reach)
+          else hi = Math.max(hi, shownCluster.price + reach)
+        }
         const pad = (hi - lo) * 0.004
         return [lo - pad, hi + pad]
       })()
     : undefined
+  if (levelsOn && keyLevels && bars.length) {
+    const perPx = priceYRange ? (priceYRange[1] - priceYRange[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0, used: { y: number; x: number }[] = []
+    for (const l of keyLevels) {
+      const from = l.from < t[0] ? t[0] : l.from, to = l.to > t[t.length - 1] ? t[t.length - 1] : l.to
+      if (to < from || new Date(to).getTime() < axisStartMs || new Date(from).getTime() > axisEndMs) continue
+      if (priceYRange && (l.price < priceYRange[0] || l.price > priceYRange[1])) continue
+      const color = LEVEL_COLORS[l.name.split(" ")[0]] ?? "#94a3b8", taken = l.taken != null && l.taken <= to ? l.taken : null
+      const at = taken && taken > from ? taken : taken ? from : to
+      add({ mode: "lines", x: [from, at], y: [l.price, l.price], line: { color, width: 1.8 } })
+      if (taken) add({ mode: "lines", x: [at, to], y: [l.price, l.price], line: { color, width: 1.2, dash: "dot" }, opacity: 0.5 })
+      // Names side by side keep a line's height apart, at the left end of what is on screen.
+      let shift = 0
+      const left = (Math.max(0, new Date(from).getTime() - axisStartMs) / Math.max(1, axisEndMs - axisStartMs)) * plotWidthPx
+      while (used.some((u) => Math.abs(u.x - left) < 250 && Math.abs(u.y - (l.price + shift * perPx)) < 15 * perPx)) shift += 16
+      used.push({ y: l.price + shift * perPx, x: left })
+      annotations.push({ x: new Date(from).getTime() < axisStartMs ? 0 : from, xref: new Date(from).getTime() < axisStartMs ? "paper" : "x", y: l.price, yref: "y", xanchor: "left", yshift: shift, showarrow: false,
+                         text: `<b>${l.name}</b> ${l.price.toFixed(2)} · ${taken ? `reached ${hhmm(taken)}` : "not reached yet"}`, font: { size: 10, color: "#0b0c10" }, bgcolor: color, borderpad: 2 } as Partial<Annotations>)
+    }
+  }
   // A copy: Plotly writes a drag's range into the array it was handed, which made
   // every vertical drag look like no move at all.
   priceYRangeRef.current = priceYRange ? [priceYRange[0], priceYRange[1]] : undefined
@@ -2737,6 +2972,7 @@ export function CandlestickChart({
     // Names only (user, 2026-12-02); what they mean is in the study's ⓘ.
     delta: { text: "Volume Delta", color: ss.delta.bigUp },
     cvd: { text: "CVD (Cumulative Volume Delta)", color: ss.cvd.line },
+    clustercvd: { text: "Cluster CVD", color: CLUSTER_CVD_COLOR },
   }
   // Keyed on `bars`, not on `t` -- `t` is rebuilt every render, so memoising
   // against it would recompute every time and defeat the point.
@@ -2855,7 +3091,7 @@ export function CandlestickChart({
     }
     dynamicAxes[`yaxis${suffix}`] = {
       // Volume Delta and CVD get grid lines too: bare bars with two numbers read as empty (2026-11-27).
-      gridcolor: GRID, showgrid: isPrice || name === "delta" || name === "cvd",
+      gridcolor: GRID, showgrid: isPrice || name === "delta" || name === "cvd" || name === "clustercvd",
       // "Left axis" from the reference dialog. Left is Plotly's default, so
       // unticking it moves the price scale to the right-hand side.
       side: (vpLeftAxis ? "left" : "right") as "left" | "right",
@@ -3382,17 +3618,11 @@ export function CandlestickChart({
    * is a key you have to second-guess.
    */
   const legendEntries: LegendEntry[] = []
-  if (emaOn.ema9) legendEntries.push(
-    { label: "EMA 9", color: "#ffab40", kind: "line",
-      value: fmtPrice(lastReading(indicators.ema9)) },
-  )
-  if (indicators.ema20?.length && emaOn.ema20) {
-    legendEntries.push({ label: "EMA 20", color: EMA20_COLOR, kind: "line",
-                         value: fmtPrice(lastReading(indicators.ema20)) })
-  }
-  if (indicators.ema50?.length && emaOn.ema50) {
-    legendEntries.push({ label: "EMA 50", color: EMA50_COLOR, kind: "line",
-                         value: fmtPrice(lastReading(indicators.ema50)) })
+  for (const k of EMA_KEYS) {
+    const set = ss[k], last = lastReading(emaLines[k])
+    if (!emaShown[k] || !emaLines[k].some((v) => v != null)) continue
+    legendEntries.push({ label: `EMA ${k.slice(3)}`, color: set.color, kind: "line",
+                         value: !set.statusValue ? "" : set.precision < 0 || last == null ? fmtPrice(last) : last.toFixed(set.precision) })
   }
   if (vwapOn && vwapHasData) {
     legendEntries.push(
@@ -3511,7 +3741,7 @@ export function CandlestickChart({
   }
 
   if (clusterOn) {
-    legendEntries.push({ label: "CVD Cluster", color: ss.div.bull, kind: "band", note: "filled label, green Buy or red Sell: CVD divergence on 1h or 30m, and 15m, 5m and 1m; the number is its score of 12" })
+    legendEntries.push({ label: "CVD Cluster", color: ss.div.bull, kind: "band", note: "filled label, green Buy or red Sell: CVD divergence on 1h or 30m, and 15m, 5m and 1m; the number is its score of 12. The dashed lines join its two points on price and on Cluster CVD; ENTRY, STOP and EXIT are sir's rules; the ribbon is EMA 9 / 20 / 50" })
   }
 
   // The chart's own controls, handed to ChartHeader so they land on the
@@ -3771,94 +4001,45 @@ export function CandlestickChart({
 
           </div>
   )
+  // TradingView's tabs (2026-12-18): the bands are its input, colours and lines its style; Ok applies.
   const vwapSettings = (
-          <div className="space-y-3">
-            {/* Any number of bands at once, the same levels Market Grid offers.
-                +/-1 and +/-2 start selected; see lib/vwapLevels.ts. Sigma is
-                recovered from the shipped 2-sigma payload, so every level is
-                the same calculation. */}
-            <div className="space-y-1">
-              <span className="text-muted-foreground">deviation bands (&plusmn;&sigma;)</span>
-              <div className="flex flex-wrap gap-1.5">
-                {ALL_VWAP_LEVELS.map((d) => {
-                  const on = vwapLevels.includes(d)
-                  return (
-                    <button key={d} type="button"
-                            aria-pressed={on}
-                            aria-label={`deviation bands plus and minus ${d} sigma`}
-                            onClick={() => setVwapLevels((l) => toggleVwapLevel(l, d))}
-                            className={`rounded border px-2 py-0.5 ${on
-                              ? "border-[color:var(--primary)] bg-[color:var(--primary)]/15 text-foreground"
-                              : "border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] hover:bg-[color:var(--raise-4)]"}`}>
-                      {on ? "✓ " : ""}&plusmn;{d.toFixed(1)}
-                    </button>
-                  )
-                })}
-              </div>
+    <StudyTabs<VwapStyle & { levels: number[] }> name="VWAP" visKey="vwap" value={{ levels: vwapLevels, ...vwapStyle }}
+      defaults={{ levels: [...DEFAULT_VWAP_LEVELS], ...VWAP_STYLE }}
+      onOk={({ levels, ...style }) => { setVwapLevels(levels); setVwapStyle(style) }}
+      inputs={(d, set) => (
+        <FieldGroup title="Inputs">
+          {/* Any number of bands at once, the same levels Market Grid offers; see lib/vwapLevels.ts. */}
+          <div className="space-y-1">
+            <span className="sf-label">deviation bands (&plusmn;&sigma;)</span>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_VWAP_LEVELS.map((lv) => {
+                const on = d.levels.includes(lv)
+                return (
+                  <button key={lv} type="button" aria-pressed={on} aria-label={`deviation bands plus and minus ${lv} sigma`}
+                          onClick={() => set({ levels: toggleVwapLevel(d.levels, lv) })}
+                          className={`rounded border px-2 py-0.5 ${on
+                            ? "border-[color:var(--primary)] bg-[color:var(--primary)]/15 text-foreground"
+                            : "border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] hover:bg-[color:var(--raise-4)]"}`}>
+                    {on ? "✓ " : ""}&plusmn;{lv.toFixed(1)}
+                  </button>
+                )
+              })}
             </div>
-
-            <label className="flex items-center gap-2">
-              <span className="w-20 text-muted-foreground">time frame</span>
-              <select value={vwapTimeframe} disabled
-                      className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                 text-foreground disabled:opacity-60"
-                      aria-label="VWAP timeframe">
-                <option className="bg-[var(--surface-1)] text-[#e6edf3]" value="DAY">DAY</option>
-              </select>
-            </label>
-
-            <div className="space-y-1.5">
-              {([
-                ["VWAP", "vwap"],
-                ["UpperBand", "upper"],
-                ["LowerBand", "lower"],
-              ] as [string, "vwap" | "upper" | "lower"][]).map(([label, key]) => (
-                <div key={key} className="flex items-center gap-2">
-                  <span className="w-20 text-muted-foreground">{label}</span>
-                  <input
-                    type="color"
-                    value={vwapStyle[key].color}
-                    onChange={(e) => setVwapStyle((v) => ({
-                      ...v, [key]: { ...v[key], color: e.target.value },
-                    }))}
-                    className="h-6 w-8 cursor-pointer rounded border border-[color:var(--hairline-mid)] bg-transparent"
-                    aria-label={`${label} colour`}
-                  />
-                  <select
-                    value={vwapStyle[key].width}
-                    onChange={(e) => setVwapStyle((v) => ({
-                      ...v, [key]: { ...v[key], width: Number(e.target.value) },
-                    }))}
-                    className="rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-1.5 py-0.5
-                               text-foreground"
-                    aria-label={`${label} width`}
-                  >
-                    {[1, 1.5, 2, 2.5, 3, 4].map((w) => (
-                      <option key={w} value={w} className="bg-[var(--surface-1)] text-[#e6edf3]">
-                        {w}px
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={vwapStyle[key].dash}
-                    onChange={(e) => setVwapStyle((v) => ({
-                      ...v, [key]: { ...v[key], dash: e.target.value },
-                    }))}
-                    className="rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-1.5 py-0.5
-                               text-foreground"
-                    aria-label={`${label} style`}
-                  >
-                    {["solid", "dash", "dot"].map((d) => (
-                      <option key={d} value={d} className="bg-[var(--surface-1)] text-[#e6edf3]">
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </div>
-
           </div>
+          {/* DAY is the only reset the engine has; shown so the reset is stated, not assumed. */}
+          <div className="sf-row"><span className="sf-label">time frame</span><span className="text-[12px]" aria-label="VWAP timeframe">{vwapTimeframe}</span></div>
+        </FieldGroup>
+      )}
+      style={(d, set) => (
+        <>
+          {([["VWAP", "vwap"], ["UpperBand", "upper"], ["LowerBand", "lower"]] as const).map(([label, key]) => (
+            <FieldGroup key={key} title={label}>
+              <ColorField label="colour" value={d[key].color} aria={`${label} colour`} onChange={(c) => set({ [key]: { ...d[key], color: c } })} />
+              <LineFields width={d[key].width} dash={d[key].dash} onChange={(p) => set({ [key]: { ...d[key], ...p } })} />
+            </FieldGroup>
+          ))}
+        </>
+      )} />
   )
   // Days per interval (user, 2026-11-27: "1 day for 5 minute, 5 days ..."): its own item,
   // first in the Studies panel; it was at the bottom of Volume Profile's settings.
@@ -3947,16 +4128,27 @@ export function CandlestickChart({
       { key: "events", label: "Economic events", aria: "Show economic events", checked: eventsOn, onChange: setEventsOn,
         summary: ss.events.medium ? "High + medium impact" : "High impact only", settings: <EventsSettings />,
         title: "FOMC, CPI, NFP and the like, marked on the chart" },
-      { key: "vwap", label: "VWAP", aria: "Show VWAP", checked: vwapOn, onChange: setVwapOn,
+      { key: "vwap", label: "VWAP", aria: "Show VWAP", checked: vwapSwitch, onChange: setVwapOn,
         title: `Deviations ${vwapLevels.map((l) => `±${l.toFixed(1)}`).join(" ") || "none"}`,
         summary: `Bands ${vwapLevels.map((l) => `±${l}`).join(" ") || "none"} · resets each session`,
         settings: vwapSettings, settingsLabel: "VWAP settings" },
       ...(["ema9", "ema20", "ema50"] as const).map((k) => {
         const n = k.slice(3)
+        const set = ss[k]
         return { key: k, label: `EMA ${n}`, aria: `Show EMA ${n}`, checked: emaOn[k],
-                 onChange: (on: boolean) => setEmaOn((s) => ({ ...s, [k]: on })), title: `${n}-period EMA line on price` }
+                 onChange: (on: boolean) => setEmaOn((s) => ({ ...s, [k]: on })), title: `${n}-period EMA line on price`,
+                 summary: `Length ${set.length} · ${set.source}${set.offset ? ` · offset ${set.offset}` : ""}`, settings: <EmaSettings k={k} />, settingsLabel: `EMA ${n} settings` }
       }),
-      { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterOn, onChange: setEmaClusterOn,
+      { key: "ribbon", label: "EMA ribbon", aria: "Show EMA ribbon", checked: ribbonOn, onChange: setRibbonOn,
+        title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
+      ...(onLevelsShown ? [{ key: "keylevels", label: "Key levels", aria: "Show key levels", checked: levelsOn, onChange: setLevelsOn,
+        title: "Previous day high / low, week open, overnight high / low, and when price reached each",
+        note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),
+      ...(onTrendShown ? [{ key: "trend", label: "All timeframes", aria: "Show all timeframes", checked: trendOn, onChange: setTrendOn,
+        title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
+      { key: "boxes", label: "Trade boxes", aria: "Show trade boxes", checked: boxesOn, onChange: setBoxesOn,
+        title: "Each trade from entry to exit: green won, red lost, with its points" },
+      { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterSwitch, onChange: setEmaClusterOn,
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
       { key: "composite", label: "Composite", aria: "Show Composite", checked: compositeOn, onChange: setCompositeOn,
@@ -3993,14 +4185,14 @@ export function CandlestickChart({
     ] },
     // Its own named setting (user, 2026-11-30: not everything in one window).
     { title: "Order Flow", items: [
-          { key: "delta", label: "Volume Delta", aria: "Show Volume Delta", checked: deltaOn, onChange: setDeltaOn,
+          { key: "delta", label: "Volume Delta", aria: "Show Volume Delta", checked: deltaSwitch, onChange: setDeltaOn,
             title: `Buyers − sellers per candle; strong past ±${ss.delta.filter}%`,
             summary: `Strong past ±${ss.delta.filter}%`, settings: <DeltaSettings /> },
-          { key: "cvd", label: "Cumulative Volume Delta", aria: "Show Cumulative Volume Delta", checked: cvdOn,
+          { key: "cvd", label: "Cumulative Volume Delta", aria: "Show Cumulative Volume Delta", checked: cvdSwitch,
             onChange: setCvdOn, title: "Running total; restarts 6 PM, midnight, 8 AM ET",
-            summary: `${cvdStyle === "bars" ? "Bars" : "Line"} · restarts 6 PM, 12 AM, 8 AM ET`,
+            summary: `${{ bars: "Bars", line: "Line", two: "Gold / red" }[cvdStyle]} · restarts 6 PM, 12 AM, 8 AM ET`,
             settings: <CvdSettings style={cvdStyle} onStyle={setCvdStyle} /> },
-          { key: "div", label: "CVD Divergence", aria: "Show CVD Divergence", checked: divOn, onChange: setDivOn,
+          { key: "div", label: "CVD Divergence", aria: "Show CVD Divergence", checked: divSwitch, onChange: setDivOn,
             title: `Price vs CVD at consecutive ${ss.div.swings} Leg highs / lows; under ${ss.div.minStrength} not shown, over ${ss.div.strongAbove} strong`,
             summary: `${ss.div.swings} Leg swings · min ${ss.div.minStrength} · strong > ${ss.div.strongAbove}`,
             settings: <DivergenceSettings />,
@@ -4010,6 +4202,9 @@ export function CandlestickChart({
             summary: "1h or 30m, and 15m, 5m, 1m · 10 Leg",
             note: !clusterOn ? null : cvdClusters === "missing" ? "Needs 1-minute data for this run." : !cvdClusters ? "Loading the timeframes…"
               : `${cvdClusterList.length} on this chart${cvdClusters.from_day ? ` since ${cvdClusters.from_day}` : ""}${cvdClusterList.length ? `; newest ${cvdClusterList.at(-1)!.side} at ${cursorTimeLabel(cvdClusterList.at(-1)!.t)}` : ""}.` }] : []),
+          ...(onClusterShown ? [{ key: "checklist", label: "Parameter checklist", aria: "Show parameter checklist", checked: clusterOn && !checklistOff,
+            onChange: (on: boolean) => { setChecklistOff(!on); if (on) setClusterOn(true) },
+            title: "The nine parameters of the CVD Cluster and its timeframes, as a table in Chart Values" }] : []),
     ] },
   ]
 
@@ -4186,31 +4381,44 @@ export function CandlestickChart({
             if (n.startsWith("row:")) toggleFold(n.slice(4))
           }}
         />
+        {clusterOn && cvdClusterList.length > 0 && (
+          <div className="clt-nav" role="group" aria-label="CVD clusters">
+            <button type="button" aria-label="Earlier cluster" disabled={shownCluster === cvdClusterList[0]} onClick={() => stepCluster(-1)}>‹</button>
+            <span>{shownCluster ? `Cluster ${cvdClusterList.indexOf(shownCluster) + 1} of ${cvdClusterList.length}` : `${cvdClusterList.length} cluster${cvdClusterList.length === 1 ? "" : "s"}`}</span>
+            <button type="button" aria-label="Later cluster" disabled={shownCluster === cvdClusterList.at(-1)} onClick={() => stepCluster(1)}>›</button>
+          </div>
+        )}
         <RowResizeHandles hostRef={plotHostRef}
                           rows={[{ name: "price", axis: "y", weight: rowWeightList[0], folded: false },
                                  ...indicatorRows.map((r, k) => ({ name: r, axis: `y${suffixOf(r)}`, weight: rowWeightList[k + 1], folded: isFolded(r) }))]}
                           onResize={(w) => setRowWeights((o) => ({ ...o, ...w }))} onReset={() => setRowWeights({})} />
         <ChartCrosshair hostRef={plotHostRef} bars={bars} rows={readoutRows} interval={interval} swingSpans={swingSpans}
                         zone={zoneOffset ? zoneShort(zoneOffset) : undefined}
-                        swingPoints={swingPointInfo} candleTimes={candleTimes} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox} cvdClusterBox={cvdClusterBox}
+                        swingPoints={swingPointInfo} candleTimes={candleTimes} divergenceBox={divergenceBox} boxExtras={boxExtras} emaClusterBox={emaClusterBox} compositeBox={compositeBox} cvdClusterBox={cvdClusterBox} trendBox={trendBox} checklistBox={checklistBox}
                         volumeAxis={volRow ? `y${suffixOf("vol")}` : undefined}
                         panel={dataPanelOpen ? dataPanelEl : null} />
         </div>
         </div>
         {dataPanelOpen ? (
-          <aside className="chart-data-panel" aria-label="Data panel">
+          <aside className="chart-data-panel" aria-label="Chart Values">
             <header>
-              <span>Data</span>
-              <button type="button" onClick={() => setDataPanelOpen(false)} aria-label="Fold the data panel" title="Fold the data panel">
+              <span>Chart Values</span>
+              <button type="button" onClick={() => setDataPanelOpen(false)} aria-label="Fold the chart values" title="Fold the chart values">
                 <ChevronRight className="h-4 w-4" aria-hidden />
               </button>
             </header>
+            {clusterOn && (
+              <label className="chk-switch">
+                <span>Parameter checklist</span>
+                <input type="checkbox" role="switch" aria-label="Parameter checklist" checked={!checklistOff} onChange={(e) => setChecklistOff(!e.target.checked)} />
+              </label>
+            )}
             <div ref={setDataPanelEl} className="cdp-scroll" />
           </aside>
         ) : (
           <button type="button" className="chart-data-tab" onClick={() => setDataPanelOpen(true)}
-                  aria-label="Open the data panel" title="Open the data panel">
-            <ChevronLeft className="h-4 w-4" aria-hidden /><span>Data</span>
+                  aria-label="Open the chart values" title="Open the chart values">
+            <ChevronLeft className="h-4 w-4" aria-hidden /><span>Chart Values</span>
           </button>
         )}
       </div>

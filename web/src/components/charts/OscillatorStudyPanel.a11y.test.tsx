@@ -34,12 +34,21 @@ describe("Oscillator settings", () => {
     },
   )
 
-  it("MFI length and levels can be changed, kept in range, and Reset puts them back", () => {
+  it("MFI length and levels: kept in range, applied only on Ok; Defaults then Ok puts them back", () => {
     render(<OscillatorStudyPanel study="mfi" />)
     fireEvent.change(screen.getByLabelText("MFI length"), { target: { value: "14" } })
     fireEvent.change(screen.getByLabelText("overbought"), { target: { value: "250" } })
-    expect(useStudySettings.getState().s.mfi).toMatchObject({ length: 14, overbought: 100 })
-    fireEvent.click(screen.getByRole("button", { name: /Reset/ }))
     expect(useStudySettings.getState().s.mfi).toEqual(DEFAULT_STUDY_SETTINGS.mfi)
+    fireEvent.click(screen.getByRole("button", { name: "Ok" }))
+    expect(useStudySettings.getState().s.mfi).toMatchObject({ length: 14, overbought: 100 })
+    fireEvent.click(screen.getByRole("button", { name: "Defaults" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ok" }))
+    expect(useStudySettings.getState().s.mfi).toEqual(DEFAULT_STUDY_SETTINGS.mfi)
+  })
+  it("Cancel drops what was typed", () => {
+    render(<OscillatorStudyPanel study="rsi13" />)
+    fireEvent.change(screen.getByLabelText("RSI(13) length"), { target: { value: "20" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect((screen.getByLabelText("RSI(13) length") as HTMLInputElement).valueAsNumber).toBe(13)
   })
 })

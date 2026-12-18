@@ -27,6 +27,8 @@ export interface ReadoutLine {
   bullet?: boolean
   /** A table row: these cells in fixed columns instead of label / value; `header` for the column names. */
   cells?: string[]
+  /** A colour per cell; without one, zeros are grey, minus red and the rest green. */
+  cellColors?: (string | undefined)[]
   header?: boolean
 }
 

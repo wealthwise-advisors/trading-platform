@@ -36,6 +36,7 @@ import { FlaskConical, FlaskRound,
 import { DivergencesTable } from "@/components/tables/DivergencesTable"
 import { useTimeframeDivergences } from "@/features/backtest/useTimeframeDivergences"
 import { ClustersTable } from "@/components/tables/ClustersTable"
+import { useKeyLevels, useTimeframeTrend } from "@/features/backtest/useChartContext"
 import { useCvdClusters } from "@/features/backtest/useCvdClusters"
 import { useCompositeBars } from "@/features/backtest/useCompositeBars"
 import { MultiChartGrid } from "@/features/backtest/MultiChartGrid"
@@ -196,6 +197,10 @@ export function ResultsPage() {
   const cvdClusters = useCvdClusters(backtestId ?? undefined, summaryQ.data?.timeframe, { dev3, dev10 },
                                      clusterShown || resultsTab === "divergences",
                                      summaryQ.data?.data_source !== "synthetic")
+  const [levelsShown, setLevelsShown] = useState(false)
+  const [trendShown, setTrendShown] = useState(false)
+  const keyLevelsQ = useKeyLevels(backtestId ?? undefined, levelsShown)
+  const trendQ = useTimeframeTrend(backtestId ?? undefined, { dev3, dev10 }, trendShown)
   // Sir's Composite on the chart: the ten composite timeframes, loaded only while the study is on.
   const [compositeShown, setCompositeShown] = useState(false)
   const compositeBars = useCompositeBars(backtestId ?? undefined, summaryQ.data?.timeframe, compositeShown,
@@ -471,6 +476,10 @@ export function ResultsPage() {
                         onDivergenceShown={setDivShown}
                         cvdClusters={cvdClusters}
                         onClusterShown={setClusterShown}
+                        keyLevels={keyLevelsQ.data}
+                        onLevelsShown={setLevelsShown}
+                        timeframeTrend={trendQ.data}
+                        onTrendShown={setTrendShown}
                         compositeBars={compositeBars}
                         compositeOpen={(s.session_start ?? "18:00").slice(0, 5)}
                         onCompositeShown={setCompositeShown}

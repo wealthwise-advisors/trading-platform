@@ -221,6 +221,12 @@ export interface ZigZagPoint {
   structure?: string
 }
 
+/** A level everyone watches, on one trading day; `taken`: the minute price reached it. */
+export interface KeyLevel { name: string; price: number; from: string; to: string; taken: string | null }
+
+/** One end of a divergence: the minute of the low / high, and CVD at its candle's last minute. */
+export interface CvdClusterEnd { t: string; price: number; cvd_t: string; cvd: number }
+
 export interface CvdCluster {
   side: "Buy" | "Sell"
   /** The 1-minute low / high and its price. */
@@ -231,6 +237,18 @@ export interface CvdCluster {
   /** Its last candle has closed; one minute after, entry is looked at. */
   closed: string
   enter: string
+  /** Sir's stop: 6 points beyond its low (high for a Sell). */
+  stop: number
+  /** The nine parameters at the entry -- or, without one, when most of them agreed -- and that minute. */
+  checks: { name: string; need: string; value: string; ok: boolean }[]
+  checked?: string
+  /** Sir's entry and exit (18 Dec 2026); null with `waiting` saying what never came. */
+  trade: { enter: string; entry: number; stop: number; exit: string; exit_price: number; why: string; points: number; best: number; open: boolean } | null
+  waiting: string | null
+  /** The last swing point against it, and when a minute closed beyond it. */
+  structure: { t: string; price: number; broken: string | null } | null
+  /** Each timeframe's divergence, biggest first. */
+  divergences: { tf: string; from: CvdClusterEnd; to: CvdClusterEnd }[]
 }
 
 export interface CvdClusterResponse {

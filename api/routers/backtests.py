@@ -14,6 +14,7 @@ from src.data.csv_provider import CSVDataProvider
 from src.data.sample_data import generate_sample_data
 from src.data.resample import (ALL_TIMEFRAMES, BAR_DAYS, TF_MINUTES, bar_anchor, bars_are_daily_or_longer,
                                is_daily_or_longer, resample_ohlcv, with_minute_price)
+from src.data.econ_calendar import events_between
 from src.data.stream_hub import hub as stream_hub
 from src.data.warmup import load_warmup
 from src.backtesting.engine import BacktestEngine
@@ -22,8 +23,10 @@ from src.backtesting.live_signals import LiveSignalRunner
 from src.backtesting.monte_carlo import monte_carlo
 from src.analysis.candlestick_patterns import detect_candlestick_patterns
 from src.analysis.chart_patterns import find_chart_patterns
+from src.analysis.cluster_checks import add_trades
 from src.analysis.cvd_cluster import find_clusters, trading_day
 from src.analysis.indicators import with_minute_delta
+from src.analysis.key_levels import key_levels
 from src.analysis.elliott_wave import (
     DEFAULT_RATIO,
     DEFAULT_SCALES,
@@ -527,6 +530,22 @@ CLUSTER_DAYS = 10
 def get_cvd_clusters(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Query(0.0010), user=PROTECTED):
     """Sir's CVD divergence clusters, as each was seen at the minute it completed."""
     stored = _get_or_404(backtest_id, user)
+    minutes, from_day = _closed_minutes(stored)
+    clusters = find_clusters(minutes, dev_10, dev_3, stored.cluster_cache)
+    now = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+    running = stored.data_source == "schwab" and not minutes.empty and now - minutes.index[-1] < timedelta(minutes=5)
+    quiet: list[datetime] = []
+    if clusters:
+        # Sir: no new trade from 5 minutes before to 10 after a 3-star release.
+        quiet = [datetime.fromisoformat(e["at"]) for e in events_between(minutes.index[0].to_pydatetime(), minutes.index[-1].to_pydatetime(), "high")]
+    return {"clusters": add_trades(clusters, minutes, _warmup(stored, "1m"), stored.session_start, dev_10, dev_3, live=running,
+                                   quiet=lambda t: any(e - timedelta(minutes=5) <= t <= e + timedelta(minutes=10) for e in quiet), cache=stored.cluster_cache),
+            "from_day": from_day}
+
+
+def _closed_minutes(stored) -> tuple[pd.DataFrame, str | None]:
+    """The run's closed 1-minute bars with their Delta, its newest CLUSTER_DAYS days; and the first of
+    those days when some were left out."""
     r = stored.results
     live, now = stored.data_source == "schwab", datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
     if live and r.timeframe != "1m" and stored.minutes is not None and not stored.minutes.empty \
@@ -543,8 +562,57 @@ def get_cvd_clusters(backtest_id: str, dev_3: float = Query(0.0005), dev_10: flo
     shown = days.unique()[-CLUSTER_DAYS:]
     if len(shown):
         minutes = minutes[days >= shown[0]]
-    return {"clusters": find_clusters(minutes, dev_10, dev_3, stored.cluster_cache),
-            "from_day": shown[0].date().isoformat() if len(shown) < len(days.unique()) else None}
+    return minutes, shown[0].date().isoformat() if len(shown) < len(days.unique()) else None
+
+
+@router.get("/{backtest_id}/key-levels")
+def get_key_levels(backtest_id: str, user=PROTECTED):
+    """Previous day high / low, week open, night high / low for each day of the run, and when each was reached."""
+    stored = _get_or_404(backtest_id, user)
+    minutes, _ = _closed_minutes(stored)
+    if minutes.empty:
+        return []
+    first = trading_day(minutes.index)[0]
+    if "levels" not in stored.warm:
+        r = stored.results
+        try:
+            # Every minute of the day, whatever session the run shows, from the week before its first day.
+            provider = _build_provider(stored.data_source, r.symbol, "1m", r.start_date.date(), r.end_date.date(),
+                                       get_contract_spec(r.symbol), session_start=None)
+            stored.warm["levels"] = provider.load(r.symbol, (first - timedelta(days=8)).to_pydatetime(),
+                                                  (minutes.index[-1]).to_pydatetime(), "1m")
+        except Exception as exc:  # no earlier minutes (demo data, signed out): the levels they give are left out
+            logger.debug(f"no minutes before {first} for the key levels: {exc}")
+            stored.warm["levels"] = pd.DataFrame()
+    cols, before = ["open", "high", "low", "close"], stored.warm["levels"]
+    if not before.empty:
+        minutes = pd.concat([before.loc[~before.index.isin(minutes.index), cols], minutes[cols]]).sort_index()
+    return key_levels(minutes, first)
+
+
+#: The timeframes of the cluster, and what sir reads on each: EMA order, RSI 13, VWAP, the last 10 Leg point.
+TREND_TIMEFRAMES = ("1m", "5m", "15m", "30m", "1h")
+
+
+@router.get("/{backtest_id}/timeframe-trend")
+def get_timeframe_trend(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Query(0.0010), user=PROTECTED):
+    """Per timeframe, at each candle's close: EMA 9 / 20 / 50 order (1, -1, 0), RSI 13, close against VWAP, and the swing points."""
+    stored = _get_or_404(backtest_id, user)
+    out = {}
+    for tf in TREND_TIMEFRAMES:
+        df = _as_timeframe(stored, tf)
+        p, step = serializers.price_data_to_response(df, stored.session_start, warmup=_warmup(stored, tf)), timedelta(minutes=_tf_minutes(tf))
+        i = p["indicators"]
+        ends = [(datetime.fromisoformat(b["t"]) + step).isoformat() for b in p["bars"]]
+        out[tf] = {
+            "t": ends, "rsi13": i["rsi13"],
+            "ema": [None if None in (a, m, z) else 1 if a > m > z else -1 if a < m < z else 0
+                    for a, m, z in zip(i["ema9"], i["ema20"], i["ema50"], strict=True)],
+            "vwap": [None if v is None else 1 if b["c"] > v else -1 for b, v in zip(p["bars"], i["vwap"], strict=True)],
+            "swing": [{"t": (datetime.fromisoformat(z["t"]) + step).isoformat(), "s": z["structure"]}
+                      for z in serializers.zigzag_to_records(df, dev_3, dev_10)["zigzag_10"]],
+        }
+    return out
 
 
 @router.get("/{backtest_id}/elliott-wave", response_model=ElliottWaveResponse)

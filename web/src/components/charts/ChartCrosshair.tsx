@@ -5,6 +5,8 @@
 // CandlestickChart and redraw the plot on every pixel. pointer-events are off
 // throughout, so panning, zooming and marker hovers go straight to Plotly.
 
+import type { Checklist } from "@/lib/checklist"
+import { ChecklistTable } from "./ChecklistTable"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { compactReadout, cursorTimeLabel, measureLabel, nearestBarIndex, readoutLines, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
@@ -42,7 +44,7 @@ interface Reading {
     time: { top: number; text: string }
     dots: { x: number; y: number; color: string }[]
   }
-  boxes: { axis: string; title: string; top: number; lines: ReadoutLine[]; onRight: boolean; titleColor?: string;
+  boxes: { axis: string; title: string; top: number; lines: ReadoutLine[]; list?: Checklist; onRight: boolean; titleColor?: string;
            width?: number; beside?: number }[]
 }
 /** Every section of the Data Window is one width, so it reads as one panel. */
@@ -55,7 +57,7 @@ function layoutKey(axis: string) {
 // Swing labels (3 Leg "liv") in a face whose "l" has a tail: in the UI font it read as "Iiv" (2026-12-13).
 const numeralFont = (s: string) => (/\bLeg\b/.test(s) ? { fontFamily: "Trebuchet MS, Consolas, monospace" } : undefined)
 
-export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox }: {
+export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swingSpans = [], swingPoints = [], candleTimes = [], zone, panel, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox, trendBox, checklistBox }: {
   hostRef: RefObject<HTMLDivElement | null>
   /** The data panel beside the chart (2026-11-29). Given, the sections render there, fixed, and
    *  show the latest bar when the mouse is off the chart; absent, they float over the chart. */
@@ -81,7 +83,12 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   /** Sir's Composite for the session of candle i (null outside one). */
   compositeBox?: (i: number) => { title: string; lines: ReadoutLine[] } | null
   /** CVD Cluster on: the one at or last before the bar at time t. */
-  cvdClusterBox?: (t: string) => { title: string; color?: string; lines: ReadoutLine[] }
+  /** The timeframe table on: what each timeframe said when the bar at time t closed. */
+  trendBox?: (t: string) => { title: string; lines: ReadoutLine[] }
+  /** The Parameter checklist of the cluster at or before the bar at time t. */
+  checklistBox?: (t: string) => Checklist | null
+  /** With a cluster, its tables (`lists`) instead of lines. */
+  cvdClusterBox?: (t: string) => { title: string; color?: string; lines: ReadoutLine[]; lists?: Checklist[] }
 }) {
   const [reading, setReading] = useState<Reading | null>(null)
   // ← / → pin a candle in the Data panel and step it; Esc or a click on the chart lets go (2026-11-30).
@@ -94,11 +101,11 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
   // Shift + drag measures; gone on release, so nothing is left on the chart.
   const [measure, setMeasure] = useState<{ x0: number; y0: number; x1: number; y1: number; up: boolean; lines: [string, string] } | null>(null)
   // The latest props without re-binding the mouse listeners on each render.
-  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox })
+  const latest = useRef({ bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox, trendBox, checklistBox })
   // Set during render, not after it: the Data panel builds its sections in this render, and a
   // timeframe switch keeps this component mounted -- an index from the new bars into the old
   // ones crashed the page (2026-11-30).
-  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox }
+  latest.current = { bars, rows, volumeAxis, swingSpans, swingPoints, candleTimes, zone, divergenceBox, boxExtras, emaClusterBox, compositeBox, cvdClusterBox, trendBox, checklistBox }
   // A swing's box lines, worked out once per swing per dataset, not per pixel.
   const swingCache = useRef<{ bars: OHLCVRecord[] | null; byKey: Map<string, ReadoutLine[]> }>({ bars: null, byKey: new Map() })
   // Bar times in the axis's own units, worked out once per dataset.
@@ -120,8 +127,14 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
     if (ema?.lines.length) boxes.splice(1, 0, { axis: "ema", title: ema.title, top: 0, lines: ema.lines, onRight: false })
     const comp = latest.current.compositeBox?.(i)
     if (comp) boxes.splice(1, 0, { axis: "composite", title: comp.title, top: 0, lines: comp.lines, onRight: false })
+    const trend = latest.current.trendBox?.(bar.t)
+    if (trend) boxes.splice(1, 0, { axis: "trend", title: trend.title, top: 0, lines: trend.lines, onRight: false, width: SWING_BOX_WIDTH })
     const cluster = latest.current.cvdClusterBox?.(bar.t)
-    if (cluster) boxes.push({ axis: "cluster", title: cluster.title, top: 0, lines: cluster.lines, onRight: false, titleColor: cluster.color, width: SWING_BOX_WIDTH })
+    // The candle itself comes first (user, 2026-12-18: "where are the OHLC values?").
+    if (cluster?.lists) boxes.splice(1, 0, ...cluster.lists.map((list, k) => ({ axis: `cluster${k}`, title: list.head[0], top: 0, lines: [], list, onRight: false, width: SWING_BOX_WIDTH })))
+    else if (cluster) boxes.splice(1, 0, { axis: "cluster", title: cluster.title, top: 0, lines: cluster.lines, onRight: false, titleColor: cluster.color, width: SWING_BOX_WIDTH })
+    const list = latest.current.checklistBox?.(bar.t)
+    if (list) boxes.splice(1, 0, { axis: "checklist", title: list.head[0], top: 0, lines: [], list, onRight: false, width: SWING_BOX_WIDTH })
     const div = latest.current.divergenceBox?.(bar.t)
     if (div) boxes.push({ axis: "div", title: div.title, top: 0, lines: div.lines, onRight: false, titleColor: div.color, width: SWING_BOX_WIDTH })
     const sw = swingAt(swingSpans, bar.t)
@@ -378,7 +391,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
     </>
   )
 
-  const renderBox =(box: Reading["boxes"][number]) => (
+  const renderBox = (box: Reading["boxes"][number]) => box.list ? <ChecklistTable key={box.axis} list={box.list} /> : (
         <div key={box.axis} data-testid={`chart-readout-${box.axis}`}
              className="cdp-box rounded-md"
              style={panel ? undefined : {
@@ -404,7 +417,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
                             ...(l.header ? { color: "#9ca3af", borderBottom: "1px solid rgba(148,163,184,0.28)", paddingBottom: 2, marginBottom: 2 } : {}) }}>
                 {l.cells.map((c, k) => (
                   <span key={k} style={{ textAlign: k ? "right" : "left",
-                                         ...(!l.header && k ? (c === "0" ? { color: "#64748b" } : { color: "#22c55e", fontWeight: 600 }) : {}) }}>{c}</span>
+                                         ...(l.cellColors?.[k] ? { color: l.cellColors[k], fontWeight: 600 } : !l.header && k ? (c === "0" || c === "–" ? { color: "#64748b" } : { color: c.startsWith("−") ? "#ef4444" : "#22c55e", fontWeight: 600 }) : {}) }}>{c}</span>
                 ))}
               </div>
             ) : l.kind === "heading" ? (
@@ -437,8 +450,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
           <div data-testid="chart-data-window" className="cdp-list" data-live={live}>
             {/* One short line: the Esc hint is in the hover, it wrapped the pill onto two lines (2026-12-03). */}
             <div className="cdp-status" title={live === "pinned" || live === "rested" ? "Esc to clear" : undefined}><i aria-hidden />
-              {live === "pinned" ? "Pinned" : live === "cursor" ? "At the cursor"
-                : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)}` : "Latest bar"}
+              {live === "pinned" ? "Pinned" : live === "cursor" ? "Candle at the cursor"
+                : live === "rested" ? `Stopped at ${cursorTimeLabel(bars[restI].t)}` : "Latest candle"}
             </div>
             {shown.map(renderBox)}
           </div>,

@@ -38,7 +38,7 @@ export interface StudyItem {
 
 export interface StudyGroup { title: string; items: StudyItem[] }
 /** How the CVD row is drawn: bars (sir, 2026-11-27) or the original line. */
-export type CvdStyle = "bars" | "line"
+export type CvdStyle = "bars" | "line" | "two"
 
 function countOn(items: StudyItem[]): number {
   return items.reduce((n, i) => n + (i.children ? countOn(i.children) : i.checked && !i.noSwitch ? 1 : 0), 0)

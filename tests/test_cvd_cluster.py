@@ -38,9 +38,16 @@ def highs(table):
 
 
 def test_buy_on_all_five(points):
-    assert cc.find_clusters(minutes()) == [{
+    got = cc.find_clusters(minutes())
+    ends = got[0].pop("divergences")
+    assert got == [{
         "side": "Buy", "t": f"{DAY}T08:43:00", "price": 95.0, "score": 12.0, "tfs": ["1h", "30m", "15m", "5m", "1m"],
         "closed": f"{DAY}T09:00:00", "enter": f"{DAY}T09:01:00"}]
+    # Both ends of each line: the minute of the low, and CVD at its candle's close (10 a minute from 6 PM).
+    assert [d["tf"] for d in ends] == ["1h", "30m", "15m", "5m", "1m"]
+    assert ends[0]["from"] == {"t": f"{DAY}T05:00:00", "price": 100.0, "cvd_t": f"{DAY}T05:59:00", "cvd": 7200.0}
+    assert ends[0]["to"] == {"t": f"{DAY}T08:00:00", "price": 95.0, "cvd_t": f"{DAY}T08:59:00", "cvd": 9000.0}
+    assert ends[-1]["to"] == {"t": f"{DAY}T08:43:00", "price": 95.0, "cvd_t": f"{DAY}T08:43:00", "cvd": 8840.0}
 
 
 def test_sell_is_the_mirror(points):

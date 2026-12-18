@@ -1657,17 +1657,17 @@ export function ReplayPage() {
       onChange: (on) => showCols(["Order flow"], on),
       children: [
         { key: "gdelta", label: "Volume Delta · Delta %", aria: "Volume Delta", checked: true, onChange: () => {}, noSwitch: true,
-          summary: `Strong past ±${deltaSet.filter}%`, settingsLabel: "Volume Delta settings", settings: <DeltaSettings /> },
+          summary: `Strong past ±${deltaSet.filter}%`, settingsLabel: "Volume Delta settings", settings: <DeltaSettings noVisibility /> },
         { key: "gcvd", label: "CVD", aria: "CVD", checked: true, onChange: () => {}, noSwitch: true,
           summary: "Restarts 6 PM, 12 AM, 8 AM ET" },
         { key: "gdiv", label: "CVD Divergence", aria: "CVD Divergence", checked: true, onChange: () => {}, noSwitch: true,
           summary: `10 Leg swings · min ${divSet.minStrength} · strong > ${divSet.strongAbove}`, settingsLabel: "CVD Divergence settings",
-          settings: <DivergenceSettings /> },
+          settings: <DivergenceSettings noVisibility /> },
       ] },
     { key: "ema", label: "EMA Cluster", aria: "Show EMA Cluster column", checked: colsOn(["EMA Cluster"]),
       onChange: (on) => showCols(["EMA Cluster"], on),
       summary: `/ES 1m–1h: zones by ${emaSet.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`,
-      settingsLabel: "EMA Cluster settings", settings: <EmaClusterSettings /> },
+      settingsLabel: "EMA Cluster settings", settings: <EmaClusterSettings noVisibility /> },
   ] }]
   /** "X vs Avg" header: the name, and the average it measures from in brackets. */
   const vsAvgHeader = (name: string, average: number | null, title: string) => (

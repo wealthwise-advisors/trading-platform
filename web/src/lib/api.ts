@@ -9,12 +9,13 @@ import type { AlertEvent } from "@/lib/alertEvents"
 
 import type {
   StrategyMeta, DataSourceMeta, SymbolMeta, BacktestRequest, BacktestSummary, OrderTicket,
-  TradeRecord, PriceDataResponse, EquityPoint, ZigZagResponse, CvdClusterResponse, WinLoss,
+  TradeRecord, PriceDataResponse, EquityPoint, ZigZagResponse, CvdClusterResponse, KeyLevel, WinLoss,
   CandlestickPatternRecord, ChartPatternRecord, MonthlyReturns,
   ReplayCreateRequest, ReplayCreateResponse, SchwabStatus,
   OptimizeRequest, OptimizeResponse, ElliottWaveResponse, QuotesResponse,
   LiveStatus, LiveStartRequest, OHLCVRecord,
 } from "./types"
+import type { TrendSeries } from "./chartDesigns"
 import type { ChartExportSettings } from "./chartExportSettings"
 
 const BASE = "/api"
@@ -192,6 +193,9 @@ export const api = {
   /** Sir's CVD divergence clusters, as each was seen when it completed. */
   getCvdClusters: (id: string, dev3: number, dev10: number) =>
     request<CvdClusterResponse>(`/backtests/${id}/cvd-clusters?dev_3=${dev3}&dev_10=${dev10}`, { timeoutMs: LONG_TIMEOUT_MS }),
+  getKeyLevels: (id: string) => request<KeyLevel[]>(`/backtests/${id}/key-levels`, { timeoutMs: LONG_TIMEOUT_MS }),
+  getTimeframeTrend: (id: string, dev3: number, dev10: number) =>
+    request<Record<string, TrendSeries>>(`/backtests/${id}/timeframe-trend?dev_3=${dev3}&dev_10=${dev10}`, { timeoutMs: LONG_TIMEOUT_MS }),
   // Elliott Wave. The three params are the pivot ladder's D-13 values -- the
   // only knobs the backend actually exposes. Defaults intentionally omitted so
   // the server's own defaults apply and the two cannot drift (SRS FR-1e.4).

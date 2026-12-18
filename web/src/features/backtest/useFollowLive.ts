@@ -35,8 +35,10 @@ export function useFollowLive(backtestId: string | null | undefined, dataSource:
           if (fresh.bars.length !== zigBars || Date.now() - zigAt >= FOLLOW_POLL_MS) {
             zigAt = Date.now(); zigBars = fresh.bars.length
             void queryClient.invalidateQueries({ queryKey: ["backtest", backtestId, "zigzag"] })
-            // Refetched only while the CVD Cluster is shown.
-            void queryClient.invalidateQueries({ queryKey: ["backtest", backtestId, "cvd-cluster"] })
+            // Refetched only while their study is on.
+            for (const key of ["cvd-cluster", "key-levels", "timeframe-trend"]) {
+              void queryClient.invalidateQueries({ queryKey: ["backtest", backtestId, key] })
+            }
           }
           // Sir's Composite on the live chart: its ten timeframes reload on each new bar (only
           // refetched while the study is on -- an unused query is just marked stale).

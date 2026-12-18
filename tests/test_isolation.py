@@ -116,8 +116,8 @@ def test_every_backtest_route_serves_the_workspaces_own_result(client, workspace
         # A wrong owner would be a 404, which is what this sweep exists to catch.
         if path.endswith("/monte-carlo") and r.status_code == 400 and "at least 2 trades" in r.text:
             continue
-        # The CVD clusters need minutes, which the demo fixture has not got: found, and said so.
-        if path.endswith("/cvd-clusters") and r.status_code == 422 and "demo data" in r.text:
+        # These need minutes, which the demo fixture has not got: found, and said so.
+        if path.endswith(("/cvd-clusters", "/key-levels", "/timeframe-trend")) and r.status_code == 422 and "demo data" in r.text:
             continue
         if r.status_code != 200:
             broken.append(f"{method} {path} -> {r.status_code}")

@@ -174,11 +174,16 @@ test("VWAP starts with +/-1 and +/-2 drawn, and other levels are optional", asyn
   await expect(level(0.5)).toHaveAttribute("aria-pressed", "false")
   await expect.poll(bands).toBe(4)
 
+  // Changes wait for Ok (2026-12-18, TradingView's tabs).
+  const ok = page.getByRole("button", { name: "Ok", exact: true })
   await level(0.5).click()
+  await expect.poll(bands).toBe(4)
+  await ok.click()
   await expect.poll(bands).toBe(6)
 
   // Put it back, so later tests see the shipped default.
   await level(0.5).click()
+  await ok.click()
   await expect.poll(bands).toBe(4)
   await page.keyboard.press("Escape")
 })
@@ -592,7 +597,7 @@ test("the data panel sits beside the chart, stays put while hovering, and folds 
   await openApp(own)
   await runBacktest(own)
   await waitForChartSettled(own)
-  const panel = own.getByLabel("Data panel", { exact: true })
+  const panel = own.getByLabel("Chart Values", { exact: true })
   await expect(panel).toBeVisible()
   const plot = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
   const place = async () => (await own.getByTestId("chart-data-window").boundingBox())!
@@ -603,7 +608,7 @@ test("the data panel sits beside the chart, stays put while hovering, and folds 
     expect((await place()).x).toBeGreaterThanOrEqual(plot.x + plot.width)
   }
   const widthBefore = plot.width
-  await own.getByRole("button", { name: "Fold the data panel" }).click()
+  await own.getByRole("button", { name: "Fold the chart values" }).click()
   await expect(panel).toHaveCount(0)
   await expect.poll(async () => (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!.width).toBeGreaterThan(widthBefore + 150)
   // Folded: one line of live values per row, in fixed places, following the cursor's bar.
@@ -622,7 +627,7 @@ test("the data panel sits beside the chart, stays put while hovering, and folds 
   const b = await rsiAt(0.85), xb = await chipBox()
   expect(a).not.toBe(b)
   expect(Math.abs(xa - xb)).toBeLessThan(80)
-  await own.getByRole("button", { name: "Open the data panel" }).click()
+  await own.getByRole("button", { name: "Open the chart values" }).click()
   await expect(panel).toBeVisible()
   await own.close()
 })
@@ -984,7 +989,10 @@ test("Studies window: search, ⓘ explanations, line style, and settings saved t
   await expect(win.getByText("Bars the money flow is summed over")).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(win).toBeVisible()                                      // the first Escape closed only the ⓘ
+  // Line style is on the Style tab and waits for Ok (2026-12-18).
+  await win.getByRole("tab", { name: "Style" }).click()
   await win.getByRole("radio", { name: "Dotted" }).click()
+  await win.getByRole("button", { name: "Ok", exact: true }).click()
   await expect.poll(() => page.evaluate(() => (document.querySelector(".js-plotly-plot") as any).data
     .find((d: any) => d.name === "MoneyFlowIndex")?.line?.dash)).toBe("dot")
   const [download] = await Promise.all([page.waitForEvent("download"), win.getByRole("button", { name: "Export" }).click()])
@@ -1360,7 +1368,7 @@ test("the data panel keeps the candle the cursor stopped on, while the mouse goe
   await own.waitForTimeout(700)                            // stopped on this candle
   const stopped = await stamp()
   // Straight across the later candles and into the panel, quickly.
-  const panel = (await own.getByLabel("Data panel", { exact: true }).boundingBox())!
+  const panel = (await own.getByLabel("Chart Values", { exact: true }).boundingBox())!
   await own.mouse.move(panel.x + panel.width / 2, price.y + price.height * 0.5, { steps: 8 })
   await expect(win).toHaveAttribute("data-live", "rested")
   expect(await stamp()).toBe(stopped)
@@ -1407,7 +1415,10 @@ test("CVD Cluster: its switch, its ⓘ and its list", async ({ browser }) => {
   const own = await browser.newPage({ viewport: { width: 1600, height: 1100 } })
   // The rule has its own tests; here one cluster comes back and must reach the list and the ⓘ.
   await own.route("**/cvd-clusters**", (r) => r.fulfill({ json: { from_day: null, clusters: [{ side: "Buy", t: "2024-03-05T08:43:00",
-    price: 5242.75, score: 12, tfs: ["1h", "30m", "15m", "5m", "1m"], closed: "2024-03-05T09:00:00", enter: "2024-03-05T09:01:00" }] } }))
+    price: 5242.75, score: 12, tfs: ["1h", "30m", "15m", "5m", "1m"], closed: "2024-03-05T09:00:00", enter: "2024-03-05T09:01:00", stop: 5236.75, checks: [], structure: null, waiting: null,
+    trade: { enter: "2024-03-05T10:11:00", entry: 5245.25, stop: 5236.75, exit: "2024-03-05T10:40:00", exit_price: 5234.75, why: "stop", points: -10.5, best: 0.75, open: false },
+    divergences: [{ tf: "1h", from: { t: "2024-03-05T05:11:00", price: 5246.25, cvd_t: "2024-03-05T05:59:00", cvd: -3058 },
+                    to: { t: "2024-03-05T08:43:00", price: 5242.75, cvd_t: "2024-03-05T08:59:00", cvd: 11 } }] }] } }))
   await openApp(own)
   await runBacktest(own)
   await waitForChartSettled(own)
@@ -1418,6 +1429,17 @@ test("CVD Cluster: its switch, its ⓘ and its list", async ({ browser }) => {
   await win.getByRole("checkbox", { name: "Show CVD Cluster", exact: true }).check()
   await win.getByRole("button", { name: "About CVD Cluster", exact: true }).click()
   await expect(win.getByTestId("study-note-cluster")).toContainText("1 on this chart; newest Buy")
+  // Its own CVD row, and its numbers first in Chart Values -- nothing over the candles.
+  await expect(own.locator(".annotation-text", { hasText: "Cluster CVD" }).first()).toBeAttached()
+  const box = own.getByLabel("Chart Values", { exact: true })
+  await expect(box).toContainText(/Buy cluster/i)
+  await expect(box).toContainText("5234.75")
+  // The checklist has its own switch at the top of the panel, on with the cluster.
+  const checklist = own.getByRole("switch", { name: "Parameter checklist" })
+  await expect(checklist).toBeChecked()
+  const list = box.getByRole("table", { name: "Parameter checklist" })
+  await expect(list).toContainText("▲ Buy")
+  await expect(list.getByRole("row", { name: /Score/ })).toContainText("12 of 12")
   // Once for the ⓘ, once for the window.
   await own.keyboard.press("Escape")
   if (await win.isVisible()) await own.keyboard.press("Escape")

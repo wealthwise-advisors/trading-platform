@@ -39,8 +39,14 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
     frames = {n: minutes if n == 1 else minutes.groupby(minutes.index.floor(f"{n}min")).agg(_AGG) for n in WEIGHTS}
     ends = {n: f.index + _min(n) for n, f in frames.items()}
 
-    def divergences(n: int, now: pd.Timestamp, kind: str) -> list[tuple[pd.Timestamp, float]]:
-        """(time, price) of every 10 Leg point of `kind` standing at `now` that diverges from the one before."""
+    def end(t: pd.Timestamp, price: float, total: float, n: int, kind: str) -> dict:
+        """One end of a divergence as it is drawn: the minute of the low / high, and the candle's last minute with its CVD."""
+        x = minutes.loc[t:t + _min(n - 1)]
+        at = x["low"].idxmin() if kind == "L" else x["high"].idxmax()
+        return {"t": at.isoformat(), "price": price, "cvd_t": x.index[-1].isoformat(), "cvd": total}
+
+    def divergences(n: int, now: pd.Timestamp, kind: str) -> list[tuple[pd.Timestamp, float, dict]]:
+        """(time, price, both ends) of every 10 Leg point of `kind` standing at `now` that diverges from the one before."""
         k = int(ends[n].searchsorted(now, side="right"))
         if k < 3:
             return []
@@ -50,10 +56,10 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
             zz = calc_swing_count(x["high"], x["low"], x["close"], dev_10=dev_10, dev_3=dev_3, open_=x["open"])[0]
             found: dict[str, list] = {"L": [], "H": []}
             for t, g in zz.groupby("type") if len(zz) else ():
-                at = [cvd.asof(i + _min(n - 1)) for i in g.index]
-                for (p1, c1), (p2, c2, t2) in zip(zip(g["price"], at), list(zip(g["price"], at, g.index))[1:]):
+                at = [(i, float(p), float(cvd.asof(i + _min(n - 1)))) for i, p in zip(g.index, g["price"], strict=True)]
+                for (t1, p1, c1), (t2, p2, c2) in zip(at, at[1:], strict=False):
                     if (p2 < p1 and c2 > c1) if t == "L" else (p2 > p1 and c2 < c1):
-                        found[t].append((t2, float(p2)))
+                        found[t].append((t2, p2, {"tf": NAMES[n], "from": end(t1, p1, c1, n, t), "to": end(t2, p2, c2, n, t)}))
             cache[key] = found
         return cache[key][kind]
 
@@ -65,11 +71,12 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
         now = start + _min(1)
         for kind in "LH":
             # Biggest first: the 1-minute recount, the slow one, runs only when the rest agree.
-            for q, _ in divergences(15, now, kind):
+            for q, _, mid in divergences(15, now, kind):
                 if (kind, q) in seen or now > q + _min(15) + WINDOW:
                     continue
-                anchors = [n for n in (60, 30) if any(inside(q, 15, a, n) for a, _ in divergences(n, now, kind))]
-                if not anchors or not any(inside(f, 5, q, 15) for f, _ in divergences(5, now, kind)):
+                anchors = {n: d for n in (60, 30) for a, _, d in divergences(n, now, kind) if inside(q, 15, a, n)}
+                fives = [d for f, _, d in divergences(5, now, kind) if inside(f, 5, q, 15)]
+                if not anchors or not fives:
                     continue
                 # The last one inside the 15m candle: its final sweep.
                 ones = [x for x in divergences(1, now, kind) if inside(x[0], 1, q, 15) and now <= x[0] + WINDOW]
@@ -79,7 +86,8 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
                 tfs = [*anchors, 15, 5, 1]
                 out.append({"side": "Buy" if kind == "L" else "Sell", "t": ones[-1][0].isoformat(), "price": ones[-1][1],
                             "score": sum(WEIGHTS[n] for n in tfs), "tfs": [NAMES[n] for n in tfs],
-                            "closed": now.isoformat(), "enter": (now + _min(1)).isoformat()})
+                            "closed": now.isoformat(), "enter": (now + _min(1)).isoformat(),
+                            "divergences": [*anchors.values(), mid, fives[-1], ones[-1][2]]})
     return out
 
 

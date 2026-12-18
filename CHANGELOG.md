@@ -14,7 +14,35 @@ commits — this is the first release with a formal changelog process.
   10 Leg points, with its score of 12. CVD is counted once a day from 5 PM CT for
   it. Judged on closed candles at each minute, so a mark never disappears later.
   The CVD Divergences tab lists every cluster; a live chart updates on each new candle.
-
+  Redrawn 2026-12-18: solid BUY / SELL tags, ENTRY and EXIT on the candles, an
+  EMA 9 / 20 / 50 ribbon and a Cluster CVD row with Delta bars and the divergence
+  line. Every number is in the panel beside the chart, now named Chart Values.
+- **Entry, stop and exit on a CVD cluster, 2026-12-18.** Enter once a minute closes
+  beyond the last swing point and 8 of 9 parameters agree; stop 6 points past the
+  cluster's low / high; exit on a change of character, the stop or the day's end.
+  Chart Values lists every parameter with YES or NO, as a table with its own
+  switch at the top of the panel and in Settings.
+- **New chart designs, 2026-12-18**, each with its own switch in Settings: key levels
+  (previous day, week open, overnight), a table of five timeframes, an EMA ribbon,
+  trade boxes, a box per CVD session and a gold / red CVD. RSI fills the area past
+  its levels. The swing volume profile and the "New designs" set were removed.
+- **CVD Cluster redesigned, 2026-12-18**, after the user's chosen pictures: the two
+  divergence points ringed with a BUY / SELL score tag; the trade drawn as a position
+  box (stop zone, move zone, Entry / SL / Exit tags); the Cluster CVD row ringed with
+  its CVD values and a BEAR / BULL score tag. Chart Values shows a SIGNAL box (state,
+  last signal, setup, swing broken, entry, stop, exit, move, best move) and a striped
+  CVD CLUSTER box (delta, CVD value and slope, last divergence, CVD at the two points,
+  score per timeframe, total clusters). The parameter checklist shows a tick or a
+  cross per parameter and how many agree as dots.
+- **Study settings in TradingView's layout, 2026-12-18**, for EMA 9 / 20 / 50, VWAP, RSI(2),
+  RSI(13), StochRSI, MFI, Volume Delta, CVD, CVD Divergence and EMA Cluster. EMA 9 / 20 / 50 have
+  an Inputs tab (length, source, offset), a Style tab (colour, opacity, thickness, line
+  style, precision, label on the price scale, value in the status line) and a
+  Visibility tab (on or off per minutes, hours, days, weeks and months, each from a
+  lowest to a highest count). Changes wait for Ok; Cancel drops them; Defaults puts
+  the study's own values back. At the defaults the lines are exactly as before.
+  Every other study keeps its own fields, split into Inputs and Style, with the same
+  Visibility tab (Market Grid shows no Visibility tab: it has no chart timeframe).
 ### Fixed
 
 - **Swing count, 2026-12-16.** A pullback never protected by a close moves to its

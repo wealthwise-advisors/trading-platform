@@ -5,9 +5,20 @@ import { create } from "zustand"
 
 /** A line's look: width in px and its dash. */
 export type Dash = "solid" | "dash" | "dot"
+/** An EMA line's own settings (user, 2026-12-18: TradingView's Inputs and Style tabs). precision -1 is
+ *  the chart's own (2 places); priceLabel: its last value on the price scale; statusValue: in the legend. */
+export type Source = "close" | "open" | "high" | "low" | "hl2" | "hlc3" | "ohlc4"
+export interface LineSet { length: number; source: Source; offset: number; color: string; opacity: number; width: number; dash: Dash
+                           precision: number; priceLabel: boolean; statusValue: boolean }
+const line = (length: number, color: string): LineSet =>
+  ({ length, source: "close", offset: 0, color, opacity: 85, width: 1, dash: "solid", precision: -1, priceLabel: false, statusValue: true })
+
 export interface OscSet { length: number; overbought: number; oversold: number; color: string; width: number; dash: Dash }
 
 export interface StudySettings {
+  ema9: LineSet
+  ema20: LineSet
+  ema50: LineSet
   rsi2: OscSet
   rsi13: OscSet
   mfi: OscSet
@@ -23,7 +34,7 @@ export interface StudySettings {
   ema: { by: "atr" | "points"; d3m: number; d2h: number; d4h: number; d1d: number; d1w: number; delta: number; shade: string }
   delta: { filter: number; weakUp: string; weakDown: string; bigUp: string; bigDown: string; numbers: boolean; extras: boolean }
   /** marks: Peak / Low and "Buyers took over" / "Sellers took over" on the CVD row. */
-  cvd: { up: string; down: string; confluence: string; line: string; marks: boolean; extras: boolean }
+  cvd: { up: string; down: string; confluence: string; line: string; marks: boolean; extras: boolean; boxes: boolean }
   div: { minStrength: number; strongAbove: number; swings: "10" | "3" | "1"
          regular: boolean; hidden: boolean; bull: string; bear: string }
   /** Economic events on the chart: high always, medium if this is on. */
@@ -34,6 +45,8 @@ export interface StudySettings {
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
+  // The colours the chart has always drawn them in.
+  ema9: line(9, "#ffab40"), ema20: line(20, "#a3e635"), ema50: line(50, "#c4b5fd"),
   rsi2: { length: 2, overbought: 94, oversold: 5, color: "#ffffff", width: 1.8, dash: "solid" },
   rsi13: { length: 13, overbought: 55, oversold: 45, color: "#ffffff", width: 1.8, dash: "solid" },
   mfi: { length: 9, overbought: 80, oversold: 20, color: "#e0a800", width: 1.6, dash: "solid" },
@@ -42,7 +55,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   zones: { above: "#ff5252", below: "#00c853" },
   ema: { by: "atr", d3m: 0.0005, d2h: 0.0005, d4h: 0.0005, d1d: 0.0005, d1w: 0.0005, delta: 0.0005, shade: "#22c55e" },
   delta: { filter: 60, weakUp: "#64748b", weakDown: "#64748b", bigUp: "#2979ff", bigDown: "#ff9100", numbers: true, extras: true },
-  cvd: { up: "#22d3ee", down: "#f472b6", confluence: "#ffd54f", line: "#22d3ee", marks: true, extras: true },
+  cvd: { up: "#22d3ee", down: "#f472b6", confluence: "#ffd54f", line: "#22d3ee", marks: true, extras: true, boxes: true },
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,
          bull: "#22c55e", bear: "#ef4444" },
   events: { medium: true },

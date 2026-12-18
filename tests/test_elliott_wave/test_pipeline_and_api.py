@@ -372,4 +372,5 @@ class TestExistingApiUnchanged:
         # +2 for the economic calendar (Feature 8): /api/calendar and
         # /api/calendar/{uid} (manual events only).
         # +1 for /api/backtests/{id}/cvd-clusters (2026-12-17): sir's CVD divergence cluster.
-        assert len(paths) == 52, sorted(paths)
+        # +2 (2026-12-18): /api/backtests/{id}/key-levels and /timeframe-trend, for the chart.
+        assert len(paths) == 54, sorted(paths)
