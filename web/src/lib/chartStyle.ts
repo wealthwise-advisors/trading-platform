@@ -34,17 +34,41 @@ export interface ChartStyle {
   renkoBrick: number | null
   /** A second symbol drawn on its own scale; null for none. */
   compare: string | null
+  // Chart settings in TradingView's layout (user, 2026-12-18). Each default is the chart as it was.
+  /** Candle borders and wicks; null: the body's colour. */
+  borderUp: string | null
+  borderDown: string | null
+  /** Price decimals in the status line and on the price scale; -1: the chart's own (2). */
+  precision: number
+  /** Status line: the symbol's name, the O H L C values, the bar's change. */
+  statusTitle: boolean
+  statusValues: boolean
+  statusChange: boolean
+  /** Scales and lines: a dotted line at the last close; the highest and lowest on screen. */
+  lastLine: boolean
+  highLow: boolean
+  /** Canvas: background (null: the theme's), grid lines and their colour, crosshair, scale text. */
+  background: string | null
+  grid: boolean
+  gridColor: string | null
+  crosshair: string
+  textColor: string | null
+  textSize: number
 }
 
 export const DEFAULT_CHART_STYLE: ChartStyle = {
   type: "candles", up: "#2dd4bf", down: "#f0576b", maroon: false,
   shadeExtended: true, rightSpace: 3, renkoBrick: null, compare: null,
+  borderUp: null, borderDown: null, precision: -1, statusTitle: true, statusValues: true, statusChange: true,
+  lastLine: false, highLow: false, background: null, grid: true, gridColor: null, crosshair: "#6b6b8a", textColor: null, textSize: 11,
 }
 
 export const MAROON_BG = "#1a0508"
 export const CHART_STYLE_STORE_KEY = "autotrader.chartStyle"
 
 const HEX = /^#[0-9a-f]{6}$/i
+const hexOrNull = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v : null)
+const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d)
 
 /** Never throws; anything unrecognised in storage falls back to the default. */
 export function loadChartStyle(): ChartStyle {
@@ -64,6 +88,14 @@ export function loadChartStyle(): ChartStyle {
         ? Math.round(s.rightSpace) : d.rightSpace,
       renkoBrick: typeof s.renkoBrick === "number" && s.renkoBrick > 0 ? s.renkoBrick : null,
       compare: typeof s.compare === "string" && /^[A-Z0-9/]{1,8}$/.test(s.compare) ? s.compare : null,
+      borderUp: hexOrNull(s.borderUp), borderDown: hexOrNull(s.borderDown),
+      precision: Number.isInteger(s.precision) && s.precision! >= -1 && s.precision! <= 6 ? s.precision! : d.precision,
+      statusTitle: bool(s.statusTitle, d.statusTitle), statusValues: bool(s.statusValues, d.statusValues), statusChange: bool(s.statusChange, d.statusChange),
+      lastLine: bool(s.lastLine, d.lastLine), highLow: bool(s.highLow, d.highLow),
+      background: hexOrNull(s.background), grid: bool(s.grid, d.grid), gridColor: hexOrNull(s.gridColor),
+      crosshair: typeof s.crosshair === "string" && HEX.test(s.crosshair) ? s.crosshair : d.crosshair,
+      textColor: hexOrNull(s.textColor),
+      textSize: typeof s.textSize === "number" && s.textSize >= 8 && s.textSize <= 20 ? Math.round(s.textSize) : d.textSize,
     }
   } catch {
     return { ...DEFAULT_CHART_STYLE }

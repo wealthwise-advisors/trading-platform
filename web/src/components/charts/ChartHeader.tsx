@@ -59,10 +59,12 @@ interface ChartHeaderProps {
   /** The strategy's newest live signal, named beside the chip. */
   lastSignal?: LiveSignal
   /** The next high-impact economic release within 24 h (Feature 8). */
+  /** Chart settings' Status line (2026-12-18): the name, the O H L C values, the change, and price decimals (-1: the usual). */
+  status?: { title: boolean; values: boolean; change: boolean; precision: number }
 }
 
 export function ChartHeader({
-  symbol, description, exchange, interval, bars, actions, live, lastSignal,
+  symbol, description, exchange, interval, bars, actions, live, lastSignal, status = { title: true, values: true, change: true, precision: -1 },
 }: ChartHeaderProps) {
   const last = bars.length ? bars[bars.length - 1] : null
   const prev = bars.length > 1 ? bars[bars.length - 2] : null
@@ -70,6 +72,7 @@ export function ChartHeader({
   // by "change". Against this bar's own open it would be the candle body, a
   // different number wearing the same label.
   const change = last && prev ? last.c - prev.c : null
+  const fmt = (v: number) => (status.precision < 0 ? px(v) : v.toLocaleString("en-US", { minimumFractionDigits: status.precision, maximumFractionDigits: status.precision }))
   const changePct = change != null && prev && prev.c !== 0 ? (change / prev.c) * 100 : null
   const dir = change == null ? "flat" : change > 0 ? "up" : change < 0 ? "down" : "flat"
   const changeColor =
@@ -99,7 +102,7 @@ export function ChartHeader({
             {symbol.slice(0, 2).toUpperCase()}
           </span>
           <span className="text-[15px] font-semibold tracking-tight text-foreground">{symbol}</span>
-          {description && (
+          {description && status.title && (
             <span className="text-[13px] text-muted-foreground truncate">{description}</span>
           )}
 
@@ -145,14 +148,20 @@ export function ChartHeader({
               jitter as the last bar updates. */}
           {last ? (
             <span className="flex items-baseline gap-x-3 flex-wrap text-[13px] tabular-nums ml-1">
-              <Quote label="O" value={px(last.o)} />
-              <Quote label="H" value={px(last.h)} />
-              <Quote label="L" value={px(last.l)} />
-              <Quote label="C" value={px(last.c)} />
-              <span className="font-medium" style={{ color: changeColor }}>
-                {change == null ? "—" : `${change > 0 ? "+" : ""}${px(change)}`}
-                {changePct != null && ` (${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%)`}
-              </span>
+              {status.values && (
+                <>
+                  <Quote label="O" value={fmt(last.o)} />
+                  <Quote label="H" value={fmt(last.h)} />
+                  <Quote label="L" value={fmt(last.l)} />
+                  <Quote label="C" value={fmt(last.c)} />
+                </>
+              )}
+              {status.change && (
+                <span className="font-medium" style={{ color: changeColor }}>
+                  {change == null ? "—" : `${change > 0 ? "+" : ""}${fmt(change)}`}
+                  {changePct != null && ` (${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%)`}
+                </span>
+              )}
             </span>
           ) : (
             <span className="text-[13px] text-muted-foreground">No bars loaded</span>

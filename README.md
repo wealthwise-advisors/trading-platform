@@ -461,7 +461,7 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 | **Swings** | 10 / 3 / 1 Leg counts with HH / HL / LH / LL, Volume Breakeven, 50% Equilibrium, Buyer Control |
 | **Order flow** | Volume Delta, CVD, CVD Divergence and CVD Cluster (divergence on 1h or 30m, and 15m, 5m and 1m together, with entry, stop and exit drawn as a position box, a signal box and a CVD box in Chart Values), built from 1-minute candles |
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |
-| **Settings** | Every study in TradingView's layout: Inputs, Style and Visibility tabs (which timeframes it shows on), Defaults / Cancel / Ok |
+| **Settings** | TradingView's layout: each study with Inputs, Style and Visibility tabs; a Chart settings window with Symbol, Status line, Scales and lines, Canvas and Events |
 | **Workflow** | Chart Values panel, candle pinning, measure tool, study sets, templates, drawing tools |
 | **Live** | Streaming bars, live strategy signals, server-side price alerts |
 | **Beyond the chart** | Market Grid, Scanner, Economic calendar, Research, Paper Trading |

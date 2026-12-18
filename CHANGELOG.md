@@ -43,6 +43,12 @@ commits — this is the first release with a formal changelog process.
   the study's own values back. At the defaults the lines are exactly as before.
   Every other study keeps its own fields, split into Inputs and Style, with the same
   Visibility tab (Market Grid shows no Visibility tab: it has no chart timeframe).
+- **Chart settings in TradingView's window, 2026-12-18** (the Style button): Symbol
+  (body colours, borders and wick, chart type, precision, extended-hours shading,
+  compare), Status line (title, chart values, bar change), Scales and lines (last
+  price line, high and low), Canvas (background, grid lines, crosshair, scale text,
+  right margin) and Events (economic events). Template / Cancel / Ok; nothing changes
+  until Ok. Replaces the small Style panel.
 ### Fixed
 
 - **Swing count, 2026-12-16.** A pullback never protected by a close moves to its

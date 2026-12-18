@@ -693,15 +693,23 @@ test("Style: chart type, background and Compare change the chart, and stay chang
     return { price: gd.data.find((d) => d.name === "Price")?.type, bg: gd.layout.plot_bgcolor,
              compare: gd.data.some((d) => d.yaxis === "y10") }
   })
-  await own.getByRole("button", { name: /^Style/ }).first().click()
-  const panel = own.getByRole("dialog", { name: "Chart style" })
+  // Chart settings in TradingView's layout (2026-12-18): each change waits for Ok.
+  const settings = async () => { await own.getByRole("button", { name: /^Style/ }).first().click(); return own.getByRole("dialog", { name: "Chart settings" }) }
+  const ok = (w: Awaited<ReturnType<typeof settings>>) => w.getByRole("button", { name: "Ok", exact: true }).click()
   for (const [type, want] of [["bars", "ohlc"], ["line", "scatter"], ["heikin", "candlestick"], ["renko", "candlestick"]] as const) {
-    await panel.getByLabel("Chart type").selectOption(type)
+    const w = await settings()
+    await w.getByLabel("Chart type").selectOption(type)
+    await ok(w)
     await expect.poll(async () => (await plot()).price).toBe(want)
   }
-  await panel.getByLabel("Maroon background").check()
+  let w = await settings()
+  await w.getByRole("button", { name: "Canvas" }).click()
+  await w.getByLabel("Background", { exact: true }).selectOption("maroon")
+  await ok(w)
   await expect.poll(async () => (await plot()).bg).toBe("#1a0508")
-  await panel.getByLabel("Compare with").selectOption("NQ")
+  w = await settings()
+  await w.getByLabel("Compare with").selectOption("NQ")
+  await ok(w)
   await expect.poll(async () => (await plot()).compare, { timeout: 30_000 }).toBe(true)
 
   await own.reload()
@@ -709,8 +717,10 @@ test("Style: chart type, background and Compare change the chart, and stay chang
   await runBacktest(own)
   await waitForChartSettled(own)
   await expect.poll(async () => (await plot()).bg).toBe("#1a0508")
-  await own.getByRole("button", { name: /^Style/ }).first().click()
-  await own.getByRole("dialog", { name: "Chart style" }).getByRole("button", { name: "Reset to default" }).click()
+  w = await settings()
+  await w.getByRole("button", { name: "Template ▾" }).click()
+  await w.getByRole("menuitem", { name: "Apply defaults" }).click()
+  await ok(w)
   await expect.poll(async () => (await plot()).price).toBe("candlestick")
   await own.close()
 })
@@ -1432,8 +1442,11 @@ test("CVD Cluster: its switch, its ⓘ and its list", async ({ browser }) => {
   // Its own CVD row, and its numbers first in Chart Values -- nothing over the candles.
   await expect(own.locator(".annotation-text", { hasText: "Cluster CVD" }).first()).toBeAttached()
   const box = own.getByLabel("Chart Values", { exact: true })
-  await expect(box).toContainText(/Buy cluster/i)
-  await expect(box).toContainText("5234.75")
+  // The SIGNAL box and the striped CVD CLUSTER box (2026-12-18, the user's pictures 197 and 227).
+  const signal = box.getByRole("table", { name: "SIGNAL" })
+  await expect(signal).toContainText("BUY 12/12")
+  await expect(signal).toContainText("5234.75")
+  await expect(box.getByRole("table", { name: "CVD CLUSTER" })).toContainText("Total Clusters")
   // The checklist has its own switch at the top of the panel, on with the cluster.
   const checklist = own.getByRole("switch", { name: "Parameter checklist" })
   await expect(checklist).toBeChecked()

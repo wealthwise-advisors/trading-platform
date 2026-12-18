@@ -83,6 +83,20 @@ describe("stored style", () => {
     expect(loadChartStyle()).toEqual(s)
   })
 
+  it("round-trips the Chart settings options (2026-12-18)", () => {
+    store({})
+    const s = { ...DEFAULT_CHART_STYLE, borderUp: "#112233", borderDown: "#445566", precision: 0, statusTitle: false, statusValues: false,
+                statusChange: false, lastLine: true, highLow: true, background: "#000000", grid: false, gridColor: "#222222",
+                crosshair: "#ffffff", textColor: "#cccccc", textSize: 14 }
+    saveChartStyle(s)
+    expect(loadChartStyle()).toEqual(s)
+  })
+
+  it("bad Chart settings values fall back one by one", () => {
+    store({ [CHART_STYLE_STORE_KEY]: '{"precision":9,"textSize":99,"background":"red","grid":"yes","crosshair":1,"borderUp":"#12345"}' })
+    expect(loadChartStyle()).toEqual(DEFAULT_CHART_STYLE)
+  })
+
   it.each(["x", "null", "[]", '{"type":"tick","up":"red","rightSpace":-4,"compare":"<script>"}'])(
     "anything unrecognised is the default: %s", (raw) => {
       store({ [CHART_STYLE_STORE_KEY]: raw })

@@ -93,7 +93,7 @@ import { arrowNote, channelShapes, measureShape } from "@/lib/drawingTools"
 import {
   MAROON_BG, autoRenkoBrick, extendedHoursSpans, heikinAshi, loadChartStyle, renkoBricks, saveChartStyle,
 } from "@/lib/chartStyle"
-import { ChartStylePanel } from "@/components/charts/ChartStylePanel"
+import { ChartSettingsWindow } from "@/components/charts/ChartSettingsWindow"
 import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
@@ -1363,8 +1363,9 @@ export function CandlestickChart({
       x: priceBars.map((b) => b.t), open: priceBars.map((b) => b.o), high: priceBars.map((b) => b.h),
       low: priceBars.map((b) => b.l), close: priceBars.map((b) => b.c),
       name: "Price", showlegend: false,
-      increasing: { line: { color: chartStyle.up, width: 1.3 } },
-      decreasing: { line: { color: chartStyle.down, width: 1.3 } },
+      // Body, and borders with wicks when Chart settings gives them their own colour.
+      increasing: { line: { color: chartStyle.borderUp ?? chartStyle.up, width: 1.3 }, fillcolor: chartStyle.up },
+      decreasing: { line: { color: chartStyle.borderDown ?? chartStyle.down, width: 1.3 }, fillcolor: chartStyle.down },
       xaxis: "x", yaxis: "y",
     } as unknown as Data)
   }
@@ -2675,6 +2676,19 @@ export function CandlestickChart({
   // The bars on screen -- or, zoomed in between two candles, the nearest ones; a window
   // with no bar in it scaled Delta and CVD to ±1 and drew them as solid blocks (2026-11-27).
   const shownIdx = windowIndices(tMs, axisStartMs, axisEndMs)
+  // Chart settings' price lines (2026-12-18): a dotted line at the last close; the highest and lowest on screen.
+  if (chartStyle.lastLine && bars.length) {
+    const c = bars[bars.length - 1].c
+    shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: c, y1: c, line: { color: c >= bars[bars.length - 1].o ? chartStyle.up : chartStyle.down, width: 1, dash: "dot" } })
+  }
+  if (chartStyle.highLow && shownIdx.length) {
+    const hi = Math.max(...shownIdx.map((i) => bars[i].h)), lo = Math.min(...shownIdx.map((i) => bars[i].l))
+    for (const [y, word] of [[hi, "High"], [lo, "Low"]] as const) {
+      shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: y, y1: y, line: { color: "#9aa4b2", width: 1, dash: "dash" } })
+      annotations.push({ x: 0, xref: "paper", xanchor: "left", y, yref: "y", yanchor: word === "High" ? "bottom" : "top", showarrow: false,
+                         text: `${word} ${y.toFixed(chartStyle.precision < 0 ? 2 : chartStyle.precision)}`, font: { size: 10, color: "#9aa4b2" } } as Partial<Annotations>)
+    }
+  }
   const visibleExtent = (vals: readonly (number | null)[] | undefined): [number, number] => {
     let lo = Infinity, hi = -Infinity
     for (const i of shownIdx) {
@@ -2946,7 +2960,7 @@ export function CandlestickChart({
 
   const spikeAxis = {
     showspikes: false, spikemode: "across" as const, spikesnap: "cursor" as const,
-    spikethickness: 1, spikedash: "dot" as const, spikecolor: "#6b6b8a",
+    spikethickness: 1, spikedash: "dot" as const, spikecolor: chartStyle.crosshair,
   }
 
   // Axis definitions are built per active row (price + whichever oscillator
@@ -3042,7 +3056,7 @@ export function CandlestickChart({
     const isPrice = idx === 0
     const isBottom = idx === rowOrder.length - 1
     dynamicAxes[`xaxis${suffix}`] = {
-      gridcolor: GRID,
+      gridcolor: chartStyle.gridColor ?? GRID, ...(chartStyle.grid ? {} : { showgrid: false }),
       // Every row shares the price row's x, but rangebreaks are not inherited
       // through `matches` -- each axis needs its own copy or the indicator
       // panels stay stretched over the skipped periods and drift out of
@@ -3074,7 +3088,7 @@ export function CandlestickChart({
       // date instead. Daily and weekly views span months to years, so theirs
       // carry the year too.
       ...(isBottom
-        ? { automargin: true, tickfont: { size: 11 },
+        ? { automargin: true, tickfont: { size: chartStyle.textSize, ...(chartStyle.textColor ? { color: chartStyle.textColor } : {}) },
             tickformat: barStepMs(t) >= 20 * 3_600_000 ? "%b %d, %Y"
               : barStepMs(t) >= DEFAULT_WINDOW_MS ? "%b %d" : "%H:%M",
             // Zoomed in to a few candles, Plotly ticked between them and printed
@@ -3091,7 +3105,10 @@ export function CandlestickChart({
     }
     dynamicAxes[`yaxis${suffix}`] = {
       // Volume Delta and CVD get grid lines too: bare bars with two numbers read as empty (2026-11-27).
-      gridcolor: GRID, showgrid: isPrice || name === "delta" || name === "cvd" || name === "clustercvd",
+      gridcolor: chartStyle.gridColor ?? GRID, showgrid: chartStyle.grid && (isPrice || name === "delta" || name === "cvd" || name === "clustercvd"),
+      // Chart settings: the scale's text, and the price's decimals.
+      ...(isPrice ? { tickfont: { size: chartStyle.textSize, ...(chartStyle.textColor ? { color: chartStyle.textColor } : {}) },
+                      ...(chartStyle.precision >= 0 ? { tickformat: `,.${chartStyle.precision}f` } : {}) } : {}),
       // "Left axis" from the reference dialog. Left is Plotly's default, so
       // unticking it moves the price scale to the right-hand side.
       side: (vpLeftAxis ? "left" : "right") as "left" | "right",
@@ -3485,7 +3502,7 @@ export function CandlestickChart({
     // height. The Volume Profile input string went with it: it is editable in
     // that study's own settings panel, which is where it belongs.
     title: { text: "" },
-    paper_bgcolor: chartStyle.maroon ? MAROON_BG : BG, plot_bgcolor: chartStyle.maroon ? MAROON_BG : BG,
+    paper_bgcolor: chartStyle.background ?? (chartStyle.maroon ? MAROON_BG : BG), plot_bgcolor: chartStyle.background ?? (chartStyle.maroon ? MAROON_BG : BG),
     font: { color: INK },
     // Driven by the drawing rail. "pan" until a tool is picked, which is the
     // behaviour the chart had before the rail existed.
@@ -4250,7 +4267,8 @@ export function CandlestickChart({
           ride here moved down to the toolbar row, where the reference keeps
           every control together -- this line is the quote now, nothing else. */}
       <ChartHeader symbol={symbol} description={description} exchange={exchange}
-                   interval={interval} bars={bars} live={live} lastSignal={liveSignals[liveSignals.length - 1]} />
+                   interval={interval} bars={bars} live={live} lastSignal={liveSignals[liveSignals.length - 1]}
+                   status={{ title: chartStyle.statusTitle, values: chartStyle.statusValues, change: chartStyle.statusChange, precision: chartStyle.precision }} />
       {/* THE CONTROL ROW: the studies and the chart's own tools on ONE
           line, as the reference draws them. They were two stacked rows,
           which cost the plot a strip of height to say nothing the one row
@@ -4302,9 +4320,9 @@ export function CandlestickChart({
                           fileName="autotrader-study-settings.json" />
         )}
         {stylePanel && (
-          <ChartStylePanel style={chartStyle} onChange={setChartStyle} onClose={() => setStylePanel(false)}
-                           symbols={COMPARE_SYMBOLS} currentSymbol={symbol.toUpperCase().replace(/^\//, "")}
-                           className="absolute right-0 top-7 z-20" />
+          <ChartSettingsWindow style={chartStyle} onOk={setChartStyle} onClose={() => setStylePanel(false)}
+                               symbols={COMPARE_SYMBOLS} currentSymbol={symbol.toUpperCase().replace(/^\//, "")}
+                               events={eventsOn} onEvents={setEventsOn} themeBg={BG} themeGrid={GRID} />
         )}
       </div>
 
