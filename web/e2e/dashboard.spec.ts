@@ -915,7 +915,15 @@ test("dragging the chart up keeps it there; reset brings the fitted price scale 
   await waitForChartSettled(own)
   const yr = () => own.evaluate(() => (document.querySelector(".js-plotly-plot") as unknown as { _fullLayout: { yaxis: { range: number[] } } })._fullLayout.yaxis.range.slice())
   const area = (await own.locator(".draglayer .xy .nsewdrag").first().boundingBox())!
-  const cx = area.x + area.width * 0.6, cy = area.y + area.height * 0.4
+  // Grab empty chart: on a swing number or a tag the press is that label's, not a drag (the
+  // synthetic day changes daily, so a fixed spot sometimes landed on one -- CI, 2026-12-18).
+  const [cx, cy] = await own.evaluate(({ x, y, w, h }) => {
+    for (const fy of [0.4, 0.3, 0.5, 0.25, 0.6]) for (const fx of [0.6, 0.5, 0.4, 0.7, 0.3]) {
+      const px = x + w * fx, py = y + h * fy
+      if (document.elementFromPoint(px, py)?.classList.contains("nsewdrag")) return [px, py]
+    }
+    return [x + w * 0.6, y + h * 0.4]
+  }, { x: area.x, y: area.y, w: area.width, h: area.height })
   const fitted = await yr()
   await own.mouse.move(cx, cy); await own.mouse.down(); await own.mouse.move(cx + 2, cy + 120, { steps: 12 }); await own.mouse.up()
   await own.waitForTimeout(1500)

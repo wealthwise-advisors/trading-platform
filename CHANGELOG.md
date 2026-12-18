@@ -53,6 +53,8 @@ commits — this is the first release with a formal changelog process.
   marks (green ▲, red ▼, ✖) are not drawn, only the cluster's Entry and Exit; the Trade Log and
   Trade boxes keep every trade.
 ### Fixed
+- **Study settings Ok / Cancel (2026-12-18):** always clickable, as TradingView's; after Ok the
+  greyed button dropped the focus out of the window and Escape no longer closed it.
 - **Light theme, Chart Values (2026-12-18):** Open / High / Low / Close, Range and POC were white on
   white; they read dark now. The CVD Cluster's rings take the theme's ink, so they show on light too.
 

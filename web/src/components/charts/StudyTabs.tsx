@@ -47,8 +47,10 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
       <div className="st-foot">
         <button type="button" className="st-btn" onClick={() => { setDraft(defaults); setVis(DEFAULT_VISIBILITY) }}>Defaults</button>
         <span className="flex-1" />
-        <button type="button" className="st-btn" disabled={!changed} onClick={() => { setDraft(value); setVis(savedVis) }}>Cancel</button>
-        <button type="button" className="st-btn st-ok" disabled={!changed} onClick={() => { onOk(draft); saveVis(visKey, vis) }}>Ok</button>
+        {/* Always enabled, as TradingView's: a button that greys out under the click drops the
+            focus out of the window, and Escape then no longer closed it (2026-12-18). */}
+        <button type="button" className="st-btn" onClick={() => { setDraft(value); setVis(savedVis) }}>Cancel</button>
+        <button type="button" className="st-btn st-ok" data-changed={changed || undefined} onClick={() => { if (changed) { onOk(draft); saveVis(visKey, vis) } }}>Ok</button>
       </div>
     </div>
   )
