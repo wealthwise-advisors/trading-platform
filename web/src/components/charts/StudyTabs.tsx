@@ -1,6 +1,7 @@
 // A study's settings as TradingView lays them out (user, 2026-12-18): Inputs, Style and Visibility tabs,
 // changes held until Ok; Cancel drops them, Defaults puts the study's own values back in the boxes.
-import { useEffect, useState, type ReactNode } from "react"
+import { useContext, useEffect, useState, type ReactNode } from "react"
+import { CloseStudyDialog } from "./StudyDialog"
 import { DEFAULT_VISIBILITY, UNITS, useVisibility, type Visibility } from "@/lib/studyVisibility"
 
 const TABS = ["Inputs", "Style", "Visibility"] as const
@@ -18,6 +19,8 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   style: (d: T, set: (p: Partial<T>) => void) => ReactNode
 }) {
   const savedVis = useVisibility((s) => s.by[visKey]) ?? DEFAULT_VISIBILITY
+  // In its own window (StudyDialog) Ok and Cancel also close it, as TradingView's do.
+  const close = useContext(CloseStudyDialog)
   const saveVis = useVisibility((s) => s.set)
   const [tab, setTab] = useState<(typeof TABS)[number]>("Inputs")
   const [draft, setDraft] = useState(value)
@@ -49,8 +52,8 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
         <span className="flex-1" />
         {/* Always enabled, as TradingView's: a button that greys out under the click drops the
             focus out of the window, and Escape then no longer closed it (2026-12-18). */}
-        <button type="button" className="st-btn" onClick={() => { setDraft(value); setVis(savedVis) }}>Cancel</button>
-        <button type="button" className="st-btn st-ok" data-changed={changed || undefined} onClick={() => { if (changed) { onOk(draft); saveVis(visKey, vis) } }}>Ok</button>
+        <button type="button" className="st-btn" onClick={() => { setDraft(value); setVis(savedVis); close?.() }}>Cancel</button>
+        <button type="button" className="st-btn st-ok" data-changed={changed || undefined} onClick={() => { if (changed) { onOk(draft); saveVis(visKey, vis) } close?.() }}>Ok</button>
       </div>
     </div>
   )

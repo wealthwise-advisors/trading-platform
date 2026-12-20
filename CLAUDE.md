@@ -532,6 +532,12 @@ code line for line; don't change one side without the other.
   chart. They accept the settings, so a bad value fails the same way in every
   format, and are unchanged by them.
 
+**Chart-only Volume Profile options (2026-12-20).** The TradingView options in the
+VP window that are stored in `studySettingsStore` (`vp`: day start, Up/Down/Delta,
+colours, placement, width, values, extend lines) are NOT sent to the report. The
+report draws only the `VpDialogSettings` fields above. VWAP's and RSI's TradingView
+options (`vwap`, and the extra `OscSet` fields) are chart-only in the same way.
+
 `tests/test_oscillator_report_parity.py` holds the chart and the report to
 identical oscillator values. `tests/test_report_chart_settings.py` covers each
 setting's effect.

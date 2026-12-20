@@ -11,10 +11,11 @@
 // offset -- the same defect that made the candlestick trace disappear. See
 // lib/isoTime.ts.
 
-import type { Shape } from "plotly.js"
+import type { Annotations, Shape } from "plotly.js"
 import type { ProfileSlice } from "@/lib/volumeProfile"
 import { formatterFor } from "@/lib/isoTime"
 import type { PlotStyles } from "@/lib/vpPlotStyles"
+import { compactVolume, rowParts, type VpLook } from "@/lib/vpExtras"
 
 export interface ProfileLevelToggles {
   poc: boolean
@@ -32,6 +33,8 @@ export function buildSessionProfileShapes(
    *  levels keep the colours they have always had. Draw as does not apply:
    *  these are shapes, which only draw as lines. */
   styles?: PlotStyles,
+  /** TradingView's look (2026-12-20); omitted, drawn exactly as before. extendTo: the last bar's time. */
+  look?: VpLook & { extendTo?: string },
 ): Partial<Shape>[] {
   if (!slices.length) return []
   const out: Partial<Shape>[] = []
@@ -47,7 +50,26 @@ export function buildSessionProfileShapes(
     const inVA = (price: number) =>
       p.val != null && p.vah != null && price >= p.val && price <= p.vah
 
+    if (look) {
+      // Each row's pieces laid end to end, from the session's start, or back from its end (placement right).
+      const parts = rowParts(p.prices, p.volumes, p.val, p.vah, slice.up, look, opacityPct)
+      const longest = Math.max(...parts.map((r) => r.reduce((s, x) => s + x.len, 0)), 1)
+      const room = span * Math.min(100, Math.max(1, look.widthPct)) / 100
+      const fromRight = look.placement === "right"
+      p.prices.forEach((price, i) => {
+        let at = 0
+        for (const part of parts[i]) {
+          if (part.len <= 0) continue
+          const a0 = (at / longest) * room, a1 = ((at + part.len) / longest) * room
+          at += part.len
+          out.push({ type: "rect", xref: "x", yref: "y", layer: "below",
+                     x0: fmtX(fromRight ? x0 + span - a1 : x0 + a0), x1: fmtX(fromRight ? x0 + span - a0 : x0 + a1),
+                     y0: price - half, y1: price + half, fillcolor: part.color, line: { width: 0 } } as Partial<Shape>)
+        }
+      })
+    }
     p.prices.forEach((price, i) => {
+      if (look) return
       const frac = p.volumes[i] / maxVol
       if (frac <= 0) return
       out.push({
@@ -75,7 +97,8 @@ export function buildSessionProfileShapes(
       const st = styles?.[key]
       out.push({
         type: "line", xref: "x", yref: "y",
-        x0: fmtX(x0), x1: fmtX(x0 + span),
+        // Extend POC / VAH / VAL Right: on to the chart's last candle.
+        x0: fmtX(x0), x1: look?.extendTo && (key === "poc" || key === "vah" || key === "val") && look.extend[key] ? look.extendTo : fmtX(x0 + span),
         y0: value, y1: value,
         // Width 1 keeps the thinner 1.1px these session levels have always used.
         line: {
@@ -87,4 +110,19 @@ export function buildSessionProfileShapes(
     }
   }
   return out
+}
+
+/** TradingView's Values: each row's volume (or delta) beside it. shortcut: skipped past 400 rows in all,
+ *  where the numbers would only bury the candles; upgrade by labelling only the visible profiles. */
+export function sessionValueLabels(slices: ProfileSlice[], look: VpLook): Partial<Annotations>[] {
+  if (!look.values || slices.reduce((n, s) => n + s.profile.prices.length, 0) > 400) return []
+  const fmtX = slices.length ? formatterFor(slices[0].startT) : (x: number) => String(x)
+  return slices.flatMap(({ profile: p, startT, endT, up }) => {
+    const x0 = Date.parse(startT), span = Math.max(Date.parse(endT) - x0, 60_000)
+    return p.prices.map((price, i) => {
+      const u = up?.[i] ?? 0, v = look.volume === "delta" && up ? 2 * u - p.volumes[i] : p.volumes[i]
+      return { x: fmtX(look.placement === "right" ? x0 + span : x0), y: price, xref: "x", yref: "y", showarrow: false,
+               xanchor: look.placement === "right" ? "right" : "left", text: compactVolume(v), font: { size: 9, color: "#d1d4dc" } } as Partial<Annotations>
+    })
+  })
 }

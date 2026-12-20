@@ -123,8 +123,13 @@ export function ChartSettingsWindow({ style, onOk, onClose, symbols, currentSymb
         </Row>
         {/* Kept by name: "Maroon background" is what the chart's tests and older notes call it. */}
         <input type="checkbox" hidden aria-label="Maroon background" checked={d.maroon && !d.background} onChange={(e) => setD((x) => ({ ...x, maroon: e.target.checked, background: null }))} />
-        <Row label="Grid lines" check={d.grid} onCheck={(on) => set("grid", on)}>
-          <Swatch label="Grid colour" value={d.gridColor ?? themeGrid} disabled={!d.grid} onChange={(c) => set("gridColor", c)} />
+        {/* TradingView: one list for which grid lines, then the vertical and horizontal colours. */}
+        <Row label="Grid lines">
+          <select className="cs-select" aria-label="Grid lines" value={d.gridMode} onChange={(e) => set("gridMode", e.target.value as typeof d.gridMode)}>
+            <option value="both">Vert and horz</option><option value="vert">Vert only</option><option value="horz">Horz only</option><option value="none">None</option>
+          </select>
+          <Swatch label="Grid colour" value={d.gridColor ?? themeGrid} disabled={d.gridMode === "none" || d.gridMode === "horz"} onChange={(c) => set("gridColor", c)} />
+          <Swatch label="Horizontal grid colour" value={d.gridColorH ?? d.gridColor ?? themeGrid} disabled={d.gridMode === "none" || d.gridMode === "vert"} onChange={(c) => set("gridColorH", c)} />
         </Row>
         <Row label="Crosshair">
           <Swatch label="Crosshair colour" value={d.crosshair} onChange={(c) => set("crosshair", c)} />

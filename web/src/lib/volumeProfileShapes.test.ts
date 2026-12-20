@@ -7,7 +7,7 @@
 // DAY or WEEK; the default CHART mode uses the right-hand bar overlay.
 
 import { describe, it, expect } from "vitest"
-import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
+import { buildSessionProfileShapes, sessionValueLabels } from "@/lib/volumeProfileShapes"
 import type { ProfileSlice } from "@/lib/volumeProfile"
 import { toNaiveString } from "@/lib/isoTime"
 import { defaultPlotStyles } from "@/lib/vpPlotStyles"
@@ -147,5 +147,29 @@ describe("per-plot styles on session profiles", () => {
     styles.poc = { ...styles.poc, color: "#ff8800", style: "longdash", width: 3 }
     const poc = lines(buildSessionProfileShapes(one(), 50, ALL_ON, styles)).find((l) => l.y0 === 4510)
     expect(poc?.line).toEqual({ color: "#ff8800", width: 3, dash: "longdash" })
+  })
+})
+
+describe("TradingView look (2026-12-20)", () => {
+  const slice = { startT: "2025-01-02T09:30:00", endT: "2025-01-02T10:30:00", up: [3, 10],
+                  profile: { prices: [100, 101], volumes: [4, 10], poc: 101, val: 100.5, vah: 101.5, binSize: 1 } }
+  const look = { volume: "updown" as const, totalColor: "#38bdf8", upColor: "#00ff00", downColor: "#ff0000", vaUpColor: "#00ff00", vaDownColor: "#ff0000",
+                 placement: "right" as const, widthPct: 50, values: true, extend: { poc: true, vah: false, val: false }, extendTo: "2025-01-02T16:00:00" }
+  const none = { poc: true, vah: true, val: false, profileHigh: false, profileLow: false }
+  it("up/down rows from the right edge, the longest taking half the session", () => {
+    const rects = buildSessionProfileShapes([slice], 100, none, undefined, look).filter((s) => s.type === "rect")
+    // row 1: 10 up, 0 down -> one piece; row 0: 3 up + 1 down -> two
+    expect(rects.length).toBe(3)
+    const long = rects.find((r) => r.y0 === 100.5)!
+    expect([long.x0, long.x1]).toEqual(["2025-01-02T10:00:00", "2025-01-02T10:30:00"])
+  })
+  it("Extend POC Right runs the POC to the last candle; VAH keeps to its session", () => {
+    const lines = buildSessionProfileShapes([slice], 100, none, undefined, look).filter((s) => s.type === "line")
+    expect(lines.find((l) => l.y0 === 101)!.x1).toBe("2025-01-02T16:00:00")
+    expect(lines.find((l) => l.y0 === 101.5)!.x1).toBe("2025-01-02T10:30:00")
+  })
+  it("Values print each row's volume", () => {
+    expect(sessionValueLabels([slice], look).map((a) => a.text)).toEqual(["4", "10"])
+    expect(sessionValueLabels([slice], { ...look, volume: "delta" }).map((a) => a.text)).toEqual(["2", "10"])
   })
 })

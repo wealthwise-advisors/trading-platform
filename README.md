@@ -462,6 +462,9 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 | **Order flow** | Volume Delta, CVD, CVD Divergence and CVD Cluster (divergence on 1h or 30m, and 15m, 5m and 1m together, with entry, stop and exit drawn as a position box, a signal box and a CVD box in Chart Values), built from 1-minute candles |
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |
 | **Settings** | TradingView's layout: each study with Inputs, Style and Visibility tabs; a Chart settings window with Symbol, Status line, Scales and lines, Canvas and Events |
+| **Indicators** | TradingView-style library: search, categories (Trend, Momentum, Volatility, Volume, Order Flow, Structure & Swings, Levels & Sessions, Trades), sub-tabs, a switch per study and a gear that opens the study in its own TradingView-style window |
+| **Volume Profile settings** | TradingView's layout: per day from the Globex open, Total / Up-Down / Delta volume, extend POC / VAH / VAL, values, width, placement, colours |
+| **VWAP / RSI settings** | TradingView's full sets: VWAP offset, % or σ bands, band fill, price labels; RSI source, divergence, smoothing MA + Bollinger Bands, precision |
 | **Workflow** | Chart Values panel, candle pinning, measure tool, study sets, templates, drawing tools |
 | **Live** | Streaming bars, live strategy signals, server-side price alerts |
 | **Beyond the chart** | Market Grid, Scanner, Economic calendar, Research, Paper Trading |

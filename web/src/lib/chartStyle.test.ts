@@ -86,10 +86,15 @@ describe("stored style", () => {
   it("round-trips the Chart settings options (2026-12-18)", () => {
     store({})
     const s = { ...DEFAULT_CHART_STYLE, borderUp: "#112233", borderDown: "#445566", precision: 0, statusTitle: false, statusValues: false,
-                statusChange: false, lastLine: true, highLow: true, background: "#000000", grid: false, gridColor: "#222222",
+                statusChange: false, lastLine: true, highLow: true, background: "#000000", gridMode: "horz" as const, gridColor: "#222222", gridColorH: "#333333",
                 crosshair: "#ffffff", textColor: "#cccccc", textSize: 14 }
     saveChartStyle(s)
     expect(loadChartStyle()).toEqual(s)
+  })
+
+  it("a grid switched off before gridMode existed stays off", () => {
+    store({ [CHART_STYLE_STORE_KEY]: '{"grid":false}' })
+    expect(loadChartStyle().gridMode).toBe("none")
   })
 
   it("bad Chart settings values fall back one by one", () => {

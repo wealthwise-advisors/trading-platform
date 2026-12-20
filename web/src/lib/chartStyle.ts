@@ -49,18 +49,93 @@ export interface ChartStyle {
   highLow: boolean
   /** Canvas: background (null: the theme's), grid lines and their colour, crosshair, scale text. */
   background: string | null
-  grid: boolean
+  /** Grid lines: both ways, vertical only, horizontal only or none; vertical / horizontal colours. */
+  gridMode: GridMode
   gridColor: string | null
+  gridColorH: string | null
   crosshair: string
   textColor: string | null
   textSize: number
+  // The full TradingView set (user, 2026-12-18: "world-class settings, as TradingView"). Defaults keep the chart as it was.
+  // Symbol
+  /** Each candle coloured by its close against the previous close, not against its own open. */
+  prevClose: boolean
+  /** Candle bodies filled; off draws them hollow. */
+  body: boolean
+  // Status line
+  statusLogo: boolean
+  titleMode: TitleMode
+  /** A dot saying whether CME futures are trading now. */
+  marketStatus: boolean
+  statusVolume: boolean
+  /** Change against the previous trading day's last close. */
+  lastDayChange: boolean
+  /** Study rows: their name, the lengths in it, their last value. */
+  indTitles: boolean
+  indInputs: boolean
+  indValues: boolean
+  // Scales and lines
+  /** Time left in the newest candle, beside the last price (live data). */
+  countdown: boolean
+  /** The last price's tag on the price scale. */
+  lastLabel: boolean
+  /** A line at the previous trading day's last close. */
+  prevDayClose: boolean
+  dayOfWeek: boolean
+  dateFormat: DateFormat
+  hours12: boolean
+  // Canvas
+  bgMode: "solid" | "gradient"
+  /** The gradient's lower colour. */
+  background2: string | null
+  /** The lines between the chart's rows. */
+  separators: string | null
+  crosshairStyle: "dash" | "dot" | "solid"
+  crosshairWidth: number
+  /** The symbol and timeframe faint in the chart's background. */
+  watermark: boolean
+  watermarkColor: string
+  /** The price and time scales' own lines. */
+  scaleLines: string | null
+  /** The 1D · 5D · 1M … row under the chart. */
+  navButtons: boolean
+  /** Extra room above and below the candles, % of their range. */
+  marginTop: number
+  marginBottom: number
+  // Trading
+  /** The strategy's entry and exit marks on the candles. */
+  executions: boolean
+  /** Their price beside each mark. */
+  execLabels: boolean
+  /** The CVD Cluster trade's box with Entry, SL and Exit. */
+  positionBox: boolean
+  /** A trade's result in points or in dollars. */
+  pnlMoney: boolean
+  // Alerts
+  alertLines: boolean
+  alertColor: string | null
+  // Events
+  /** A dotted line where each trading day starts (6 PM ET). */
+  sessionBreaks: boolean
 }
+
+export type GridMode = "both" | "vert" | "horz" | "none"
+export type TitleMode = "both" | "ticker" | "description"
+export type DateFormat = "auto" | "dmy" | "mdy" | "iso"
 
 export const DEFAULT_CHART_STYLE: ChartStyle = {
   type: "candles", up: "#2dd4bf", down: "#f0576b", maroon: false,
   shadeExtended: true, rightSpace: 3, renkoBrick: null, compare: null,
   borderUp: null, borderDown: null, precision: -1, statusTitle: true, statusValues: true, statusChange: true,
-  lastLine: false, highLow: false, background: null, grid: true, gridColor: null, crosshair: "#6b6b8a", textColor: null, textSize: 11,
+  lastLine: false, highLow: false, background: null, gridMode: "both", gridColor: null, gridColorH: null, crosshair: "#6b6b8a", textColor: null, textSize: 11,
+  prevClose: false, body: true,
+  statusLogo: true, titleMode: "both", marketStatus: false, statusVolume: false, lastDayChange: false, indTitles: true, indInputs: true, indValues: true,
+  countdown: false, lastLabel: true, prevDayClose: false, dayOfWeek: false, dateFormat: "auto", hours12: false,
+  bgMode: "solid", background2: null, separators: null, crosshairStyle: "dash", crosshairWidth: 1, watermark: false, watermarkColor: "#ffffff",
+  scaleLines: null, navButtons: true, marginTop: 0, marginBottom: 0,
+  executions: true, execLabels: false, positionBox: true, pnlMoney: false,
+  alertLines: true, alertColor: null,
+  sessionBreaks: false,
 }
 
 export const MAROON_BG = "#1a0508"
@@ -69,6 +144,8 @@ export const CHART_STYLE_STORE_KEY = "autotrader.chartStyle"
 const HEX = /^#[0-9a-f]{6}$/i
 const hexOrNull = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v : null)
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d)
+const oneOf = <T extends string>(v: unknown, all: readonly T[], d: T): T => (all.includes(v as T) ? (v as T) : d)
+const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && v >= lo && v <= hi ? v : d)
 
 /** Never throws; anything unrecognised in storage falls back to the default. */
 export function loadChartStyle(): ChartStyle {
@@ -92,10 +169,26 @@ export function loadChartStyle(): ChartStyle {
       precision: Number.isInteger(s.precision) && s.precision! >= -1 && s.precision! <= 6 ? s.precision! : d.precision,
       statusTitle: bool(s.statusTitle, d.statusTitle), statusValues: bool(s.statusValues, d.statusValues), statusChange: bool(s.statusChange, d.statusChange),
       lastLine: bool(s.lastLine, d.lastLine), highLow: bool(s.highLow, d.highLow),
-      background: hexOrNull(s.background), grid: bool(s.grid, d.grid), gridColor: hexOrNull(s.gridColor),
+      // gridMode replaced the on / off `grid` of the first version: an old "off" stays off.
+      background: hexOrNull(s.background), gridMode: oneOf(s.gridMode, ["both", "vert", "horz", "none"] as const, (s as { grid?: unknown }).grid === false ? "none" : d.gridMode),
+      gridColor: hexOrNull(s.gridColor), gridColorH: hexOrNull(s.gridColorH),
       crosshair: typeof s.crosshair === "string" && HEX.test(s.crosshair) ? s.crosshair : d.crosshair,
       textColor: hexOrNull(s.textColor),
       textSize: typeof s.textSize === "number" && s.textSize >= 8 && s.textSize <= 20 ? Math.round(s.textSize) : d.textSize,
+      prevClose: bool(s.prevClose, d.prevClose), body: bool(s.body, d.body),
+      statusLogo: bool(s.statusLogo, d.statusLogo), titleMode: oneOf(s.titleMode, ["both", "ticker", "description"] as const, d.titleMode),
+      marketStatus: bool(s.marketStatus, d.marketStatus), statusVolume: bool(s.statusVolume, d.statusVolume), lastDayChange: bool(s.lastDayChange, d.lastDayChange),
+      indTitles: bool(s.indTitles, d.indTitles), indInputs: bool(s.indInputs, d.indInputs), indValues: bool(s.indValues, d.indValues),
+      countdown: bool(s.countdown, d.countdown), lastLabel: bool(s.lastLabel, d.lastLabel), prevDayClose: bool(s.prevDayClose, d.prevDayClose),
+      dayOfWeek: bool(s.dayOfWeek, d.dayOfWeek), dateFormat: oneOf(s.dateFormat, ["auto", "dmy", "mdy", "iso"] as const, d.dateFormat), hours12: bool(s.hours12, d.hours12),
+      bgMode: oneOf(s.bgMode, ["solid", "gradient"] as const, d.bgMode), background2: hexOrNull(s.background2), separators: hexOrNull(s.separators),
+      crosshairStyle: oneOf(s.crosshairStyle, ["dash", "dot", "solid"] as const, d.crosshairStyle), crosshairWidth: num(s.crosshairWidth, 1, 4, d.crosshairWidth),
+      watermark: bool(s.watermark, d.watermark), watermarkColor: typeof s.watermarkColor === "string" && HEX.test(s.watermarkColor) ? s.watermarkColor : d.watermarkColor,
+      scaleLines: hexOrNull(s.scaleLines), navButtons: bool(s.navButtons, d.navButtons),
+      marginTop: num(s.marginTop, 0, 50, d.marginTop), marginBottom: num(s.marginBottom, 0, 50, d.marginBottom),
+      executions: bool(s.executions, d.executions), execLabels: bool(s.execLabels, d.execLabels), positionBox: bool(s.positionBox, d.positionBox), pnlMoney: bool(s.pnlMoney, d.pnlMoney),
+      alertLines: bool(s.alertLines, d.alertLines), alertColor: hexOrNull(s.alertColor),
+      sessionBreaks: bool(s.sessionBreaks, d.sessionBreaks),
     }
   } catch {
     return { ...DEFAULT_CHART_STYLE }

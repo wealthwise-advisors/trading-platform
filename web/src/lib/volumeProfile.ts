@@ -129,12 +129,16 @@ export function computeVolumeProfile(
 export type TimePerProfile = "CHART" | "DAY" | "WEEK"
 export type RowHeightMode = "AUTOMATIC" | "MANUAL"
 
+import { dayIndex, upBuckets } from "./vpExtras"
+
 export interface ProfileSlice {
   /** ISO timestamp of the first bar in this profile. */
   startT: string
   /** ISO timestamp of the last bar in this profile. */
   endT: string
   profile: VPResult
+  /** Each row's up share, only when asked for (withUp). */
+  up?: number[]
 }
 
 export interface ProfileOptions {
@@ -146,14 +150,22 @@ export interface ProfileOptions {
   customRowHeight?: number
   bins?: number
   valueAreaPct?: number
+  /** Where a day begins for DAY / WEEK: midnight (as before) or the 18:00 ET Globex open. */
+  dayStart?: "midnight" | "globex"
+  /** How far the chart's clock is ahead of Eastern, in minutes (for the Globex open). */
+  etOffsetMin?: number
+  /** Also work out each row's up share (Volume: Up/Down or Delta). */
+  withUp?: boolean
 }
 
 interface TimedBar extends VPBar {
   t: string
+  o?: number
+  c?: number
 }
 
 /** Base period a bar belongs to, before the multiplier is applied. */
-function periodKey(iso: string, timePer: TimePerProfile): string {
+function periodKey(iso: string, timePer: TimePerProfile, dayStart: "midnight" | "globex" = "midnight", etOffsetMin = 0): string {
   if (timePer === "CHART") return "all"
   // The bar's calendar date as written in its timestamp. Going through
   // new Date() first read a naive "2025-01-02T20:30:00" in the VIEWER's time
@@ -161,10 +173,10 @@ function periodKey(iso: string, timePer: TimePerProfile): string {
   // was filed under the next day and the day profiles depended on where the
   // chart was opened. The exported report (api/report/chart_settings_draw.py)
   // groups bars the same way.
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
-  const dayIndex = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000)
-  if (timePer === "WEEK") return `w${Math.floor(dayIndex / 7)}`
-  return `d${dayIndex}`
+  // From the Globex open, when asked, the evening belongs to the next day's session (lib/vpExtras.ts).
+  const day = dayIndex(iso, dayStart, etOffsetMin)
+  if (timePer === "WEEK") return `w${Math.floor(day / 7)}`
+  return `d${day}`
 }
 
 export function computeVolumeProfiles(
@@ -174,13 +186,14 @@ export function computeVolumeProfiles(
   const {
     timePer = "CHART", multiplier = 1, maxProfiles = 1000,
     rowMode = "AUTOMATIC", customRowHeight = 1, bins = 48, valueAreaPct = 0.7,
+    dayStart = "midnight", etOffsetMin = 0, withUp = false,
   } = opts
   if (!bars.length) return []
 
   const groups = new Map<string, TimedBar[]>()
   const order: string[] = []
   for (const b of bars) {
-    const k = periodKey(b.t, timePer)
+    const k = periodKey(b.t, timePer, dayStart, etOffsetMin)
     if (!groups.has(k)) { groups.set(k, []); order.push(k) }
     groups.get(k)!.push(b)
   }
@@ -215,7 +228,7 @@ export function computeVolumeProfiles(
     }
     const profile = computeVolumeProfile(grp, binCount, valueAreaPct)
     if (!profile.prices.length) continue
-    out.push({ startT: grp[0].t, endT: grp[grp.length - 1].t, profile })
+    out.push({ startT: grp[0].t, endT: grp[grp.length - 1].t, profile, ...(withUp ? { up: upBuckets(grp, binCount) } : {}) })
   }
   return out
 }

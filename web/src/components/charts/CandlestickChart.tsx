@@ -44,7 +44,7 @@ import { cvdDivergences, cvdMarks, cvdSessions, cvdSessionStarts, cvdSummary, de
  *  ~150px row they took the room the candles needed, and the price scale blew
  *  out to 7500-7700 for a 10-point move (2026-11-13). Full size from 420px. */
 const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
-import { buildSessionProfileShapes } from "@/lib/volumeProfileShapes"
+import { buildSessionProfileShapes, sessionValueLabels } from "@/lib/volumeProfileShapes"
 import { computeVolumeProfiles } from "@/lib/volumeProfile"
 import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, sliceToWindow, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
@@ -64,7 +64,7 @@ import {
 import { VolumeProfilePlotTabs } from "@/components/charts/VolumeProfilePlotTabs"
 import { OscillatorStudyPanel } from "@/components/charts/OscillatorStudyPanel"
 import { VolumeAvgPanel } from "@/components/charts/VolumeAvgPanel"
-import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsStore"
+import { DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
@@ -75,7 +75,7 @@ import { emaLine } from "@/lib/emaLine"
 import { DEFAULT_VISIBILITY, useVisibility, visibleOn } from "@/lib/studyVisibility"
 import { EmaSettings } from "./EmaSettings"
 import { StudyTabs } from "./StudyTabs"
-import { ColorField, FieldGroup, LineFields } from "./StudyFields"
+import { ColorField, FieldGroup, LineFields, NumberField, ToggleField } from "./StudyFields"
 import { cvdTable, signalTable } from "@/lib/clusterPanel"
 import { clusterCvd, runningEma } from "@/lib/cvdCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
@@ -94,6 +94,11 @@ import {
   MAROON_BG, autoRenkoBrick, extendedHoursSpans, heikinAshi, loadChartStyle, renkoBricks, saveChartStyle,
 } from "@/lib/chartStyle"
 import { ChartSettingsWindow } from "@/components/charts/ChartSettingsWindow"
+import { IndicatorsLibrary } from "@/components/charts/IndicatorsLibrary"
+import { StudyDialog } from "@/components/charts/StudyDialog"
+import { vwapSeries } from "@/lib/vwapSeries"
+import { bollinger, maOf, pick as pickSource, rsiDivergences } from "@/lib/rsiExtras"
+import { compactVolume, rowParts, type VpLook } from "@/lib/vpExtras"
 import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
@@ -379,7 +384,9 @@ export function CandlestickChart({
   const visBy = useVisibility((v) => v.by)
   const here = (k: string) => visibleOn(visBy[k] ?? DEFAULT_VISIBILITY, interval)
   const [vwapSwitch, setVwapOn] = useState(studies0.vwap ?? showVwap)
-  const vwapOn = vwapSwitch && here("vwap")
+  const vwapSet = useStudySettings((st) => st.s.vwap)
+  // TradingView's "Hide VWAP on 1D or above" (2026-12-20).
+  const vwapOn = vwapSwitch && here("vwap") && !(vwapSet.hideDaily && /^(1d|1w|1mo)$/i.test(interval))
   const [eventsOn, setEventsOn] = useState(studies0.events ?? true)
   // Sir's swing levels drawn across every swing (2026-11-17); on by default so they show without hunting.
   const [swingLevelsOn, setSwingLevelsOn] = useState(studies0.swingLevels ?? true)
@@ -465,6 +472,8 @@ export function CandlestickChart({
   // Computed locally rather than refetched: bins re-bucket from raw bars, which
   // the delivered histogram cannot reconstruct. See lib/volumeProfile.ts.
   const [vpOn, setVpOn] = useState(studies0.volumeProfile ?? showVolumeProfile)
+  // Switched on and allowed on this timeframe by its Visibility tab (2026-12-20).
+  const vpHere = vpOn && here("vp")
   // The Volume Profile dialog's day-range table is a picker as well as a
   // reference: clicking a row selects that interval, exactly as the toolbar
   // buttons do. The lit row follows the store, as the toolbar's does.
@@ -477,11 +486,6 @@ export function CandlestickChart({
   // defaults are the look these levels always had -- see lib/vpPlotStyles.ts.
   const [vpPlots, setVpPlots] = useState<PlotStyles>(defaultPlotStyles)
   const vpShow = plotToggles(vpPlots)
-  // applyPlotPatch, not a plain merge: showing or hiding either edge of the
-  // value area moves both, so the "show value area" input below and the VAHigh
-  // and VALow tabs can never disagree.
-  const setVpPlot = (key: PlotKey, patch: Partial<PlotStyle>) =>
-    setVpPlots((s) => applyPlotPatch(s, key, patch))
   // Oscillator panels as opt-in studies, the way VWAP and Volume Profile work.
   // RSI(2), StochRSI and RSI(13) start on. MFI starts off: four oscillator rows
   // at once are too short to read, which is why each has its own checkbox.
@@ -527,6 +531,9 @@ export function CandlestickChart({
   const [studyExpanded, setStudyExpanded] = useState<string | null>(null)
   // Studies ▾ lists the settings by name; each opens on its own (user, 2026-11-30).
   const [studiesOpen, setStudiesOpen] = useState(false)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  // The study whose own settings window is open (from the Indicators library's gear).
+  const [studyDialog, setStudyDialog] = useState<string | null>(null)
   const [studyGroup, setStudyGroup] = useState<string | null>(null)
   // The swing count (numbers, HH/LL tags, zigzag lines) behind its own box, on by
   // default: unticked, the chart is the candles alone (user, 2026-11-27: "keep it clean").
@@ -1147,13 +1154,14 @@ export function CandlestickChart({
       ? { k: indicators.stochrsi_k, d: indicators.stochrsi_d }
       : calcStochRsi(close, st.rsiLength, st.kPeriod, st.dPeriod, st.slowing)
     return {
-      rsi2: ss.rsi2.length === D.rsi2.length ? indicators.rsi2 : calcRsi(close, ss.rsi2.length),
-      rsi13: ss.rsi13.length === D.rsi13.length ? indicators.rsi13 : calcRsi(close, ss.rsi13.length),
+      // The server's series at the standard length on the close; any other source or length here.
+      rsi2: ss.rsi2.length === D.rsi2.length && ss.rsi2.source === "close" ? indicators.rsi2 : calcRsi(bars.map(pickSource(ss.rsi2.source)), ss.rsi2.length),
+      rsi13: ss.rsi13.length === D.rsi13.length && ss.rsi13.source === "close" ? indicators.rsi13 : calcRsi(bars.map(pickSource(ss.rsi13.source)), ss.rsi13.length),
       mfi: ss.mfi.length === D.mfi.length ? (indicators.mfi ?? [])
         : (bars.some((b) => b.v) ? calcMfi(bars.map((b) => ({ ...b, v: b.v ?? 0 })), ss.mfi.length) : []),
       stochK: stoch.k, stochD: stoch.d,
     }
-  }, [bars, indicators, ss.rsi2.length, ss.rsi13.length, ss.mfi.length, ss.stochrsi]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bars, indicators, ss.rsi2.length, ss.rsi13.length, ss.rsi2.source, ss.rsi13.source, ss.mfi.length, ss.stochrsi]) // eslint-disable-line react-hooks/exhaustive-deps
   const zzDev = { d10: useConfigStore((c) => c.zigzagDev10), d3: useConfigStore((c) => c.zigzagDev3), d1: useConfigStore((c) => c.zigzagDev1) }
   const oscLevels = (row: OscKey) => ({ overbought: ss[row].overbought, oversold: ss[row].oversold })
   const oscTitle = (row: OscKey) => row === "stochrsi"
@@ -1321,15 +1329,25 @@ export function CandlestickChart({
     }
   }
 
+  // Chart settings, Canvas and Scales and lines (2026-12-18).
+  const gridV = chartStyle.gridMode === "both" || chartStyle.gridMode === "vert"
+  const gridH = chartStyle.gridMode === "both" || chartStyle.gridMode === "horz"
+  /** The time scale's format: the date as chosen, 12 or 24 hours, the day of the week. */
+  const timeTicks = (kind: "time" | "date" | "year") => {
+    const day = chartStyle.dayOfWeek ? "%a " : ""
+    const date = { auto: kind === "year" ? "%b %d, %Y" : "%b %d", dmy: kind === "year" ? "%d %b %Y" : "%d %b", mdy: kind === "year" ? "%b %d, %Y" : "%b %d", iso: kind === "year" ? "%Y-%m-%d" : "%m-%d" }[chartStyle.dateFormat]
+    if (kind !== "time") return day + date
+    return day + (chartStyle.hours12 ? "%I:%M %p" : "%H:%M")
+  }
   /* Price alerts for THIS instrument, drawn as dashed levels across the plot.
      Filtered by symbol so an ES alert does not appear on an NQ chart. Amber
      rather than the drawing rail's blue: an alert is the chart telling the
      user something, not something the user drew. */
   const alertShapes: Partial<Shape>[] = alerts
-    .filter((a) => !symbol || a.symbol === symbol)
+    .filter((a) => chartStyle.alertLines && (!symbol || a.symbol === symbol))
     .map((a) => ({
       type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: a.price, y1: a.price,
-      line: { color: "#f59e0b", width: 1, dash: "dash" },
+      line: { color: chartStyle.alertColor ?? "#f59e0b", width: 1, dash: "dash" },
       layer: "above",
     } as Partial<Shape>))
   const annotations: Partial<Annotations>[] = []
@@ -1358,16 +1376,25 @@ export function CandlestickChart({
                 name: "Price", showlegend: false, line: { color: chartStyle.up, width: 1.6 },
                 xaxis: "x", yaxis: "y" } as unknown as Data)
   } else {
-    data.push({
-      type: chartStyle.type === "bars" ? "ohlc" : "candlestick",
-      x: priceBars.map((b) => b.t), open: priceBars.map((b) => b.o), high: priceBars.map((b) => b.h),
-      low: priceBars.map((b) => b.l), close: priceBars.map((b) => b.c),
-      name: "Price", showlegend: false,
-      // Body, and borders with wicks when Chart settings gives them their own colour.
-      increasing: { line: { color: chartStyle.borderUp ?? chartStyle.up, width: 1.3 }, fillcolor: chartStyle.up },
-      decreasing: { line: { color: chartStyle.borderDown ?? chartStyle.down, width: 1.3 }, fillcolor: chartStyle.down },
-      xaxis: "x", yaxis: "y",
-    } as unknown as Data)
+    // Body (hollow when switched off), and borders with wicks when Chart settings gives them their own colour.
+    const fill = (c: string) => (chartStyle.body ? c : "rgba(0,0,0,0)")
+    const candles = (part: OHLCVRecord[], name: string, force?: "up" | "down") => {
+      const upLine = chartStyle.borderUp ?? chartStyle.up, downLine = chartStyle.borderDown ?? chartStyle.down
+      // Coloured by the previous close: each half is drawn in one colour whatever its own open.
+      const inc = force === "down" ? { line: { color: downLine, width: 1.3 }, fillcolor: fill(chartStyle.down) } : { line: { color: upLine, width: 1.3 }, fillcolor: fill(chartStyle.up) }
+      const dec = force === "up" ? { line: { color: upLine, width: 1.3 }, fillcolor: fill(chartStyle.up) } : { line: { color: downLine, width: 1.3 }, fillcolor: fill(chartStyle.down) }
+      data.push({
+        type: chartStyle.type === "bars" ? "ohlc" : "candlestick",
+        x: part.map((b) => b.t), open: part.map((b) => b.o), high: part.map((b) => b.h),
+        low: part.map((b) => b.l), close: part.map((b) => b.c),
+        name, showlegend: false, increasing: inc, decreasing: dec, xaxis: "x", yaxis: "y",
+      } as unknown as Data)
+    }
+    if (chartStyle.prevClose && priceBars.length > 1) {
+      const rising = (i: number) => i === 0 ? priceBars[0].c >= priceBars[0].o : priceBars[i].c >= priceBars[i - 1].c
+      candles(priceBars.filter((_, i) => rising(i)), "Price", "up")
+      candles(priceBars.filter((_, i) => !rising(i)), "Price falling", "down")
+    } else candles(priceBars, "Price")
   }
 
   // EMA lines kept thinner than the candles (1.0 vs 1.7) so candlesticks
@@ -1400,6 +1427,10 @@ export function CandlestickChart({
   // the DATA, not just the prop: an explicit showVwap can't force a line that
   // has nothing behind it.
   const vwapHasData = (indicators.vwap ?? []).some((v) => v != null)
+  // Offset and the band mode applied once; every band below is built from these two (lib/vwapSeries.ts).
+  const vw = vwapSeries(indicators.vwap ?? [], indicators.vwap_upper ?? [], vwapSet)
+  const vwapDp = vwapSet.precision < 0 ? 2 : vwapSet.precision
+  const vwapUnit = vwapSet.bandMode === "pct" ? "%" : "σ"
   // The last reading of each band, captured from the arrays the traces are
   // actually built from. The Legend menu prints these; recomputing them there
   // would be a second copy of the sigma maths, free to drift from this one.
@@ -1408,8 +1439,8 @@ export function CandlestickChart({
     // Rebuild each band at the user's multiplier. devDn is stored negative,
     // matching the reference dialog's "num dev dn = -2.0" convention, so it is
     // added rather than subtracted.
-    const base = indicators.vwap ?? []
-    const shipped = indicators.vwap_upper ?? []
+    const base = vw.mid
+    const shipped = vw.upper2
     const atDev = (mult: number) =>
       base.map((v, i) => {
         const u = shipped[i]
@@ -1417,7 +1448,13 @@ export function CandlestickChart({
         return v + mult * ((u - v) / 2)
       })
 
-    const hover = (label: string) => `<b>${label}</b>: %{y:.2f}<extra></extra>`
+    const hover = (label: string) => `<b>${label}</b>: %{y:.${vwapDp}f}<extra></extra>`
+    // TradingView's Background: each band pair shaded, the lower line filling up to its upper.
+    const fill = vwapSet.fill ? { fill: "tonexty", fillcolor: `${vwapSet.fillColor}${Math.round(Math.min(100, Math.max(0, vwapSet.fillOpacity)) * 2.55).toString(16).padStart(2, "0")}` } : {}
+    const tag = (y: number | null, color: string) => {
+      if (vwapSet.priceLabel && y != null) annotations.push({ x: 1, xref: "paper", xanchor: "left", y, yref: "y", yanchor: "middle", showarrow: false,
+        text: y.toFixed(vwapDp), font: { size: 10, color: "#0b0c10" }, bgcolor: color, borderpad: 2 } as Partial<Annotations>)
+    }
     // One pair per selected level. +/-2 keeps the colours the settings panel edits.
     for (const level of vwapLevels) {
       const upper = atDev(level)
@@ -1426,24 +1463,26 @@ export function CandlestickChart({
         ? { upper: vwapStyle.upper.color, lower: vwapStyle.lower.color }
         : vwapLevelColors(level)
       bandsNow.push({ level, upper: lastReading(upper), lower: lastReading(lower), colors })
+      tag(lastReading(upper), colors.upper); tag(lastReading(lower), colors.lower)
       data.push(
         { type: "scatter", mode: "lines", x: t, y: upper, name: "UpperBand",
           line: { color: colors.upper, width: vwapStyle.upper.width, dash: vwapStyle.upper.dash },
           hovertemplate: hover("UpperBand"),
           legendgroup: "vwap", xaxis: "x", yaxis: "y" } as unknown as Data,
         { type: "scatter", mode: "lines", x: t, y: lower, name: "LowerBand",
-          line: { color: colors.lower, width: vwapStyle.lower.width, dash: vwapStyle.lower.dash },
+          line: { color: colors.lower, width: vwapStyle.lower.width, dash: vwapStyle.lower.dash }, ...fill,
           hovertemplate: hover("LowerBand"),
           legendgroup: "vwap", xaxis: "x", yaxis: "y" } as unknown as Data,
       )
     }
     data.push(
-      { type: "scatter", mode: "lines", x: t, y: indicators.vwap, name: "VWAP",
+      { type: "scatter", mode: "lines", x: t, y: vw.mid, name: "VWAP",
         line: { color: vwapStyle.vwap.color, width: vwapStyle.vwap.width,
                 dash: vwapStyle.vwap.dash },
         hovertemplate: hover("VWAP"),
         legendgroup: "vwap", xaxis: "x", yaxis: "y" } as unknown as Data,
     )
+    tag(lastReading(vw.mid), vwapStyle.vwap.color)
   }
 
   // Bollinger Bands were here until 2026-11-27, removed at sir's request.
@@ -1466,9 +1505,10 @@ export function CandlestickChart({
       timePer: vpTimePer, multiplier: vpMultiplier, maxProfiles: vpMaxProfiles,
       rowMode: vpRowMode, customRowHeight: vpRowHeight,
       bins: vpBins, valueAreaPct: vpValueArea / 100,
+      dayStart: ss.vp.dayStart, etOffsetMin: zoneOffset, withUp: ss.vp.volume !== "total",
     }),
     [bars, vpTimePer, vpMultiplier, vpMaxProfiles, vpRowMode, vpRowHeight,
-     vpBins, vpValueArea],
+     vpBins, vpValueArea, ss.vp.dayStart, ss.vp.volume, zoneOffset],
   )
   // The right-hand overlay only makes sense for a single whole-chart profile.
   // Per-session profiles are anchored in time instead, each inside its own
@@ -1484,40 +1524,45 @@ export function CandlestickChart({
   const vpLocal = vpSlices.length ? vpSlices[vpSlices.length - 1].profile
                                   : { prices: [], volumes: [], poc: null, val: null,
                                       vah: null, binSize: null }
-  const vpVisible = vpOn && vpShowStudy && vpSingle && vpOnExpansion && vpLocal.prices.length > 0
+  const vpVisible = vpHere && vpShowStudy && vpSingle && vpOnExpansion && vpLocal.prices.length > 0
+  // TradingView's look (2026-12-20): Volume Total / Up-Down / Delta, colours, placement, width, values, extend.
+  const vpLook: VpLook & { extendTo?: string } = {
+    volume: ss.vp.volume, totalColor: ss.vp.totalColor, upColor: ss.vp.upColor, downColor: ss.vp.downColor,
+    vaUpColor: ss.vp.vaUpColor, vaDownColor: ss.vp.vaDownColor, placement: ss.vp.placement, widthPct: ss.vp.widthPct, values: ss.vp.values,
+    extend: { poc: ss.vp.extendPoc, vah: ss.vp.extendVah, val: ss.vp.extendVal }, extendTo: bars.length ? bars[bars.length - 1].t : undefined,
+  }
+  const vpParts = vpVisible ? rowParts(vpLocal.prices, vpLocal.volumes, vpLocal.val, vpLocal.vah, vpSlices[vpSlices.length - 1].up, vpLook, vpOpacity) : []
+  const vpLongest = Math.max(...vpParts.map((r) => r.reduce((n, x) => n + x.len, 0)), 1)
   if (vpVisible) {
-    const vp = { ...vpLocal, bin_size: vpLocal.binSize }
-    const inValueArea = (p: number) =>
-      vp.val != null && vp.vah != null && p >= vp.val && p <= vp.vah
-    data.push({
-      type: "bar", orientation: "h",
-      x: vp.volumes, y: vp.prices,
-      width: vp.bin_size ?? undefined,
-      // Value-area buckets are brighter; the rest recede. Same hue so the
-      // profile still reads as one object.
-      marker: {
-        // One opacity control drives both tiers; outside-the-area buckets keep
-        // a fixed fraction of it so the value area stays distinguishable at
-        // any setting.
-        color: vp.prices.map((p) => {
-          const a = vpOpacity / 100
-          return inValueArea(p)
-            ? `rgba(56,189,248,${(a * 0.68).toFixed(3)})`
-            : `rgba(56,189,248,${(a * 0.26).toFixed(3)})`
-        }),
-      },
-      name: "Volume Profile",
-      hovertemplate: "<b>Volume Profile</b><br>%{y:.2f}: %{x:,.0f}<extra></extra>",
-      // Axis 9, not 5: the price row and four oscillator rows use axes 1 to 5.
-      xaxis: "x9", yaxis: "y", showlegend: true,
-    } as unknown as Data)
+    // One bar trace per piece (Up, then Down on top of it), each starting where the one before ended.
+    // Value-area rows are brighter, the rest recede (rowParts).
+    const pieces = Math.max(...vpParts.map((r) => r.length))
+    for (let j = 0; j < pieces; j++) {
+      const last = j === pieces - 1
+      data.push({
+        type: "bar", orientation: "h",
+        x: vpParts.map((r) => r[j]?.len ?? 0), y: vpLocal.prices,
+        base: vpParts.map((r) => r.slice(0, j).reduce((n, x) => n + x.len, 0)),
+        width: vpLocal.binSize ?? undefined,
+        marker: { color: vpParts.map((r) => r[j]?.color ?? "rgba(0,0,0,0)") },
+        ...(last && vpLook.values ? {
+          text: vpLocal.volumes.map((v, i) => compactVolume(vpLook.volume === "delta" ? 2 * (vpSlices[vpSlices.length - 1].up?.[i] ?? 0) - v : v)),
+          textposition: "outside", textfont: { size: 9, color: "#d1d4dc" }, cliponaxis: false,
+        } : {}),
+        name: "Volume Profile",
+        hovertemplate: "<b>Volume Profile</b><br>%{y:.2f}: %{x:,.0f}<extra></extra>",
+        // Axis 9, not 5: the price row and four oscillator rows use axes 1 to 5.
+        xaxis: "x9", yaxis: "y", showlegend: j === 0,
+      } as unknown as Data)
+    }
   }
 
 
   // Session-anchored profiles (time per profile = DAY / WEEK). Geometry lives
   // in lib/volumeProfileShapes.ts so its x-boundary handling can be tested.
-  if (vpOn && vpShowStudy && !vpSingle && vpSlices.length) {
-    shapes.push(...buildSessionProfileShapes(vpSlices, vpOpacity, vpShow, vpPlots))
+  if (vpHere && vpShowStudy && !vpSingle && vpSlices.length) {
+    shapes.push(...buildSessionProfileShapes(vpSlices, vpOpacity, vpShow, vpPlots, vpLook))
+    annotations.push(...sessionValueLabels(vpSlices, vpLook))
   }
 
   // ── ZigZag overlay with per-swing numbering ───────────────────────────
@@ -1973,7 +2018,9 @@ export function CandlestickChart({
   const barTimes = new Set(t)
   // With the CVD Cluster on, only its own Entry and Exit are on the candles (user, 2026-12-18):
   // the strategy's marks beside them read as clutter. Trade Log and Trade boxes still have them.
-  const marked = clusterOn ? [] : trades
+  const marked = clusterOn || !chartStyle.executions ? [] : trades
+  // Chart settings > Trading > Execution labels: the price beside each mark.
+  const execText = (xs: number[], where: string) => (chartStyle.execLabels ? { mode: "markers+text", text: xs.map((v) => v.toFixed(2)), textposition: where, textfont: { size: 10, color: INK } } : {})
   const longs = marked.filter((tr) => tr.direction === "LONG" && barTimes.has(tr.entry_time))
   const shorts = marked.filter((tr) => tr.direction === "SHORT" && barTimes.has(tr.entry_time))
   const exits = marked.filter((tr) => tr.exit_time && barTimes.has(tr.exit_time))
@@ -2014,7 +2061,7 @@ export function CandlestickChart({
       type: "scatter", mode: "markers",
       x: longs.map((tr) => tr.entry_time), y: longs.map((tr) => outside(tr.entry_time, "below", tr.entry_price)),
       customdata: longs.map((tr) => tr.entry_price),
-      name: "Long Entry", meta: { place: takePlaced() },
+      name: "Long Entry", meta: { place: takePlaced() }, ...execText(longs.map((tr) => tr.entry_price), "bottom center"),
       marker: { symbol: "triangle-up", size: 13, color: GREEN, line: { color: "white", width: 1 } },
       hovertemplate: "<b>LONG ENTRY</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
@@ -2025,7 +2072,7 @@ export function CandlestickChart({
       type: "scatter", mode: "markers",
       x: shorts.map((tr) => tr.entry_time), y: shorts.map((tr) => outside(tr.entry_time, "above", tr.entry_price)),
       customdata: shorts.map((tr) => tr.entry_price),
-      name: "Short Entry", meta: { place: takePlaced() },
+      name: "Short Entry", meta: { place: takePlaced() }, ...execText(shorts.map((tr) => tr.entry_price), "top center"),
       marker: { symbol: "triangle-down", size: 13, color: RED, line: { color: "white", width: 1 } },
       hovertemplate: "<b>SHORT ENTRY</b><br>%{x}<br>Price %{customdata:.2f}<extra></extra>",
       xaxis: "x", yaxis: "y",
@@ -2058,7 +2105,7 @@ export function CandlestickChart({
     data.push({
       type: "scatter", mode: "markers",
       x: exits.map((tr) => tr.exit_time!), y: exitY,
-      name: "Exit", meta: { place: takePlaced() },
+      name: "Exit", meta: { place: takePlaced() }, ...execText(exits.map((tr) => tr.exit_price!), "top center"),
       marker: { symbol: "x", size: 12, color: exitColors, line: { color: exitColors, width: 2 } },
       customdata: exits.map((tr) => [`$${tr.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, tr.direction, tr.exit_price!]),
       hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>Price %{customdata[2]:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
@@ -2084,6 +2131,37 @@ export function CandlestickChart({
     }
   }
 
+  // TradingView's RSI extras (2026-12-20): the RSI-based MA and its Bollinger Bands, and the divergence
+  // lines from one RSI pivot to the next, in the divergence study's bull / bear colours.
+  const pushRsiExtras = (values: (number | null)[], row: "rsi2" | "rsi13", suffix: string) => {
+    const set = ss[row], axes = { xaxis: `x${suffix}`, yaxis: `y${suffix}`, showlegend: false }
+    const dp = set.precision < 0 ? 1 : set.precision
+    if (set.maType !== "none") {
+      const ma = maOf(values, set.maType, set.maLength, bars.map((b) => b.v ?? 0))
+      data.push({ type: "scatter", mode: "lines", x: t, y: ma, name: "RSI-based MA", line: { color: set.maColor, width: 1 },
+                  hovertemplate: `RSI-based MA: %{y:.${dp}f}<extra></extra>`, ...axes } as unknown as Data)
+      if (set.maType === "sma_bb") {
+        const bb = bollinger(values, set.maLength, set.bbMult)
+        for (const [y, name] of [[bb.upper, "Upper Bollinger Band"], [bb.lower, "Lower Bollinger Band"]] as const) {
+          data.push({ type: "scatter", mode: "lines", x: t, y, name, line: { color: set.bbColor, width: 1 },
+                      hovertemplate: `${name}: %{y:.${dp}f}<extra></extra>`, ...axes } as unknown as Data)
+        }
+      }
+    }
+    if (set.divergence) {
+      const divs = rsiDivergences(values, bars.map((b) => b.l), bars.map((b) => b.h))
+      for (const kind of ["bull", "bear"] as const) {
+        const mine = divs.filter((d) => d.kind === kind)
+        if (!mine.length) continue
+        const color = kind === "bull" ? ss.div.bull : ss.div.bear
+        data.push({ type: "scatter", mode: "lines+text", name: kind === "bull" ? "Bullish divergence" : "Bearish divergence",
+                    x: mine.flatMap((d) => [t[d.from], t[d.to], null]), y: mine.flatMap((d) => [values[d.from], values[d.to], null]),
+                    text: mine.flatMap(() => ["", kind === "bull" ? "Bull" : "Bear", ""]), textposition: kind === "bull" ? "bottom center" : "top center",
+                    textfont: { size: 10, color }, line: { color, width: 2 }, hoverinfo: "skip", ...axes } as unknown as Data)
+      }
+    }
+  }
+
   // ── RSI(2) / StochRSI / RSI(13) / MFI -- a trace only for a row that exists ──
   // suffixOf() on a row that is not drawn resolves to the PRICE axis, which
   // would lay an oscillator line across the candles. So every trace is guarded
@@ -2092,10 +2170,11 @@ export function CandlestickChart({
     const rsi2Suffix = suffixOf("rsi2")
     data.push({
       type: "scatter", mode: "lines", x: t, y: osc2.rsi2, name: "RSI(2)", showlegend: false,
-      line: { color: ss.rsi2.color, width: ss.rsi2.width, dash: ss.rsi2.dash }, hovertemplate: `RSI(${ss.rsi2.length}): %{y:.1f}<extra></extra>`,
+      line: { color: ss.rsi2.color, width: ss.rsi2.width, dash: ss.rsi2.dash }, hovertemplate: `RSI(${ss.rsi2.length}): %{y:.${ss.rsi2.precision < 0 ? 1 : ss.rsi2.precision}f}<extra></extra>`,
       xaxis: `x${rsi2Suffix}`, yaxis: `y${rsi2Suffix}`,
     } as unknown as Data)
     pushZones(osc2.rsi2, "rsi2", rsi2Suffix)
+    pushRsiExtras(osc2.rsi2, "rsi2", rsi2Suffix)
   }
   if (indicatorRows.includes("stochrsi")) {
     // StochRSI's two plots, named as the reference platform names them.
@@ -2113,10 +2192,11 @@ export function CandlestickChart({
     const rsi13Suffix = suffixOf("rsi13")
     data.push({
       type: "scatter", mode: "lines", x: t, y: osc2.rsi13, name: "RSI(13)", showlegend: false,
-      line: { color: ss.rsi13.color, width: ss.rsi13.width, dash: ss.rsi13.dash }, hovertemplate: `RSI(${ss.rsi13.length}): %{y:.1f}<extra></extra>`,
+      line: { color: ss.rsi13.color, width: ss.rsi13.width, dash: ss.rsi13.dash }, hovertemplate: `RSI(${ss.rsi13.length}): %{y:.${ss.rsi13.precision < 0 ? 1 : ss.rsi13.precision}f}<extra></extra>`,
       xaxis: `x${rsi13Suffix}`, yaxis: `y${rsi13Suffix}`,
     } as unknown as Data)
     pushZones(osc2.rsi13, "rsi13", rsi13Suffix)
+    pushRsiExtras(osc2.rsi13, "rsi13", rsi13Suffix)
   }
   // Money Flow Index needs volume. Without it the series is all empty and, like
   // VWAP, no line is drawn -- the row keeps its 80/20 lines and nothing else.
@@ -2277,12 +2357,16 @@ export function CandlestickChart({
   } : undefined
   // After the "CVD Delta Divergence" look the user chose (2026-12-18): Delta as faint bars, CVD as
   // one thick line, gold while it rises and red while it falls, and its 20-candle average.
-  const twoColour = (v: readonly number[], avg: readonly number[], s: string) => {
+  // `extras`: the delta bars and the average. The Cluster CVD row leaves them out (user, 2026-12-20:
+  // too much in one row, sir could not read it); the Volume Delta row already shows the bars.
+  const twoColour = (v: readonly number[], avg: readonly number[], s: string, extras = true) => {
     const row = { xaxis: `x${s}`, yaxis: `y${s}`, hoverinfo: "skip", showlegend: false }
     const rises = (i: number) => v[i] >= v[i - 1]
-    data.push({ type: "bar", x: t, y: indicators.delta, width: (barStepMs(t) || 60_000) * 0.6, ...row,
-                marker: { line: { width: 0 }, color: (indicators.delta ?? []).map((d) => ((d ?? 0) >= 0 ? "rgba(250,180,20,0.42)" : "rgba(226,40,50,0.42)")) } } as unknown as Data)
-    data.push({ type: "scatter", mode: "lines", x: t, y: avg, line: { color: "#7f1d1d", width: 2 }, ...row } as unknown as Data)
+    if (extras) {
+      data.push({ type: "bar", x: t, y: indicators.delta, width: (barStepMs(t) || 60_000) * 0.6, ...row,
+                  marker: { line: { width: 0 }, color: (indicators.delta ?? []).map((d) => ((d ?? 0) >= 0 ? "rgba(250,180,20,0.42)" : "rgba(226,40,50,0.42)")) } } as unknown as Data)
+      data.push({ type: "scatter", mode: "lines", x: t, y: avg, line: { color: "#7f1d1d", width: 2 }, ...row } as unknown as Data)
+    }
     for (const [color, mine] of [[CLUSTER_UP, true], [CLUSTER_DOWN, false]] as const) {
       const y = v.map((c, i) => ((i > 0 && rises(i) === mine) || (i + 1 < v.length && rises(i + 1) === mine) ? c : null))
       data.push({ type: "scatter", mode: "lines", x: t, y, line: { color: `${color}38`, width: 8 }, ...row } as unknown as Data)
@@ -2349,16 +2433,13 @@ export function CandlestickChart({
   }
   const clusterCvdLine = useMemo(() => (clusterOn ? clusterCvd(bars.map((b) => b.t), indicators.delta ?? [], zoneOffset) : []),
                                  [clusterOn, bars, indicators.delta, zoneOffset])
-  // A new day's count starts at its first candle's own Delta; so does its average.
-  const clusterCvdAvg = useMemo(() => runningEma(clusterCvdLine, 20, (i) => i > 0 && clusterCvdLine[i] === (indicators.delta?.[i] ?? 0) && clusterCvdLine[i - 1] !== 0),
-                                [clusterCvdLine, indicators.delta])
   if (cvdRow && cvdStyle === "two") {
     const own = (indicators.cvd ?? []).map((c) => c ?? 0), sessions = cvdSessions(t, zoneOffset)
     twoColour(own, runningEma(own, 20, (i) => i > 0 && sessions[i] !== sessions[i - 1]), suffixOf("cvd"))
   }
   if (clusterRow) {
     const s = suffixOf("clustercvd")
-    twoColour(clusterCvdLine, clusterCvdAvg, s)
+    twoColour(clusterCvdLine, [], s, false)
     const v = clusterCvdLine
     // The values under the cursor come from this one.
     data.push({ type: "scatter", mode: "lines", x: t, y: v, name: "Cluster CVD", showlegend: false, line: { color: CLUSTER_CVD_COLOR, width: 0 },
@@ -2613,7 +2694,7 @@ export function CandlestickChart({
                        text: `<b>${buy ? "BUY" : "SELL"} ${c.score}/12</b>`, font: { size: main ? 11.5 : 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#c62828", borderpad: 3 } as Partial<Annotations>)
     const d = main ? c.trade : null
     const xIn = d && onDisplayCandle([d.enter], candleTimes)[0]
-    if (d && xIn) {
+    if (d && xIn && chartStyle.positionBox) {
       const xEnd = d.open ? t[t.length - 1] : onDisplayCandle([d.exit], candleTimes)[0] ?? t[t.length - 1], won = d.points >= 0
       shapes.push({ type: "rect", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.stop, fillcolor: "#ef4444", opacity: 0.16, line: { width: 0 }, layer: "below" },
                   { type: "rect", xref: "x", yref: "y", x0: xIn, x1: xEnd, y0: d.entry, y1: d.exit_price, fillcolor: won ? "#14b8a6" : "#ef4444", opacity: 0.2, line: { width: 0 }, layer: "below" },
@@ -2622,14 +2703,16 @@ export function CandlestickChart({
       // Entry and Exit each sit on the far side of their line from the other, so a price near the
       // entry never hides its tag (live ES 2026-12-18: "Now" covered "Entry", 3.5 points apart).
       const exitAbove = d.exit_price >= d.entry
-      pill(xEnd, d.entry, `Entry ${d.entry.toFixed(2)}`, "#475569", "#ffffff", exitAbove ? "top" : "bottom")
+      pill(xEnd, d.entry, `${buy ? "BUY" : "SELL"} · Entry ${d.entry.toFixed(2)}`, "#475569", "#ffffff", exitAbove ? "top" : "bottom")
       pill(xEnd, d.stop, `SL ${d.stop.toFixed(2)}`, "#b91c1c")
-      pill(xEnd, d.exit_price, `${d.open ? "Now" : "Exit"} ${d.exit_price.toFixed(2)} (${signedPts(d.points).replace(" pts", "")})`, won ? "#0f766e" : "#b91c1c", "#ffffff", exitAbove ? "bottom" : "top")
-      // The entry candle itself, as the pictures' small BUY / SELL tag under or over it.
-      annotations.push({ x: xIn, y: d.entry, xref: "x", yref: "y", yanchor: buy ? "top" : "bottom", yshift: buy ? -8 : 8, showarrow: false,
-                         text: `<b>${buy ? "BUY" : "SELL"}</b>`, font: { size: 10, color: "#ffffff" }, bgcolor: buy ? "#0f766e" : "#b91c1c", borderpad: 2 } as Partial<Annotations>)
+      // Chart settings > Trading > Profit & loss: in points, or in dollars for one contract.
+      const pnl = chartStyle.pnlMoney && perPoint > 0 ? `${d.points < 0 ? "−" : "+"}$${Math.round(Math.abs(d.points) * perPoint).toLocaleString("en-US")}` : signedPts(d.points).replace(" pts", "")
+      pill(xEnd, d.exit_price, `${d.open ? "Now" : "Exit"} ${d.exit_price.toFixed(2)} (${pnl})`, won ? "#0f766e" : "#b91c1c", "#ffffff", exitAbove ? "bottom" : "top")
+      // The side is in the Entry tag (user, 2026-12-20): a separate tag on the entry candle sat on top of it on a short trade.
     }
-    if (clusterRow) {
+    // Only the selected cluster on the Cluster CVD row (user, 2026-12-20: a faded line with no rings
+    // read as a second cluster missing its circles); the others come up with the < > arrows.
+    if (clusterRow && main) {
       const s = suffixOf("clustercvd"), xs = onDisplayCandle([from.cvd_t, to.cvd_t], candleTimes)
       // The same two points on CVD, ringed with their values: price one way, CVD the other.
       add({ xaxis: `x${s}`, yaxis: `y${s}`, mode: "lines", x: xs, y: [from.cvd, to.cvd], line: { color: gold, width: main ? 2 : 1.4, dash: "dash" }, opacity: main ? 1 : 0.5 })
@@ -2699,6 +2782,32 @@ export function CandlestickChart({
   if (chartStyle.lastLine && bars.length) {
     const c = bars[bars.length - 1].c
     shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: c, y1: c, line: { color: c >= bars[bars.length - 1].o ? chartStyle.up : chartStyle.down, width: 1, dash: "dot" } })
+  }
+  // Chart settings: session breaks, the previous trading day's close, the watermark, row separators (2026-12-18).
+  // A trading day runs 6 PM to 5 PM ET; chart times are in the chart's zone.
+  const dayOf = (x: string) => Math.floor((Date.parse(`${x.slice(0, 19)}Z`) - zoneOffset * 60_000 + 6 * 3_600_000) / 86_400_000)
+  if (chartStyle.sessionBreaks && bars.length > 1) {
+    for (let i = 1; i < bars.length; i++) {
+      if (dayOf(bars[i].t) === dayOf(bars[i - 1].t)) continue
+      shapes.push({ type: "line", xref: "x", yref: "paper", x0: bars[i].t, x1: bars[i].t, y0: 0, y1: 1, line: { color: "#5d606b", width: 1, dash: "dot" }, layer: "below" })
+    }
+  }
+  if (chartStyle.prevDayClose && bars.length > 1) {
+    const today = dayOf(bars[bars.length - 1].t), prev = [...bars].reverse().find((b) => dayOf(b.t) < today)
+    if (prev) {
+      shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: prev.c, y1: prev.c, line: { color: "#9aa4b2", width: 1, dash: "dashdot" } })
+      annotations.push({ x: 0, xref: "paper", xanchor: "left", y: prev.c, yref: "y", yanchor: "bottom", showarrow: false,
+                         text: `Prev close ${prev.c.toFixed(chartStyle.precision < 0 ? 2 : chartStyle.precision)}`, font: { size: 10, color: "#9aa4b2" } } as Partial<Annotations>)
+    }
+  }
+  if (chartStyle.watermark) {
+    annotations.push({ x: 0.5, xref: "paper", y: 0.5, yref: "y domain" as Annotations["yref"], xanchor: "center", yanchor: "middle", showarrow: false,
+                       text: `${symbol} · ${interval}`, font: { size: 64, color: chartStyle.watermarkColor }, opacity: 0.07 } as Partial<Annotations>)
+  }
+  if (chartStyle.separators) {
+    for (const [lo] of domains.slice(0, -1)) {
+      shapes.push({ type: "line", xref: "paper", yref: "paper", x0: 0, x1: 1, y0: lo - ROW_SPACING / 2, y1: lo - ROW_SPACING / 2, line: { color: chartStyle.separators, width: 1 } })
+    }
   }
   if (chartStyle.highLow && shownIdx.length) {
     const hi = Math.max(...shownIdx.map((i) => bars[i].h)), lo = Math.min(...shownIdx.map((i) => bars[i].l))
@@ -2865,8 +2974,8 @@ export function CandlestickChart({
           // height for. Turning VWAP off restores the tight bars-only scale.
           // Scale the shipped ±2σ envelope to whatever the user selected, or
           // widening the bands would push them straight back outside the axis.
-          const baseV = pick(indicators.vwap)
-          const shippedU = pick(indicators.vwap_upper)
+          const baseV = pick(vw.mid)
+          const shippedU = pick(vw.upper2)
           const sigma = baseV.map((v, i) =>
             shippedU[i] != null ? (shippedU[i] - v) / 2 : 0)
           const all = [
@@ -2934,8 +3043,9 @@ export function CandlestickChart({
           if (shownCluster.side === "Buy") lo = Math.min(lo, shownCluster.price - reach)
           else hi = Math.max(hi, shownCluster.price + reach)
         }
-        const pad = (hi - lo) * 0.004
-        return [lo - pad, hi + pad]
+        // Chart settings > Canvas > Margins: extra room above and below, % of the range.
+        const span = hi - lo
+        return [lo - span * (0.004 + chartStyle.marginBottom / 100), hi + span * (0.004 + chartStyle.marginTop / 100)]
       })()
     : undefined
   if (levelsOn && keyLevels && bars.length) {
@@ -3075,7 +3185,8 @@ export function CandlestickChart({
     const isPrice = idx === 0
     const isBottom = idx === rowOrder.length - 1
     dynamicAxes[`xaxis${suffix}`] = {
-      gridcolor: chartStyle.gridColor ?? GRID, ...(chartStyle.grid ? {} : { showgrid: false }),
+      gridcolor: chartStyle.gridColor ?? GRID, showgrid: gridV,
+      ...(chartStyle.scaleLines ? { showline: isBottom, linecolor: chartStyle.scaleLines } : {}),
       // Every row shares the price row's x, but rangebreaks are not inherited
       // through `matches` -- each axis needs its own copy or the indicator
       // panels stay stretched over the skipped periods and drift out of
@@ -3083,7 +3194,7 @@ export function CandlestickChart({
       rangebreaks,
       ...(isPrice
         ? {
-            showgrid: true,
+            showgrid: gridV,
             rangeslider: { visible: false },
             // NO Plotly rangeselector. It floated above the price row with six
             // buttons; ChartRangeBar along the bottom now carries nine, in the
@@ -3108,8 +3219,7 @@ export function CandlestickChart({
       // carry the year too.
       ...(isBottom
         ? { automargin: true, tickfont: { size: chartStyle.textSize, ...(chartStyle.textColor ? { color: chartStyle.textColor } : {}) },
-            tickformat: barStepMs(t) >= 20 * 3_600_000 ? "%b %d, %Y"
-              : barStepMs(t) >= DEFAULT_WINDOW_MS ? "%b %d" : "%H:%M",
+            tickformat: timeTicks(barStepMs(t) >= 20 * 3_600_000 ? "year" : barStepMs(t) >= DEFAULT_WINDOW_MS ? "date" : "time"),
             // Zoomed in to a few candles, Plotly ticked between them and printed
             // each time twice ("14:58 14:58"): tick once per drawn candle instead.
             ...(candleBars.length > 1 && displayWindowMs < 12 * barStepMs(candleBars.map((c) => c.t))
@@ -3124,7 +3234,8 @@ export function CandlestickChart({
     }
     dynamicAxes[`yaxis${suffix}`] = {
       // Volume Delta and CVD get grid lines too: bare bars with two numbers read as empty (2026-11-27).
-      gridcolor: chartStyle.gridColor ?? GRID, showgrid: chartStyle.grid && (isPrice || name === "delta" || name === "cvd" || name === "clustercvd"),
+      gridcolor: chartStyle.gridColorH ?? chartStyle.gridColor ?? GRID, showgrid: gridH && (isPrice || name === "delta" || name === "cvd" || name === "clustercvd"),
+      ...(chartStyle.scaleLines ? { showline: true, linecolor: chartStyle.scaleLines } : {}),
       // Chart settings: the scale's text, and the price's decimals.
       ...(isPrice ? { tickfont: { size: chartStyle.textSize, ...(chartStyle.textColor ? { color: chartStyle.textColor } : {}) },
                       ...(chartStyle.precision >= 0 ? { tickformat: `,.${chartStyle.precision}f` } : {}) } : {}),
@@ -3161,7 +3272,9 @@ export function CandlestickChart({
     // the one it described, because the domain list is not in the same order
     // as the row list. Tied to the axis, the label cannot land on the wrong
     // row however the studies are switched on and off.
-    const label = rowLabel[name]
+    const label0 = rowLabel[name]
+    // Chart settings > Status line > Indicators: titles on or off, the lengths in them on or off.
+    const label = label0 && chartStyle.indTitles ? { ...label0, text: chartStyle.indInputs ? label0.text : label0.text.replace(/\s*\([^)]*\)/g, "") } : null
     if (label) {
       // Click the label to fold the row to a slim bar, again to open it (2026-11-29).
       annotations.push({
@@ -3184,10 +3297,11 @@ export function CandlestickChart({
   // Overlay axis for the profile. Reversed so bars extend leftward from the
   // right edge; capped so the histogram occupies at most a third of the width.
   if (vpVisible) {
-    const maxVol = Math.max(...vpLocal.volumes, 1)
+    // Width % of box scales the old cap (90% = as before); placement left grows from the left edge.
+    const span = vpLongest * 4.6 * 90 / Math.min(100, Math.max(1, ss.vp.widthPct))
     dynamicAxes["xaxis9"] = {
       overlaying: "x", side: "top", anchor: "y",
-      range: [maxVol * 4.6, 0],     // reversed; 4.6x cap => bars use <= ~1/4.6 width,
+      range: ss.vp.placement === "left" ? [0, span] : [span, 0],     // reversed; 4.6x cap => bars use <= ~1/4.6 width,
                                     // which keeps them clear of the right-hand price scale
       showgrid: false, zeroline: false, showticklabels: false,
       fixedrange: true,
@@ -3449,7 +3563,7 @@ export function CandlestickChart({
     } as Partial<Annotations>)
   }
   const lastBar = bars[bars.length - 1]
-  if (lastBar) pushTag(lastBar.c, lastBar.c >= lastBar.o ? GREEN : RED, "y", 2, priceYRange)
+  if (lastBar && chartStyle.lastLabel) pushTag(lastBar.c, lastBar.c >= lastBar.o ? GREEN : RED, "y", chartStyle.precision < 0 ? 2 : chartStyle.precision, priceYRange)
   for (const name of indicatorRows) {
     const axis = `y${suffixOf(name)}`
     const range = rowRange(name)
@@ -3458,7 +3572,7 @@ export function CandlestickChart({
       const lastDelta = (indicators.delta ?? []).at(-1) ?? 0
       const color = s.color ?? (name === "vol" ? volumeBarColors(bars.map((b) => b.c)).at(-1)!
         : name === "delta" ? (lastDelta >= 0 ? ss.delta.bigUp : ss.delta.bigDown) : "#e5e7eb")
-      pushTag(lastReading(s.values as (number | null)[]), color, axis, s.digits, range, name === "delta")
+      if (chartStyle.indValues) pushTag(lastReading(s.values as (number | null)[]), color, axis, s.digits, range, name === "delta")
     }
   }
 
@@ -3666,16 +3780,16 @@ export function CandlestickChart({
     legendEntries.push(
       { label: "VWAP", color: vwapStyle.vwap.color, kind: "line",
         note: `session anchored, resets ${vwapTimeframe.toLowerCase()}`,
-        value: fmtPrice(lastReading(indicators.vwap)) },
+        value: !vwapSet.statusValue ? "" : vwapSet.precision < 0 ? fmtPrice(lastReading(vw.mid)) : lastReading(vw.mid)?.toFixed(vwapDp) ?? "" },
       ...bandsNow.flatMap((b) => [
-        { label: `VWAP Upper +${b.level.toFixed(1)}σ`, color: b.colors.upper,
+        { label: `VWAP Upper +${b.level.toFixed(1)}${vwapUnit}`, color: b.colors.upper,
           kind: "band" as const, value: fmtPrice(b.upper) },
-        { label: `VWAP Lower -${b.level.toFixed(1)}σ`, color: b.colors.lower,
+        { label: `VWAP Lower -${b.level.toFixed(1)}${vwapUnit}`, color: b.colors.lower,
           kind: "band" as const, value: fmtPrice(b.lower) },
       ]),
     )
   }
-  if (vpOn) {
+  if (vpHere) {
     legendEntries.push({ label: "Volume Profile", color: "rgb(56,189,248)", kind: "band",
                          note: "value area darker than the rest" })
   }
@@ -3913,171 +4027,178 @@ export function CandlestickChart({
   }
   // Each study's settings, shown INSIDE the Studies panel under the study (user,
   // 2026-11-27: "settings inside settings, step by step"), not in a pop-up of its own.
+  // TradingView's Session Volume Profile window (2026-12-20): Inputs -- sessions, volume, value area, rows,
+  // extend lines; Style -- the histogram, its colours, the level lines, outputs. Every thinkorswim setting
+  // the exported report draws is still here; the TradingView-only ones (ss.vp) draw on the chart only.
+  type VpForm = ReturnType<typeof vpPayload> & { tv: StudySettings["vp"] }
   const vpSettings = (
-          <div className="space-y-3">
-            <div className="flex gap-2 border-b border-[color:var(--hairline-soft)] pb-2">
-              <button type="button" onClick={saveVpDefaults} aria-label="Save as default"
-                      className="rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                 hover:bg-[color:var(--raise-4)]">Save as default</button>
-              <button type="button" onClick={resetVpFactory} aria-label="Reset to factory default"
-                      className="rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                 hover:bg-[color:var(--raise-4)]">Reset to factory default</button>
-            </div>
-            {vpSavedNote && (
-              <p className="text-[#7dd3fc]">{vpSavedNote}</p>
-            )}
-
-            {/* The reference dialog's single input for the value area. Both
-                edges follow it, and so do the VAHigh and VALow tabs below. */}
-            <label className="flex items-center gap-2">
-              <span className="w-32 text-muted-foreground">show value area</span>
-              <select value={showValueArea(vpPlots) ? "Yes" : "No"} aria-label="show value area"
-                      onChange={(e) => setVpPlots((s) => setShowValueArea(s, e.target.value === "Yes"))}
-                      className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                 text-foreground">
-                {["Yes", "No"].map((v) => (
-                  <option key={v} value={v} className="bg-[var(--surface-1)] text-[#e6edf3]">{v}</option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="w-32 text-muted-foreground">value area percent</span>
-              <input type="number" min={1} max={100} step={5} value={vpValueArea}
-                     onChange={(e) => setVpValueArea(Number(e.target.value))}
-                     className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                text-foreground" />
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="w-32 text-muted-foreground">opacity</span>
-              <input type="number" min={5} max={100} step={5} value={vpOpacity}
-                     onChange={(e) => setVpOpacity(Number(e.target.value))}
-                     className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                text-foreground" />
-            </label>
-            <label className="flex items-center gap-2">
-              <span className="w-32 text-muted-foreground">price per row height</span>
-              <select value={vpRowMode} aria-label="price per row height mode"
-                      onChange={(e) => setVpRowMode(e.target.value as RowHeightMode)}
-                      className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                 text-foreground">
-                {["AUTOMATIC", "MANUAL"].map((m) => (
-                  <option key={m} value={m} className="bg-[var(--surface-1)] text-[#e6edf3]">{m}</option>
-                ))}
-              </select>
-            </label>
-            <label className={`flex items-center gap-2 ${vpRowMode === "AUTOMATIC" ? "opacity-40" : ""}`}>
-              <span className="w-32 text-muted-foreground">custom row height</span>
-              <input type="number" min={0.05} step={0.25} value={vpRowHeight}
-                     disabled={vpRowMode === "AUTOMATIC"}
-                     onChange={(e) => setVpRowHeight(Number(e.target.value))}
-                     className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                text-foreground" />
-            </label>
-            <label className={`flex items-center gap-2 ${vpRowMode === "MANUAL" ? "opacity-40" : ""}`}>
-              <span className="w-32 text-muted-foreground">rows (bins)</span>
-              <input type="number" min={6} max={240} step={6} value={vpBins}
-                     disabled={vpRowMode === "MANUAL"}
-                     onChange={(e) => setVpBins(Number(e.target.value))}
-                     className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                text-foreground" />
-            </label>
-
-            <div className="pt-1 border-t border-[color:var(--hairline-soft)] space-y-2">
-              <label className="flex items-center gap-2">
-                <span className="w-32 text-muted-foreground">time per profile</span>
-                <select value={vpTimePer} aria-label="time per profile"
-                        onChange={(e) => setVpTimePer(e.target.value as TimePerProfile)}
-                        className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                   text-foreground">
-                  {["CHART", "DAY", "WEEK"].map((m) => (
-                    <option key={m} value={m} className="bg-[var(--surface-1)] text-[#e6edf3]">{m}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                <span className="w-32 text-muted-foreground">multiplier</span>
-                <input type="number" min={1} max={30} step={1} value={vpMultiplier}
-                       onChange={(e) => setVpMultiplier(Number(e.target.value))}
-                       className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                  text-foreground" />
-              </label>
-              <label className="flex items-center gap-2">
-                <span className="w-32 text-muted-foreground">profiles</span>
-                <input type="number" min={1} max={1000} step={1} value={vpMaxProfiles}
-                       onChange={(e) => setVpMaxProfiles(Number(e.target.value))}
-                       className="flex-1 rounded border border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] px-2 py-1
-                                  text-foreground" />
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={vpOnExpansion} aria-label="on expansion"
-                       onChange={(e) => setVpOnExpansion(e.target.checked)} />
-                <span>on expansion <span className="text-muted-foreground">
-                  (draw the whole-chart profile in the space right of price)</span></span>
-              </label>
-            </div>
-
-            <div className="space-y-1 pt-2 border-t border-[color:var(--hairline-soft)]">
-              <div className="text-muted-foreground mb-1">Options</div>
-              {([
-                ["Show study", vpShowStudy, setVpShowStudy],
-                ["Show plot names", vpShowPlotNames, setVpShowPlotNames],
-                ["Show input names", vpShowInputNames, setVpShowInputNames],
-                ["Left axis", vpLeftAxis, setVpLeftAxis],
-              ] as [string, boolean, (v: boolean) => void][]).map(([label, val, set]) => (
-                <label key={label} className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={val} aria-label={label}
-                         onChange={(e) => set(e.target.checked)} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-
-            <div className="space-y-1 pt-2 border-t border-[color:var(--hairline-soft)]">
-              <div className="text-muted-foreground mb-1">Plots</div>
-              <VolumeProfilePlotTabs styles={vpPlots} onChange={setVpPlot} />
-            </div>
-
+    <StudyTabs<VpForm> name="Volume Profile" visKey="vp" value={{ ...vpPayload(), tv: ss.vp }}
+      defaults={{ ...VP_FACTORY, tv: { ...DEFAULT_STUDY_SETTINGS.vp } }}
+      onOk={({ tv, ...v }) => { applyVpSettings(v); useStudySettings.getState().update("vp", tv) }}
+      inputs={(d, put) => {
+        const tv = (p: Partial<StudySettings["vp"]>) => put({ tv: { ...d.tv, ...p } })
+        const sel = <T extends string>(label: string, value: T, opts: [T, string][], on: (v: T) => void) => (
+          <div className="sf-row">
+            <span className="sf-label">{label}</span>
+            <select className="sf-input" style={{ width: "11rem" }} aria-label={`Volume Profile ${label.toLowerCase()}`} value={value}
+                    onChange={(e) => on(e.target.value as T)}>
+              {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
           </div>
-  )
-  // TradingView's tabs (2026-12-18): the bands are its input, colours and lines its style; Ok applies.
-  const vwapSettings = (
-    <StudyTabs<VwapStyle & { levels: number[] }> name="VWAP" visKey="vwap" value={{ levels: vwapLevels, ...vwapStyle }}
-      defaults={{ levels: [...DEFAULT_VWAP_LEVELS], ...VWAP_STYLE }}
-      onOk={({ levels, ...style }) => { setVwapLevels(levels); setVwapStyle(style) }}
-      inputs={(d, set) => (
-        <FieldGroup title="Inputs">
-          {/* Any number of bands at once, the same levels Market Grid offers; see lib/vwapLevels.ts. */}
-          <div className="space-y-1">
-            <span className="sf-label">deviation bands (&plusmn;&sigma;)</span>
-            <div className="flex flex-wrap gap-1.5">
-              {ALL_VWAP_LEVELS.map((lv) => {
-                const on = d.levels.includes(lv)
-                return (
-                  <button key={lv} type="button" aria-pressed={on} aria-label={`deviation bands plus and minus ${lv} sigma`}
-                          onClick={() => set({ levels: toggleVwapLevel(d.levels, lv) })}
-                          className={`rounded border px-2 py-0.5 ${on
-                            ? "border-[color:var(--primary)] bg-[color:var(--primary)]/15 text-foreground"
-                            : "border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] hover:bg-[color:var(--raise-4)]"}`}>
-                    {on ? "✓ " : ""}&plusmn;{lv.toFixed(1)}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-          {/* DAY is the only reset the engine has; shown so the reset is stated, not assumed. */}
-          <div className="sf-row"><span className="sf-label">time frame</span><span className="text-[12px]" aria-label="VWAP timeframe">{vwapTimeframe}</span></div>
-        </FieldGroup>
-      )}
-      style={(d, set) => (
-        <>
-          {([["VWAP", "vwap"], ["UpperBand", "upper"], ["LowerBand", "lower"]] as const).map(([label, key]) => (
-            <FieldGroup key={key} title={label}>
-              <ColorField label="colour" value={d[key].color} aria={`${label} colour`} onChange={(c) => set({ [key]: { ...d[key], color: c } })} />
-              <LineFields width={d[key].width} dash={d[key].dash} onChange={(p) => set({ [key]: { ...d[key], ...p } })} />
+        )
+        return (
+          <>
+            <FieldGroup title="Profile">
+              {sel<TimePerProfile>("Sessions", d.timePer, [["CHART", "Whole chart"], ["DAY", "Each day"], ["WEEK", "Each week"]], (v) => put({ timePer: v }))}
+              {d.timePer !== "CHART" && sel<"midnight" | "globex">("Day starts", d.tv.dayStart, [["midnight", "Midnight"], ["globex", "Globex open 18:00 ET"]], (v) => tv({ dayStart: v }))}
+              {d.timePer !== "CHART" && <NumberField label="Multiplier" aria="Volume Profile multiplier" value={d.multiplier} min={1} max={30} onChange={(n) => put({ multiplier: Math.round(n) })} />}
+              {d.timePer !== "CHART" && <NumberField label="Profiles" aria="Volume Profile profiles" value={d.maxProfiles} min={1} max={1000} onChange={(n) => put({ maxProfiles: Math.round(n) })} />}
+              {d.timePer === "CHART" && <ToggleField label="Beside price (whole chart)" aria="on expansion" checked={d.onExpansion} onChange={(on) => put({ onExpansion: on })} />}
             </FieldGroup>
-          ))}
-        </>
-      )} />
+            <FieldGroup title="Volume">
+              {sel<"total" | "updown" | "delta">("Volume", d.tv.volume, [["total", "Total"], ["updown", "Up/Down"], ["delta", "Delta"]], (v) => tv({ volume: v }))}
+              <NumberField label="Value Area Volume %" aria="value area percent" value={d.valueArea} min={1} max={100} onChange={(n) => put({ valueArea: Math.round(n) })} />
+            </FieldGroup>
+            <FieldGroup title="Rows">
+              {sel<RowHeightMode>("Rows Layout", d.rowMode, [["AUTOMATIC", "Number Of Rows"], ["MANUAL", "Price Per Row"]], (v) => put({ rowMode: v }))}
+              {d.rowMode === "AUTOMATIC"
+                ? <NumberField label="Row Size" aria="rows (bins)" value={d.bins} min={6} max={240} onChange={(n) => put({ bins: Math.round(n) })} />
+                : <NumberField label="Row Size" aria="custom row height" value={d.rowHeight} min={0.05} max={1000} step={0.25} onChange={(n) => put({ rowHeight: n })} />}
+            </FieldGroup>
+            <FieldGroup title="Lines">
+              <ToggleField label="Extend POC Right" aria="Extend POC Right" checked={d.tv.extendPoc} onChange={(on) => tv({ extendPoc: on })} />
+              <ToggleField label="Extend VAH Right" aria="Extend VAH Right" checked={d.tv.extendVah} onChange={(on) => tv({ extendVah: on })} />
+              <ToggleField label="Extend VAL Right" aria="Extend VAL Right" checked={d.tv.extendVal} onChange={(on) => tv({ extendVal: on })} />
+            </FieldGroup>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <button type="button" className="st-btn" aria-label="Save as default"
+                      onClick={() => { const { tv: t, ...v } = d; applyVpSettings(v); useStudySettings.getState().update("vp", t)
+                                       try { localStorage.setItem(VP_STORE_KEY, JSON.stringify(v)); setVpSavedNote("Saved as default.") } catch { setVpSavedNote("Could not save (browser storage unavailable).") }
+                                       setTimeout(() => setVpSavedNote(""), 3000) }}>Save as default</button>
+              <button type="button" className="st-btn" aria-label="Reset to factory default" onClick={resetVpFactory}>Reset to factory default</button>
+              {vpSavedNote && <span className="text-[12px] text-[#7dd3fc]">{vpSavedNote}</span>}
+            </div>
+          </>
+        )
+      }}
+      style={(d, put) => {
+        const tv = (p: Partial<StudySettings["vp"]>) => put({ tv: { ...d.tv, ...p } })
+        return (
+          <>
+            <FieldGroup title="Volume Profile">
+              <ToggleField label="Show" aria="Show study" checked={d.showStudy} onChange={(on) => put({ showStudy: on })} />
+              <ToggleField label="Values" aria="Volume Profile values" checked={d.tv.values} onChange={(on) => tv({ values: on })} />
+              <NumberField label="Width (% of the box)" aria="Volume Profile width" value={d.tv.widthPct} min={1} max={100} onChange={(n) => tv({ widthPct: Math.round(n) })} />
+              <div className="sf-row">
+                <span className="sf-label">Placement</span>
+                <select className="sf-input" style={{ width: "11rem" }} aria-label="Volume Profile placement" value={d.tv.placement}
+                        onChange={(e) => tv({ placement: e.target.value as "auto" | "left" | "right" })}>
+                  <option value="auto">Default</option><option value="left">Left</option><option value="right">Right</option>
+                </select>
+              </div>
+              <NumberField label="Opacity %" aria="opacity" value={d.opacity} min={5} max={100} onChange={(n) => put({ opacity: Math.round(n) })} />
+              {d.tv.volume === "total"
+                ? <ColorField label="Volume" aria="Volume Profile colour" value={d.tv.totalColor} onChange={(c) => tv({ totalColor: c })} />
+                : (
+                  <>
+                    <ColorField label="Up Volume" aria="Up Volume colour" value={d.tv.upColor} onChange={(c) => tv({ upColor: c })} />
+                    <ColorField label="Down Volume" aria="Down Volume colour" value={d.tv.downColor} onChange={(c) => tv({ downColor: c })} />
+                    <ColorField label="Value Area Up" aria="Value Area Up colour" value={d.tv.vaUpColor} onChange={(c) => tv({ vaUpColor: c })} />
+                    <ColorField label="Value Area Down" aria="Value Area Down colour" value={d.tv.vaDownColor} onChange={(c) => tv({ vaDownColor: c })} />
+                  </>
+                )}
+            </FieldGroup>
+            <FieldGroup title="Lines">
+              <ToggleField label="Value area (VAH / VAL)" aria="show value area" checked={showValueArea(d.plots)} onChange={(on) => put({ plots: setShowValueArea(d.plots, on) })} />
+              <VolumeProfilePlotTabs styles={d.plots} onChange={(k, patch) => put({ plots: applyPlotPatch(d.plots, k, patch) })} />
+            </FieldGroup>
+            <FieldGroup title="Outputs">
+              <ToggleField label="Labels on price scale" aria="Show plot names" checked={d.showPlotNames} onChange={(on) => put({ showPlotNames: on })} />
+              <ToggleField label="Inputs in status line" aria="Show input names" checked={d.showInputNames} onChange={(on) => put({ showInputNames: on })} />
+              <ToggleField label="Price scale on the left" aria="Left axis" checked={d.leftAxis} onChange={(on) => put({ leftAxis: on })} />
+            </FieldGroup>
+          </>
+        )
+      }} />
+  )
+  // TradingView's VWAP window (2026-12-18, full set 2026-12-20): VWAP Settings and Bands Settings on
+  // Inputs; lines, Background and Outputs on Style. Ok applies. Anchor and source are the engine's own.
+  type VwapForm = VwapStyle & { levels: number[]; set: typeof vwapSet }
+  const vwapSettings = (
+    <StudyTabs<VwapForm> name="VWAP" visKey="vwap" value={{ levels: vwapLevels, ...vwapStyle, set: vwapSet }}
+      defaults={{ levels: [...DEFAULT_VWAP_LEVELS], ...VWAP_STYLE, set: { ...DEFAULT_STUDY_SETTINGS.vwap } }}
+      onOk={({ levels, set, ...style }) => { setVwapLevels(levels); setVwapStyle(style); useStudySettings.getState().update("vwap", set) }}
+      inputs={(d, put) => {
+        const set = (p: Partial<typeof vwapSet>) => put({ set: { ...d.set, ...p } })
+        return (
+          <>
+            <FieldGroup title="VWAP Settings">
+              <ToggleField label="Hide VWAP on 1D or above" checked={d.set.hideDaily} onChange={(on) => set({ hideDaily: on })} />
+              {/* Session is the only anchor the engine computes; Week / Month would need history the chart does not load. */}
+              <div className="sf-row"><span className="sf-label">Anchor Period</span><span className="text-[12px]" aria-label="VWAP anchor period">Session</span></div>
+              <div className="sf-row"><span className="sf-label">Source</span><span className="text-[12px]" aria-label="VWAP source">HLC3</span></div>
+              <NumberField label="Offset" aria="VWAP offset" value={d.set.offset} min={-500} max={500} onChange={(n) => set({ offset: Math.round(n) })} />
+            </FieldGroup>
+            <FieldGroup title="Bands Settings">
+              <div className="sf-row">
+                <span className="sf-label">Bands Calculation Mode</span>
+                <select className="sf-input" style={{ width: "10rem" }} aria-label="VWAP bands calculation mode" value={d.set.bandMode}
+                        onChange={(e) => set({ bandMode: e.target.value as "sd" | "pct" })}>
+                  <option value="sd">Standard Deviation</option><option value="pct">Percentage</option>
+                </select>
+              </div>
+              {/* Any number of bands at once, the same levels Market Grid offers; see lib/vwapLevels.ts. */}
+              <div className="space-y-1">
+                <span className="sf-label">Bands Multiplier ({d.set.bandMode === "pct" ? "±%" : "±σ"})</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_VWAP_LEVELS.map((lv) => {
+                    const on = d.levels.includes(lv)
+                    return (
+                      <button key={lv} type="button" aria-pressed={on} aria-label={`deviation bands plus and minus ${lv} sigma`}
+                              onClick={() => put({ levels: toggleVwapLevel(d.levels, lv) })}
+                              className={`rounded border px-2 py-0.5 ${on
+                                ? "border-[color:var(--primary)] bg-[color:var(--primary)]/15 text-foreground"
+                                : "border-[color:var(--hairline-mid)] bg-[color:var(--raise-3)] hover:bg-[color:var(--raise-4)]"}`}>
+                        {on ? "✓ " : ""}&plusmn;{lv.toFixed(1)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="sf-row"><span className="sf-label">time frame</span><span className="text-[12px]" aria-label="VWAP timeframe">{vwapTimeframe}</span></div>
+            </FieldGroup>
+          </>
+        )
+      }}
+      style={(d, put) => {
+        const set = (p: Partial<typeof vwapSet>) => put({ set: { ...d.set, ...p } })
+        return (
+          <>
+            {([["VWAP", "vwap"], ["UpperBand", "upper"], ["LowerBand", "lower"]] as const).map(([label, key]) => (
+              <FieldGroup key={key} title={label}>
+                <ColorField label="colour" value={d[key].color} aria={`${label} colour`} onChange={(c) => put({ [key]: { ...d[key], color: c } })} />
+                <LineFields width={d[key].width} dash={d[key].dash} onChange={(p) => put({ [key]: { ...d[key], ...p } })} />
+              </FieldGroup>
+            ))}
+            <FieldGroup title="Background">
+              <ToggleField label="Fill between bands" aria="VWAP background" checked={d.set.fill} onChange={(on) => set({ fill: on })} />
+              <ColorField label="Colour" aria="VWAP background colour" value={d.set.fillColor} onChange={(c) => set({ fillColor: c })} />
+              <NumberField label="Opacity %" aria="VWAP background opacity" value={d.set.fillOpacity} min={0} max={100} onChange={(n) => set({ fillOpacity: Math.round(n) })} />
+            </FieldGroup>
+            <FieldGroup title="Outputs">
+              <div className="sf-row">
+                <span className="sf-label">Precision</span>
+                <select className="sf-input" style={{ width: "7rem" }} aria-label="VWAP precision" value={d.set.precision}
+                        onChange={(e) => set({ precision: Number(e.target.value) })}>
+                  {[-1, 0, 1, 2, 3, 4].map((p) => <option key={p} value={p}>{p < 0 ? "Default" : p}</option>)}
+                </select>
+              </div>
+              <ToggleField label="Labels on price scale" aria="VWAP labels on price scale" checked={d.set.priceLabel} onChange={(on) => set({ priceLabel: on })} />
+              <ToggleField label="Values in status line" aria="VWAP values in status line" checked={d.set.statusValue} onChange={(on) => set({ statusValue: on })} />
+            </FieldGroup>
+          </>
+        )
+      }} />
   )
   // Days per interval (user, 2026-11-27: "1 day for 5 minute, 5 days ..."): its own item,
   // first in the Studies panel; it was at the bottom of Volume Profile's settings.
@@ -4252,7 +4373,7 @@ export function CandlestickChart({
       series: (drawnSeries.get("y") ?? []).filter((s) => !BOX_BLOCK_LABELS.has(s.label)),
       fixed: [],
       vwap: vwapOn && vwapHasData
-        ? { mid: indicators.vwap ?? [], upper2: indicators.vwap_upper ?? [], levels: vwapLevels }
+        ? { mid: vw.mid, upper2: vw.upper2, levels: vwapLevels }
         : undefined,
       profile: (["poc", "vah", "val"] as const).map((key) => ({
         label: PLOT_LABEL[key], color: vpPlots[key].color,
@@ -4318,8 +4439,14 @@ export function CandlestickChart({
         onZoomOut={() => zoomBy(1 / 0.6)}
         onResetView={() => { setVisibleRange(null); setActiveRange(null); setManualY(null) }}
         actions={chartActions}
-        studies={<StudiesButton open={studiesOpen} onClick={() => { setStudiesOpen((o) => !o); setStudyGroup(null) }}
-                                active={studiesOn(studyGroups)} />}
+        studies={<>
+          <button type="button" className="studies-btn" aria-haspopup="dialog" aria-expanded={libraryOpen}
+                  onClick={() => { setLibraryOpen(true); setStudiesOpen(false) }}>
+            <span aria-hidden className="il-fx">ƒx</span><span>Indicators</span>
+          </button>
+          <StudiesButton open={studiesOpen} onClick={() => { setStudiesOpen((o) => !o); setStudyGroup(null) }}
+                         active={studiesOn(studyGroups)} />
+        </>}
       />
 
       {/* The studies' settings popovers. Their own positioning context,
@@ -4331,6 +4458,15 @@ export function CandlestickChart({
           <StudiesMenu groups={studyGroups} onClose={() => setStudiesOpen(false)}
                        onPick={(g) => { setStudyGroup(g); setStudyExpanded(null); setStudiesOpen(false) }} />
         )}
+        {libraryOpen && (
+          <IndicatorsLibrary groups={studyGroups} onClose={() => setLibraryOpen(false)}
+                             onSettings={(_, k) => { setLibraryOpen(false); setStudyDialog(k) }} />
+        )}
+        {studyDialog && (() => {
+          const all = studyGroups.flatMap((g) => g.items.flatMap((i) => [i, ...(i.children ?? [])]))
+          const it = all.find((i) => i.key === studyDialog)
+          return it?.settings ? <StudyDialog title={it.label} onClose={() => setStudyDialog(null)}>{it.settings}</StudyDialog> : null
+        })()}
         {studyGroup && (
           <SettingsWindow title={`Settings · ${studyGroup}`} groups={studyGroups.filter((g) => g.title === studyGroup)}
                           selected={studyExpanded} onSelect={setStudyExpanded}

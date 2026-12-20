@@ -9,6 +9,40 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **Indicators library, 2026-12-20.** A new Indicators button beside Settings opens
+  a TradingView-style window: search (names and descriptions), categories on the
+  left, sub-tab pills, and one row per study with its switch, a short description
+  and a gear that opens that study's settings page. The Composite is left off the
+  list (it stays on the chart), and there are no Personal or Strategies groups.
+
+- **Study windows, 2026-12-20.** The library's gear opens that one study in its own
+  TradingView-style window (name, Inputs / Style / Visibility, Defaults / Cancel / Ok);
+  Ok applies and closes, Cancel closes.
+- **VWAP, TradingView's settings.** Hide VWAP on 1D or above, Offset, Bands Calculation
+  Mode (Standard Deviation or Percentage), Background fill between bands, Precision,
+  Labels on price scale, Values in status line. Anchor stays Session and source HLC3,
+  the engine's own. Defaults draw the chart as before.
+- **RSI(2) / RSI(13), TradingView's settings.** Source, Calculate Divergence (pivots 5
+  bars each side, previous pivot 5 to 60 bars back, regular only), Smoothing (None, SMA,
+  SMA + Bollinger Bands, EMA, SMMA, WMA, VWMA) with Length and BB StdDev, MA and band
+  colours, Precision. All off by default.
+
+- **Volume Profile, TradingView's layout.** Inputs: Sessions (whole chart / each day /
+  each week), Day starts (midnight or the 18:00 ET Globex open, so a session is no
+  longer cut at midnight), Multiplier, Profiles, Volume (Total, Up/Down, Delta),
+  Value Area Volume, Rows Layout and Row Size, Extend POC / VAH / VAL Right, Save as
+  default. Style: Show, Values, Width (% of the box), Placement, Opacity, Up / Down /
+  Value Area colours, the level lines, Labels on price scale, Inputs in status line,
+  price scale on the left. Its Visibility tab now hides it on the chosen timeframes.
+  Up/Down splits each row by whether the candle closed at or above its open. The new
+  options draw on the chart only; the exported report keeps the profile it drew before.
+
+### Changed
+
+- **Chart settings grid lines.** Now one list (Vert and horz, Vert only, Horz only,
+  None) with separate vertical and horizontal colours. A grid switched off before
+  this still loads as off.
+
 - **CVD Cluster, 2026-12-17.** Settings > Order Flow > CVD Cluster marks a Buy or
   Sell where CVD divergence agrees on 1h or 30m, and on 15m, 5m and 1m, between
   10 Leg points, with its score of 12. CVD is counted once a day from 5 PM CT for

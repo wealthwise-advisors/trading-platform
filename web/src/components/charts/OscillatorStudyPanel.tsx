@@ -4,8 +4,24 @@
 // browser when a length changes (lib/oscCalc.ts); the Export Data workbook keeps the standard lengths.
 import { DEFAULT_STUDY_SETTINGS, useStudySettings, type OscSet, type StudySettings } from "@/store/studySettingsStore"
 import type { OscKey } from "@/lib/oscillatorStudies"
-import { ColorField, FieldGroup, LineFields, NumberField } from "./StudyFields"
+import { ColorField, FieldGroup, LineFields, NumberField, ToggleField } from "./StudyFields"
 import { StudyTabs } from "./StudyTabs"
+
+type Src = OscSet["source"]; type Ma = OscSet["maType"]
+const SOURCES: [Src, string][] = [["close", "close"], ["open", "open"], ["high", "high"], ["low", "low"], ["hl2", "hl2"], ["hlc3", "hlc3"], ["ohlc4", "ohlc4"]]
+const MA_TYPES: [Ma, string][] = [["none", "None"], ["sma", "SMA"], ["sma_bb", "SMA + Bollinger Bands"], ["ema", "EMA"], ["smma", "SMMA (RMA)"], ["wma", "WMA"], ["vwma", "VWMA"]]
+
+/** A TradingView drop-down row. */
+function Select<T extends string>({ label, aria, value, options, onChange }: { label: string; aria: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="sf-row">
+      <span className="sf-label">{label}</span>
+      <select className="sf-input" style={{ width: "11rem" }} aria-label={aria} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    </div>
+  )
+}
 
 const NAME: Record<OscKey, string> = { rsi2: "RSI(2)", rsi13: "RSI(13)", mfi: "MFI", stochrsi: "StochRSI" }
 
@@ -63,15 +79,30 @@ export function OscillatorStudyPanel({ study }: { study: OscKey }) {
   return (
     <StudyTabs<V> name={NAME[study]} visKey={study} value={value} defaults={defaults}
       onOk={({ above, below, ...own }) => { update(study, own); if (rsiRow) update("zones", { above, below }) }}
-      inputs={(v, set) => (
+      inputs={(v, set) => rsiRow ? (
+        <>
+          {/* TradingView's RSI (2026-12-20): RSI Settings, then Smoothing. */}
+          <FieldGroup title="RSI Settings">
+            <NumberField label="RSI Length" value={v.length} min={2} max={200} onChange={(n) => set({ length: Math.round(n) })} aria={`${NAME[study]} length`} />
+            <Select label="Source" aria={`${NAME[study]} source`} value={v.source} options={SOURCES} onChange={(x) => set({ source: x })} />
+            <ToggleField label="Calculate Divergence" aria={`${NAME[study]} calculate divergence`} checked={v.divergence} onChange={(on) => set({ divergence: on })} />
+          </FieldGroup>
+          <FieldGroup title="Smoothing">
+            <Select label="Type" aria={`${NAME[study]} smoothing type`} value={v.maType} options={MA_TYPES} onChange={(x) => set({ maType: x })} />
+            <NumberField label="Length" aria={`${NAME[study]} smoothing length`} value={v.maLength} min={1} max={500} onChange={(n) => set({ maLength: Math.round(n) })} />
+            {v.maType === "sma_bb" && (
+              <NumberField label="BB StdDev" aria={`${NAME[study]} BB StdDev`} value={v.bbMult} min={0.001} max={50} step={0.5} onChange={(n) => set({ bbMult: n })} />
+            )}
+          </FieldGroup>
+          <Levels ob={v.overbought} os={v.oversold} set={set} />
+        </>
+      ) : (
         <>
           <FieldGroup title="Inputs">
-            <NumberField label="length" value={v.length} min={rsiRow ? 2 : 1} max={200} onChange={(n) => set({ length: n })}
-                         help={rsiRow ? "Bars the RSI averages its gains and losses over. Shorter reacts faster and reaches the extremes more often."
-                                      : "Bars the money flow is summed over. The chart works it out again at once when this changes."}
+            <NumberField label="length" value={v.length} min={1} max={200} onChange={(n) => set({ length: n })}
+                         help="Bars the money flow is summed over. The chart works it out again at once when this changes."
                          aria={`${NAME[study]} length`} />
-            <div className="sf-row"><span className="sf-label">price</span>
-              <span className="text-[12px]">{rsiRow ? "CLOSE · Wilder's" : "(H+L+C)/3 · needs volume"}</span></div>
+            <div className="sf-row"><span className="sf-label">price</span><span className="text-[12px]">(H+L+C)/3 · needs volume</span></div>
           </FieldGroup>
           <Levels ob={v.overbought} os={v.oversold} set={set} />
         </>
@@ -84,10 +115,19 @@ export function OscillatorStudyPanel({ study }: { study: OscKey }) {
               <>
                 <ColorField label="past overbought" value={v.above} onChange={(c) => set({ above: c })} />
                 <ColorField label="past oversold" value={v.below} onChange={(c) => set({ below: c })} />
+                <ColorField label="RSI-based MA" aria={`${NAME[study]} MA colour`} value={v.maColor} onChange={(c) => set({ maColor: c })} />
+                <ColorField label="Bollinger Bands" aria={`${NAME[study]} Bollinger colour`} value={v.bbColor} onChange={(c) => set({ bbColor: c })} />
               </>
             )}
           </FieldGroup>
           <FieldGroup title="Line"><LineFields width={v.width} dash={v.dash} onChange={set} /></FieldGroup>
+          {rsiRow && (
+            <FieldGroup title="Outputs">
+              <Select label="Precision" aria={`${NAME[study]} precision`} value={String(v.precision)}
+                      options={[["-1", "Default"], ...[0, 1, 2, 3, 4].map((p) => [String(p), String(p)] as [string, string])]}
+                      onChange={(x) => set({ precision: Number(x) })} />
+            </FieldGroup>
+          )}
         </>
       )} />
   )

@@ -13,7 +13,12 @@ export interface LineSet { length: number; source: Source; offset: number; color
 const line = (length: number, color: string): LineSet =>
   ({ length, source: "close", offset: 0, color, opacity: 85, width: 1, dash: "solid", precision: -1, priceLabel: false, statusValue: true })
 
-export interface OscSet { length: number; overbought: number; oversold: number; color: string; width: number; dash: Dash }
+/** source, maType / maLength / bbMult (TradingView's Smoothing), divergence and precision: RSI only (2026-12-20). */
+export interface OscSet { length: number; overbought: number; oversold: number; color: string; width: number; dash: Dash
+                          source: Source; maType: "none" | "sma" | "sma_bb" | "ema" | "smma" | "wma" | "vwma"; maLength: number; bbMult: number
+                          maColor: string; bbColor: string; divergence: boolean; precision: number }
+// TradingView's own colours for the MA and bands; off by default, so the chart is as it was.
+const OSC_EXTRAS = { source: "close", maType: "none", maLength: 14, bbMult: 2, maColor: "#ffeb3b", bbColor: "#4caf50", divergence: false, precision: -1 } as const
 
 export interface StudySettings {
   ema9: LineSet
@@ -42,14 +47,24 @@ export interface StudySettings {
   /** Sir's Composite (answers 2026-12-08): epsilon = c x ATR(14) 15m, c 0.15 / 0.20 / 0.25; Global
    *  tier-balanced 50 / 35 / 15 for the session, or the simple average of all 10 timeframes. */
   composite: { c: number; global: "tier" | "equal" }
+  /** VWAP's TradingView inputs and outputs (2026-12-20); the bands and line colours keep their own stores.
+   *  bandMode "sd": bands at multiples of the standard deviation, "pct": at multiples of 1% of VWAP.
+   *  fill: shade between each band pair at fillOpacity %. */
+  vwap: { hideDaily: boolean; offset: number; bandMode: "sd" | "pct"; fill: boolean; fillColor: string; fillOpacity: number
+          precision: number; priceLabel: boolean; statusValue: boolean }
+  /** Volume Profile's TradingView options (2026-12-20), chart only: the exported report keeps the
+   *  thinkorswim settings it has always drawn. placement "auto": as before. */
+  vp: { dayStart: "midnight" | "globex"; volume: "total" | "updown" | "delta"; totalColor: string; upColor: string; downColor: string
+        vaUpColor: string; vaDownColor: string; placement: "auto" | "left" | "right"; widthPct: number; values: boolean
+        extendPoc: boolean; extendVah: boolean; extendVal: boolean }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   // The colours the chart has always drawn them in.
   ema9: line(9, "#ffab40"), ema20: line(20, "#a3e635"), ema50: line(50, "#c4b5fd"),
-  rsi2: { length: 2, overbought: 94, oversold: 5, color: "#ffffff", width: 1.8, dash: "solid" },
-  rsi13: { length: 13, overbought: 55, oversold: 45, color: "#ffffff", width: 1.8, dash: "solid" },
-  mfi: { length: 9, overbought: 80, oversold: 20, color: "#e0a800", width: 1.6, dash: "solid" },
+  rsi2: { length: 2, overbought: 94, oversold: 5, color: "#ffffff", width: 1.8, dash: "solid", ...OSC_EXTRAS },
+  rsi13: { length: 13, overbought: 55, oversold: 45, color: "#ffffff", width: 1.8, dash: "solid", ...OSC_EXTRAS },
+  mfi: { length: 9, overbought: 80, oversold: 20, color: "#e0a800", width: 1.6, dash: "solid", ...OSC_EXTRAS },
   stochrsi: { rsiLength: 14, kPeriod: 14, dPeriod: 3, slowing: 1, overbought: 80, oversold: 20,
               kColor: "#ff6b6b", dColor: "#e040fb", width: 1.5, dash: "solid" },
   zones: { above: "#ff5252", below: "#00c853" },
@@ -60,6 +75,13 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
          bull: "#22c55e", bear: "#ef4444" },
   events: { medium: true },
   composite: { c: 0.2, global: "tier" },
+  // As the chart drew VWAP before: shown on every timeframe, no shading, values in the legend.
+  vwap: { hideDaily: false, offset: 0, bandMode: "sd", fill: false, fillColor: "#2962ff", fillOpacity: 8,
+          precision: -1, priceLabel: false, statusValue: true },
+  // Total volume in the chart's sky blue as before; Up / Down in TradingView's blue and yellow.
+  vp: { dayStart: "midnight", volume: "total", totalColor: "#38bdf8", upColor: "#3179f5", downColor: "#fbc02d",
+        vaUpColor: "#3179f5", vaDownColor: "#fbc02d", placement: "auto", widthPct: 90, values: false,
+        extendPoc: false, extendVah: false, extendVal: false },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"
