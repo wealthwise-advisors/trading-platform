@@ -45,7 +45,7 @@ import { cvdDivergences, cvdMarks, cvdSessions, cvdSessionStarts, cvdSummary, de
  *  out to 7500-7700 for a 10-point move (2026-11-13). Full size from 420px. */
 const markScale = (rowPx: number) => Math.max(0.75, Math.min(1, rowPx / 420))
 import { buildSessionProfileShapes, sessionValueLabels } from "@/lib/volumeProfileShapes"
-import { computeVolumeProfiles } from "@/lib/volumeProfile"
+import { computeVolumeProfile, computeVolumeProfiles } from "@/lib/volumeProfile"
 import { DEFAULT_WINDOW_MS, barStepMs, chartRunKey, defaultAggregationSpanMs, defaultWindowMs, followLiveEdge, numberOffsets, sliceToWindow, windowIndices, xWindowMs } from "@/lib/chartWindow"
 import type { TimePerProfile, RowHeightMode } from "@/lib/volumeProfile"
 import {
@@ -63,7 +63,7 @@ import {
 } from "@/lib/oscillatorStudies"
 import { VolumeProfilePlotTabs } from "@/components/charts/VolumeProfilePlotTabs"
 import { OscillatorStudyPanel } from "@/components/charts/OscillatorStudyPanel"
-import { VolumeAvgPanel } from "@/components/charts/VolumeAvgPanel"
+import { clampVolumeAvgLength, DEFAULT_VOLUME_AVG_LENGTH } from "@/lib/volumeAverage"
 import { DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
@@ -98,7 +98,7 @@ import { IndicatorsLibrary } from "@/components/charts/IndicatorsLibrary"
 import { StudyDialog } from "@/components/charts/StudyDialog"
 import { vwapSeries } from "@/lib/vwapSeries"
 import { bollinger, maOf, pick as pickSource, rsiDivergences } from "@/lib/rsiExtras"
-import { compactVolume, rowParts, type VpLook } from "@/lib/vpExtras"
+import { compactVolume, developing, rowParts, type VpLook } from "@/lib/vpExtras"
 import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
@@ -1526,10 +1526,25 @@ export function CandlestickChart({
                                       vah: null, binSize: null }
   const vpVisible = vpHere && vpShowStudy && vpSingle && vpOnExpansion && vpLocal.prices.length > 0
   // TradingView's look (2026-12-20): Volume Total / Up-Down / Delta, colours, placement, width, values, extend.
-  const vpLook: VpLook & { extendTo?: string } = {
+  const vpLook: VpLook & { extendTo?: string; boxColor?: string } = {
     volume: ss.vp.volume, totalColor: ss.vp.totalColor, upColor: ss.vp.upColor, downColor: ss.vp.downColor,
     vaUpColor: ss.vp.vaUpColor, vaDownColor: ss.vp.vaDownColor, placement: ss.vp.placement, widthPct: ss.vp.widthPct, values: ss.vp.values,
     extend: { poc: ss.vp.extendPoc, vah: ss.vp.extendVah, val: ss.vp.extendVal }, extendTo: bars.length ? bars[bars.length - 1].t : undefined,
+    boxColor: ss.vp.box ? ss.vp.boxColor : undefined,
+  }
+  // Developing POC / VA (2026-12-20): each profile's levels as they stood at every candle, step lines
+  // like TradingView's. Worked out only when switched on: it rebuilds the profile once per candle.
+  const vpDeveloping = useMemo(() => !(ss.vp.devPoc || ss.vp.devVa) ? [] : vpSlices.map((sl) =>
+    developing(bars.filter((b) => b.t >= sl.startT && b.t <= sl.endT), sl.profile.prices.length, vpValueArea / 100, computeVolumeProfile)),
+  [vpSlices, bars, ss.vp.devPoc, ss.vp.devVa, vpValueArea])
+  if (vpHere && vpShowStudy && (vpVisible || !vpSingle)) {
+    for (const dev of vpDeveloping) {
+      const x = dev.map((d) => d.t)
+      const line = (y: (number | null)[], name: string, color: string) => data.push({ type: "scatter", mode: "lines", x, y, name,
+        line: { color, width: 1.2, shape: "hv" }, showlegend: false, hovertemplate: `${name}: %{y:.2f}<extra></extra>`, xaxis: "x", yaxis: "y" } as unknown as Data)
+      if (ss.vp.devPoc) line(dev.map((d) => d.poc), "Developing POC", ss.vp.devPocColor)
+      if (ss.vp.devVa) { line(dev.map((d) => d.vah), "Developing VAH", ss.vp.devVaColor); line(dev.map((d) => d.val), "Developing VAL", ss.vp.devVaColor) }
+    }
   }
   const vpParts = vpVisible ? rowParts(vpLocal.prices, vpLocal.volumes, vpLocal.val, vpLocal.vah, vpSlices[vpSlices.length - 1].up, vpLook, vpOpacity) : []
   const vpLongest = Math.max(...vpParts.map((r) => r.reduce((n, x) => n + x.len, 0)), 1)
@@ -4112,6 +4127,14 @@ export function CandlestickChart({
               <ToggleField label="Value area (VAH / VAL)" aria="show value area" checked={showValueArea(d.plots)} onChange={(on) => put({ plots: setShowValueArea(d.plots, on) })} />
               <VolumeProfilePlotTabs styles={d.plots} onChange={(k, patch) => put({ plots: applyPlotPatch(d.plots, k, patch) })} />
             </FieldGroup>
+            <FieldGroup title="Developing">
+              <ToggleField label="Developing POC" aria="Developing POC" checked={d.tv.devPoc} onChange={(on) => tv({ devPoc: on })} />
+              <ColorField label="Developing POC colour" aria="Developing POC colour" value={d.tv.devPocColor} onChange={(c) => tv({ devPocColor: c })} />
+              <ToggleField label="Developing VA" aria="Developing VA" checked={d.tv.devVa} onChange={(on) => tv({ devVa: on })} />
+              <ColorField label="Developing VA colour" aria="Developing VA colour" value={d.tv.devVaColor} onChange={(c) => tv({ devVaColor: c })} />
+              <ToggleField label="Histogram Box" aria="Histogram Box" checked={d.tv.box} onChange={(on) => tv({ box: on })} />
+              <ColorField label="Box colour" aria="Histogram Box colour" value={d.tv.boxColor} onChange={(c) => tv({ boxColor: c })} />
+            </FieldGroup>
             <FieldGroup title="Outputs">
               <ToggleField label="Labels on price scale" aria="Show plot names" checked={d.showPlotNames} onChange={(on) => put({ showPlotNames: on })} />
               <ToggleField label="Inputs in status line" aria="Show input names" checked={d.showInputNames} onChange={(on) => put({ showInputNames: on })} />
@@ -4339,7 +4362,15 @@ export function CandlestickChart({
     { title: "Volume", items: [
       { key: "vol", label: "VolumeAvg", aria: "Show VolumeAvg", checked: volOn, onChange: setVolOn,
         summary: `Length ${volLength} · buyers / sellers in the hover`,
-        settings: <VolumeAvgPanel length={volLength} onLength={setVolLength} inline onClose={() => setStudyExpanded(null)} />,
+        settings: (
+          <StudyTabs<{ length: number }> name="Volume" visKey="vol" value={{ length: volLength }} defaults={{ length: DEFAULT_VOLUME_AVG_LENGTH }}
+            onOk={(v) => setVolLength(clampVolumeAvgLength(v.length))}
+            inputs={(d, set) => (
+              <FieldGroup title="Inputs">
+                <NumberField label="Average length" aria="VolumeAvg length" value={d.length} min={1} max={500} onChange={(n) => set({ length: Math.round(n) })} />
+              </FieldGroup>
+            )} />
+        ),
         settingsLabel: "VolumeAvg settings" },
     ] },
     // Its own named setting (user, 2026-11-30: not everything in one window).

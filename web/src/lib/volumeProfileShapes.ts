@@ -34,7 +34,7 @@ export function buildSessionProfileShapes(
    *  these are shapes, which only draw as lines. */
   styles?: PlotStyles,
   /** TradingView's look (2026-12-20); omitted, drawn exactly as before. extendTo: the last bar's time. */
-  look?: VpLook & { extendTo?: string },
+  look?: VpLook & { extendTo?: string; boxColor?: string },
 ): Partial<Shape>[] {
   if (!slices.length) return []
   const out: Partial<Shape>[] = []
@@ -50,6 +50,12 @@ export function buildSessionProfileShapes(
     const inVA = (price: number) =>
       p.val != null && p.vah != null && price >= p.val && price <= p.vah
 
+    // TradingView's Histogram Box: the session's time span by the profile's price span.
+    if (look?.boxColor && p.prices.length) {
+      out.push({ type: "rect", xref: "x", yref: "y", layer: "below", x0: fmtX(x0), x1: fmtX(x0 + span),
+                 y0: p.prices[0] - half, y1: p.prices[p.prices.length - 1] + half, fillcolor: "rgba(0,0,0,0)",
+                 line: { color: look.boxColor, width: 1 } } as Partial<Shape>)
+    }
     if (look) {
       // Each row's pieces laid end to end, from the session's start, or back from its end (placement right).
       const parts = rowParts(p.prices, p.volumes, p.val, p.vah, slice.up, look, opacityPct)

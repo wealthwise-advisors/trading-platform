@@ -3282,7 +3282,7 @@ body { font-variant-numeric: tabular-nums; }
 /* One study's own window (2026-12-20), TradingView's: its greys, plain grey section heads, rows with the
    name left and the control right, Defaults / Cancel / Ok at the foot. Restyles the shared fields inside only. */
 .sd-backdrop { position: fixed; inset: 0; z-index: 85; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
-.sd-window { width: min(520px, 100%); max-height: min(720px, 100%); display: flex; flex-direction: column; background: #1e222d; color: #d1d4dc;
+.sd-window { width: min(520px, 100%); max-height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; background: #1e222d; color: #d1d4dc;
              border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); font: 400 14px/1.3 -apple-system, "Segoe UI", "Trebuchet MS", Roboto, sans-serif; }
 .sd-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 10px; font-size: 20px; font-weight: 600; color: #f0f3fa; }
 .sd-top button { color: #b2b5be; border-radius: 4px; padding: 4px; } .sd-top button:hover { background: #2a2e39; color: #f0f3fa; }

@@ -76,3 +76,15 @@ export function compactVolume(v: number): string {
   if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1)}K`
   return `${s}${Math.round(a)}`
 }
+
+export interface DevelopingPoint { t: string; poc: number | null; vah: number | null; val: number | null }
+
+/** TradingView's Developing POC / VA: the profile of the bars so far, worked out again at every bar
+ *  with the same computeVolumeProfile, so the last point is exactly the finished profile's. */
+export function developing(bars: (VPBar & { t: string })[], bins: number, valueAreaPct: number,
+                           profile: (b: VPBar[], bins: number, va: number) => { poc: number | null; vah: number | null; val: number | null }): DevelopingPoint[] {
+  return bars.map((b, i) => {
+    const p = profile(bars.slice(0, i + 1), bins, valueAreaPct)
+    return { t: b.t, poc: p.poc, vah: p.vah, val: p.val }
+  })
+}

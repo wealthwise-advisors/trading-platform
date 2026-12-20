@@ -56,7 +56,9 @@ export interface StudySettings {
    *  thinkorswim settings it has always drawn. placement "auto": as before. */
   vp: { dayStart: "midnight" | "globex"; volume: "total" | "updown" | "delta"; totalColor: string; upColor: string; downColor: string
         vaUpColor: string; vaDownColor: string; placement: "auto" | "left" | "right"; widthPct: number; values: boolean
-        extendPoc: boolean; extendVah: boolean; extendVal: boolean }
+        extendPoc: boolean; extendVah: boolean; extendVal: boolean
+        /** Developing POC / VA: the levels as they stood at each candle; box: an outline round each session profile. */
+        devPoc: boolean; devPocColor: string; devVa: boolean; devVaColor: string; box: boolean; boxColor: string }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
@@ -81,7 +83,8 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   // Total volume in the chart's sky blue as before; Up / Down in TradingView's blue and yellow.
   vp: { dayStart: "midnight", volume: "total", totalColor: "#38bdf8", upColor: "#3179f5", downColor: "#fbc02d",
         vaUpColor: "#3179f5", vaDownColor: "#fbc02d", placement: "auto", widthPct: 90, values: false,
-        extendPoc: false, extendVah: false, extendVal: false },
+        extendPoc: false, extendVah: false, extendVal: false,
+        devPoc: false, devPocColor: "#ff9800", devVa: false, devVaColor: "#00bcd4", box: false, boxColor: "#787b86" },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"

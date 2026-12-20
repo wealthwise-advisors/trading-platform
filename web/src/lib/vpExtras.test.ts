@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { computeVolumeProfile, computeVolumeProfiles } from "./volumeProfile"
-import { compactVolume, rgba, rowParts, upBuckets, type VpLook } from "./vpExtras"
+import { compactVolume, developing, rgba, rowParts, upBuckets, type VpLook } from "./vpExtras"
 
 const b = (t: string, l: number, h: number, v: number, o: number, c: number) => ({ t, l, h, v, o, c })
 
@@ -68,5 +68,16 @@ describe("row colours", () => {
   })
   it("prints volumes the TradingView way", () => {
     expect([12, 1234, 2_500_000, -1500].map(compactVolume)).toEqual(["12", "1.2K", "2.50M", "-1.5K"])
+  })
+})
+
+describe("developing POC / VA", () => {
+  const bars = [b("2025-01-02T09:30:00", 100, 101, 50, 100, 101), b("2025-01-02T09:35:00", 101, 104, 10, 101, 104), b("2025-01-02T09:40:00", 103, 104, 200, 104, 103)]
+  it("moves as the session builds and ends on the finished profile's levels", () => {
+    const d = developing(bars, 8, 0.7, computeVolumeProfile)
+    const done = computeVolumeProfile(bars, 8, 0.7)
+    expect(d.map((x) => x.t)).toEqual(bars.map((x) => x.t))
+    expect(d[2]).toEqual({ t: bars[2].t, poc: done.poc, vah: done.vah, val: done.val })
+    expect(d[0].poc).toBeLessThan(d[2].poc!)       // the heavy 103-104 bar pulls the POC up at the end
   })
 })

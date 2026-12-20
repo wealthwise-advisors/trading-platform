@@ -37,8 +37,17 @@ commits — this is the first release with a formal changelog process.
   Up/Down splits each row by whether the candle closed at or above its open. The new
   options draw on the chart only; the exported report keeps the profile it drew before.
 
+- **Volume Profile: Developing POC, Developing VA, Histogram Box.** Step lines showing
+  where each profile's POC and value area stood at every candle (they end exactly on
+  the finished profile's levels), and an outline round each session profile. Off by default.
+
 ### Changed
 
+- **Every study window in the same tabs.** Swing count, Composite, Economic events and
+  Volume now use Inputs / Style / Visibility with Defaults / Cancel / Ok, like the rest;
+  changes wait for Ok.
+- **Study windows fit the screen.** A long page (Volume Profile) scrolls inside the window;
+  Ok and Cancel were pushed off the bottom of a short screen.
 - **Chart settings grid lines.** Now one list (Vert and horz, Vert only, Horz only,
   None) with separate vertical and horizontal colours. A grid switched off before
   this still loads as off.

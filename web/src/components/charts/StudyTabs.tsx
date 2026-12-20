@@ -16,7 +16,8 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   defaults: T
   onOk: (v: T) => void
   inputs: (d: T, set: (p: Partial<T>) => void) => ReactNode
-  style: (d: T, set: (p: Partial<T>) => void) => ReactNode
+  /** Omitted for a study with nothing to colour: no Style tab. */
+  style?: (d: T, set: (p: Partial<T>) => void) => ReactNode
 }) {
   const savedVis = useVisibility((s) => s.by[visKey]) ?? DEFAULT_VISIBILITY
   // In its own window (StudyDialog) Ok and Cancel also close it, as TradingView's do.
@@ -38,13 +39,13 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   return (
     <div className="st-wrap">
       <div className="st-tabs" role="tablist" aria-label={`${name} settings`}>
-        {TABS.filter((t) => !(noVisibility && t === "Visibility")).map((t) => (
+        {TABS.filter((t) => !(noVisibility && t === "Visibility") && !(!style && t === "Style")).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "st-tab-on" : undefined} onClick={() => setTab(t)}>{t}</button>
         ))}
       </div>
       <div role="tabpanel" aria-label={tab} className="st-panel space-y-1.5">
         {tab === "Inputs" && inputs(draft, set)}
-        {tab === "Style" && style(draft, set)}
+        {tab === "Style" && style?.(draft, set)}
         {tab === "Visibility" && <VisibilityRows vis={vis} onChange={setVis} />}
       </div>
       <div className="st-foot">
