@@ -251,6 +251,11 @@ def count_swings(
             shown.discard(org.pos)
             out.pop()
             seq -= 1
+        elif n == 0 and top.pos not in shown and not any(p["seq"] == seq for p in out):
+            # A swing that ended before any point of its own (its 0 is drawn as the last swing's point): its top is
+            # its 1, or the chart skips its letter (12 Feb 2025 1h: C ran 6075.25 -> 6098.00 and closed through its 0
+            # on that same 08:00 candle; A, B, D was drawn).
+            emit(top, _label(scale, up, 1), seq)
         seq += 1
         up = not up
         s = -s
