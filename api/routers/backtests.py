@@ -335,7 +335,7 @@ def live_refresh(backtest_id: str, user=PROTECTED):
         runner = stored.live_runner
         signals = runner.signals if isinstance(runner, LiveSignalRunner) and not runner.failed else []
         return {**serializers.price_data_to_response(r.price_data, stored.session_start, r.volume_context,
-                                                     stored.warm.get(r.timeframe)),   # loaded when the chart opened; a poll never asks the broker
+                                                     _warmup(stored)),   # kept since the chart opened; loaded again only after a restart
                 "live": live, "stream": stream,
                 "live_signals": [{"t": x["time"].isoformat(), "side": x["side"], "price": x["price"],
                                   "reason": x["reason"]} for x in signals]}

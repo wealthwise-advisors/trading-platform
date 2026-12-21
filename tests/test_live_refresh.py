@@ -35,6 +35,7 @@ def run(monkeypatch):
     stored.results.price_data = _bars(now - timedelta(days=2), 3)
     stored.results.end_date = now + timedelta(days=3)
     stored.session_start = stored.session_end = None
+    stored.warm = {tf: pd.DataFrame() for tf in ("1m", "5m", "1d")}      # as after the chart was opened
     return bid, stored
 
 
@@ -107,6 +108,21 @@ def test_bars_outside_the_session_are_not_added(run, monkeypatch):
     stored.session_start, stored.session_end = last.time(), (last + timedelta(minutes=1)).time()
     _provider(monkeypatch, lambda *a: _bars(last, 5))
     assert len(client.post(f"/api/backtests/{bid}/live-refresh").json()["bars"]) == 3
+
+
+def test_after_a_server_restart_the_studies_keep_their_history(run, monkeypatch):
+    """The earlier candles live in memory: with the page left open over a restart the EMA, RSI, StochRSI, MFI and
+    ATR started again at the chart's first candle (2026-12-22). One load brings them back; later polls ask nothing."""
+    bid, stored = run
+    first = stored.results.price_data.index[0]
+    stored.results.start_date = first
+    stored.warm = {}
+    monkeypatch.setattr(backtests.stream_hub, "bars_1m", lambda root, since: _bars(since, 1))
+    calls = _provider(monkeypatch, lambda *a: _bars(first - timedelta(minutes=60), 60).assign(close=50.0))
+    ema = client.post(f"/api/backtests/{bid}/live-refresh").json()["indicators"]["ema50"][0]
+    assert ema > 40                                  # 60 candles at 50 before it; 11 when it starts afresh
+    client.post(f"/api/backtests/{bid}/live-refresh")
+    assert len(calls) == 1
 
 
 def test_an_unknown_run_is_a_404():

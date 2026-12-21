@@ -173,6 +173,8 @@ commits — this is the first release with a formal changelog process.
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
+- **Live chart after a server restart, 2026-12-22.** With the page left open, the EMAs, RSI, StochRSI, MFI and ATR
+  started again from the chart's first candle; they keep their earlier candles now.
 - **Volume Profile, Each week, 2026-12-22.** A week runs from Sunday's evening open to Friday, on the chart and in
   the exported report; it was cut between Wednesday and Thursday.
 - **Price alerts, 2026-12-22.** The header's bell opens the list of alerts, each with its own remove; it did
