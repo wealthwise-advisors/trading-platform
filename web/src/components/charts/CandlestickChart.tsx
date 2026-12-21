@@ -462,9 +462,13 @@ export function CandlestickChart({
   const [redoStack, setRedoStack] = useState<Partial<Shape>[]>([])
 
   /** Price alerts, drawn as levels. Re-read rather than held as the source of
-   *  truth, so the Alerts rail panel and the chart cannot disagree. */
-  const [alertTick, setAlertTick] = useState(0)
-  const alerts = useMemo(() => loadAlerts(), [alertTick])
+   *  truth, so the header bell's list and the chart cannot disagree. */
+  const [alerts, setAlerts] = useState(loadAlerts)
+  useEffect(() => {
+    const refresh = () => setAlerts(loadAlerts())
+    window.addEventListener("alerts-changed", refresh)
+    return () => window.removeEventListener("alerts-changed", refresh)
+  }, [])
 
   /** Bottom bar state. `activeRange` only lights a button; the window itself
    *  lives in visibleRange, so a mouse pan un-lights the preset it no longer
@@ -4566,7 +4570,6 @@ export function CandlestickChart({
         onUndo={undoDrawing}
         onRedo={redoDrawing}
         onSnapshot={downloadPng}
-        onAlertsChanged={() => setAlertTick((n) => n + 1)}
         onZoomIn={() => zoomBy(0.6)}
         onZoomOut={() => zoomBy(1 / 0.6)}
         onResetView={() => { setVisibleRange(null); setActiveRange(null); setManualY(null) }}

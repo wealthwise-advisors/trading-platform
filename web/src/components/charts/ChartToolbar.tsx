@@ -78,7 +78,7 @@ const GROUP_BTN =
   "disabled:hover:bg-transparent"
 
 export function ChartToolbar({
-  symbol, lastPrice, canUndo, canRedo, onUndo, onRedo, onSnapshot, onAlertsChanged,
+  symbol, lastPrice, canUndo, canRedo, onUndo, onRedo, onSnapshot,
   onZoomIn, onZoomOut, onResetView, actions, studies,
 }: {
   symbol: string
@@ -88,7 +88,6 @@ export function ChartToolbar({
   onUndo: () => void
   onRedo: () => void
   onSnapshot: () => void
-  onAlertsChanged: () => void
   /** Moved off Plotly's floating modebar, which is switched off: it repeated
    *  the camera this row already had and cost a strip of chart to sit in. */
   onZoomIn: () => void
@@ -128,10 +127,6 @@ export function ChartToolbar({
     saveAlerts([...loadAlerts(), newAlert(symbol, p, direction)])
     setPrice("")
     setAlertOpen(false)
-    onAlertsChanged()
-    // `storage` only fires in OTHER tabs, so the header bell in THIS tab
-    // would keep its old count without an explicit nudge.
-    window.dispatchEvent(new Event("alerts-changed"))
   }
 
   return (

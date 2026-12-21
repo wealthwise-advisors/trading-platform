@@ -209,11 +209,7 @@ function App({ user }: { user: Me }) {
               where the reference puts the avatar. */}
           <div className="ml-auto flex items-center gap-1.5 shrink-0">
             <SymbolSearch />
-            {/* The bell, with the count of price alerts currently set. It is a
-                COUNT, not an unread badge: nothing watches the market while
-                the app is closed, so there is no such thing as an alert the
-                user has not seen yet. Clicking scrolls the Alerts panel into
-                view rather than opening a second list of the same thing. */}
+            {/* The bell: how many price alerts are set, and the list of them. */}
             <AlertsBell />
             {/* The icon shows what clicking it GIVES you, not what you are in:
                 a moon offers the dark theme. The accessible name says the same

@@ -11,7 +11,7 @@
  * Trade Statistics needs no feed at all: every line is a field of the summary
  * the backtest already returned, so it is exact whenever a result exists.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Activity, BarChart3, Bell, Plus, Star, Wallet, X } from "lucide-react"
 
@@ -506,8 +506,14 @@ export function AlertsPanel({ bars }: { bars: Array<{ h: number; l: number }> })
     const onStorage = (e: StorageEvent) => {
       if (e.key === "price-alerts") setAlerts(loadAlerts())
     }
+    // saveAlerts says so in this tab, where `storage` does not fire: the panel stayed empty after the first alert.
+    const refresh = () => setAlerts(loadAlerts())
     window.addEventListener("storage", onStorage)
-    return () => window.removeEventListener("storage", onStorage)
+    window.addEventListener("alerts-changed", refresh)
+    return () => {
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("alerts-changed", refresh)
+    }
   }, [])
 
   const remove = (id: string) => {
@@ -531,7 +537,6 @@ export function AlertsPanel({ bars }: { bars: Array<{ h: number; l: number }> })
   if (!alerts.length) return null
 
   return (
-    <div data-panel="alerts">
     <Panel icon={<Bell className="h-4 w-4" />} title="Alerts">
       <ul className="text-[11.5px]">
         {alerts.map((a) => {
@@ -565,54 +570,81 @@ export function AlertsPanel({ bars }: { bars: Array<{ h: number; l: number }> })
         Ticked against the bars on screen. The server also watches them on the live price, with the app closed too.
       </p>
     </Panel>
-    </div>
   )
 }
 
 /**
- * The header bell: how many price alerts are set.
- *
- * The badge is a COUNT, not an unread indicator. Nothing watches the market
- * while the app is closed -- see priceAlerts.ts -- so there is no category of
- * "alert that fired and you have not seen". Claiming otherwise with a red dot
- * would be the badge lying about what the app can do.
+ * The header bell: how many price alerts are set, and the list of them, each with its own remove.
+ * The badge is a COUNT, not an unread mark; components/AlertNotifier.tsx announces the ones reached.
  */
 export function AlertsBell() {
-  const [count, setCount] = useState(() => loadAlerts().length)
+  const [alerts, setAlerts] = useState<PriceAlert[]>(loadAlerts)
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const refresh = () => setCount(loadAlerts().length)
-    window.addEventListener("storage", refresh)
-    // The chart writes alerts in this same tab, where `storage` does not fire.
-    window.addEventListener("alerts-changed", refresh)
+    const refresh = () => setAlerts(loadAlerts())
+    window.addEventListener("storage", refresh)                // another tab
+    window.addEventListener("alerts-changed", refresh)         // this tab (saveAlerts)
     return () => {
       window.removeEventListener("storage", refresh)
       window.removeEventListener("alerts-changed", refresh)
     }
   }, [])
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false) }
+    document.addEventListener("mousedown", away)
+    document.addEventListener("keydown", esc)
+    return () => {
+      document.removeEventListener("mousedown", away)
+      document.removeEventListener("keydown", esc)
+    }
+  }, [open])
 
+  const count = alerts.length
+  const label = count ? `${count} price alert${count === 1 ? "" : "s"} set` : "No price alerts set"
   return (
-    <button
-      type="button"
-      className="relative inline-flex h-8 items-center rounded-md px-2 text-muted-foreground
-                 hover:bg-[color:var(--raise-3)] hover:text-foreground"
-      title={count ? `${count} price alert${count === 1 ? "" : "s"} set` : "No price alerts set"}
-      onClick={() => {
-        document.querySelector("[data-panel='alerts']")?.scrollIntoView({
-          behavior: "smooth", block: "center",
-        })
-      }}
-    >
-      <Bell className="h-4 w-4" aria-hidden />
-      {count > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center
-                         rounded-full btn-solid px-1 text-[9px] font-semibold">
-          {count}
-        </span>
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        className="relative inline-flex h-8 items-center rounded-md px-2 text-muted-foreground
+                   hover:bg-[color:var(--raise-3)] hover:text-foreground"
+        title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Bell className="h-4 w-4" aria-hidden />
+        {count > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center
+                           rounded-full btn-solid px-1 text-[9px] font-semibold" aria-hidden>
+            {count}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Price alerts"
+             className="absolute right-0 top-9 z-50 w-64 rounded-lg border border-[color:var(--hairline-mid)]
+                        bg-[var(--surface-1)] p-3 text-[12px] shadow-xl">
+          <p className="mb-1.5 font-semibold text-foreground">Price alerts</p>
+          {!count && <p className="text-muted-foreground">None set. The Alert button above the chart makes one.</p>}
+          <ul>
+            {alerts.map((a) => (
+              <li key={a.id}
+                  className="flex items-center gap-2 border-t border-[color:var(--hairline-soft)] py-1 first:border-t-0">
+                <span className="font-medium text-foreground">{a.symbol}</span>
+                <span className="text-muted-foreground">{a.direction}</span>
+                <span className="tabular-nums text-foreground">{a.price.toFixed(2)}</span>
+                <button type="button" onClick={() => saveAlerts(alerts.filter((x) => x.id !== a.id))}
+                        aria-label={`Remove alert on ${a.symbol} at ${a.price}`} title="Remove this alert"
+                        className="ml-auto text-muted-foreground hover:text-foreground">
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      <span className="sr-only">
-        {count ? `${count} price alerts set` : "No price alerts set"}
-      </span>
-    </button>
+    </div>
   )
 }

@@ -41,6 +41,8 @@ export function saveAlerts(list: PriceAlert[]) {
   } catch {
     /* private window or blocked storage: alerts still work for this session */
   }
+  // `storage` only fires in OTHER tabs: this tells the bell and the chart in this one.
+  window.dispatchEvent(new Event("alerts-changed"))
 }
 
 export function newAlert(symbol: string, price: number,
