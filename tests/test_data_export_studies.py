@@ -188,3 +188,16 @@ def test_session_end_is_exclusive_like_the_chart():
     assert max(times) < pd.Timestamp("10:00").time()
     assert min(times) >= pd.Timestamp("09:30").time()
     assert len(times) == 30          # 09:30 ... 09:59
+
+
+def test_an_empty_cell_is_blank_in_word_and_pdf_not_the_word_none():
+    """A candle with no swing point, or a study with no value yet, printed "None" / "NaT" / "nan" (2026-12-22)."""
+    import docx
+
+    from api.export import formats
+    df = pd.DataFrame({"Leg": [None, "ii"], "RSI": [float("nan"), 51.25], "At": [pd.NaT, pd.Timestamp("2008-03-17 09:30")]},
+                      index=pd.Index(["first", "second"], name="Row"))
+    table = docx.Document(io.BytesIO(formats.docx_bytes("t", [("s", df)]))).tables[0]
+    assert [[c.text for c in r.cells] for r in table.rows] == [
+        ["Row", "Leg", "RSI", "At"], ["first", "", "", ""], ["second", "ii", "51.25", "2008-03-17 09:30:00"]]
+    assert formats._cells(df).values.tolist()[0] == ["first", "", "", ""]     # the PDF draws these same cells

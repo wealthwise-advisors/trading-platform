@@ -44,6 +44,12 @@ def excel_bytes(sheets: dict[str, pd.DataFrame]) -> bytes:
     return buf.getvalue()
 
 
+def _cells(df: pd.DataFrame) -> pd.DataFrame:
+    """The rows a PDF or Word table prints, as text; an empty value is a blank cell, not "None" / "NaT"."""
+    rows = df.head(_MAX_TABLE_ROWS).reset_index()
+    return rows.astype(str).mask(rows.isna(), "")
+
+
 def pdf_bytes(title: str, sections: list[tuple[str, pd.DataFrame]], subtitle: str = "") -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import landscape, letter
@@ -66,8 +72,8 @@ def pdf_bytes(title: str, sections: list[tuple[str, pd.DataFrame]], subtitle: st
         elements.append(Spacer(1, 6))
 
         truncated = len(df) > _MAX_TABLE_ROWS
-        show_df = df.head(_MAX_TABLE_ROWS).reset_index()
-        data = [[str(c) for c in show_df.columns]] + show_df.astype(str).values.tolist()
+        show_df = _cells(df)
+        data = [[str(c) for c in show_df.columns]] + show_df.values.tolist()
 
         table = Table(data, repeatRows=1)
         table.setStyle(TableStyle([
@@ -101,7 +107,7 @@ def docx_bytes(title: str, sections: list[tuple[str, pd.DataFrame]], subtitle: s
         doc.add_heading(heading, level=2)
 
         truncated = len(df) > _MAX_TABLE_ROWS
-        show_df = df.head(_MAX_TABLE_ROWS).reset_index()
+        show_df = _cells(df)
 
         table = doc.add_table(rows=1, cols=len(show_df.columns))
         table.style = "Light Grid Accent 1"
@@ -111,7 +117,7 @@ def docx_bytes(title: str, sections: list[tuple[str, pd.DataFrame]], subtitle: s
         for _, row in show_df.iterrows():
             cells = table.add_row().cells
             for i, val in enumerate(row):
-                cells[i].text = str(val)
+                cells[i].text = val
 
         if truncated:
             doc.add_paragraph(f"Showing first {_MAX_TABLE_ROWS} of {len(df)} rows.")

@@ -162,6 +162,7 @@ commits — this is the first release with a formal changelog process.
   right edge reads leftwards; stepping to a cluster also frames its trade; the Entry and
   Exit / Now tags sit on opposite sides of their lines.
 ### Fixed
+- **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Study settings Ok / Cancel (2026-12-18):** always clickable, as TradingView's; after Ok the
   greyed button dropped the focus out of the window and Escape no longer closed it.
 - **Light theme, Chart Values (2026-12-18):** Open / High / Low / Close, Range and POC were white on
