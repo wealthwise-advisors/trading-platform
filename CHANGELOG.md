@@ -173,6 +173,10 @@ commits — this is the first release with a formal changelog process.
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
+- **Live Delta and CVD, 2026-12-22.** On a live chart of 3m and up, each new candle's Delta was estimated from
+  the whole candle instead of added up from its minutes, so Delta and CVD differed from the same chart loaded
+  afresh (-3,777 against -351 on /ES, 21 Dec 15:10). With RTH hours the minutes are now cut to the session before
+  the candles are built, as on a fresh load.
 - **Live chart after a server restart, 2026-12-22.** With the page left open, the EMAs, RSI, StochRSI, MFI and ATR
   started again from the chart's first candle; they keep their earlier candles now.
 - **Volume Profile, Each week, 2026-12-22.** A week runs from Sunday's evening open to Friday, on the chart and in

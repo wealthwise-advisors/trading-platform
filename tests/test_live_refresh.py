@@ -166,6 +166,36 @@ def test_without_the_stream_it_polls_schwab_as_before(run, monkeypatch):
     assert len(calls) == 1 and body["stream"] is False
 
 
+@pytest.mark.parametrize("stream", [True, False])
+def test_a_live_candle_adds_up_the_delta_of_its_minutes(run, monkeypatch, stream):
+    """Delta was estimated from the finished 5m candle instead, so live Delta and CVD differed from the same chart
+    loaded afresh: -3,777 against -351 on /ES, 21 Dec 2026, 15:10."""
+    bid, stored = run
+    stored.results.timeframe = "5m"
+    last = pd.Timestamp(datetime.now().replace(second=0, microsecond=0)).floor("5min") - pd.Timedelta(minutes=5)
+    stored.results.price_data = _bars(last, 1)
+    minutes = _bars(last, 2)
+    minutes["close"], minutes["volume"] = [9.0, 12.0], [100.0, 5.0]       # 100 sold at the low, then 5 bought at the high
+    monkeypatch.setattr(backtests.stream_hub, "bars_1m", lambda root, since: minutes if stream else None)
+    calls = _provider(monkeypatch, lambda *a: minutes)
+    body = client.post(f"/api/backtests/{bid}/live-refresh").json()
+    assert body["stream"] is stream and body["bars"][-1]["c"] == 12.0
+    assert body["indicators"]["delta"][-1] == -95
+    assert stream or calls[0][3] == "1m"
+
+
+def test_a_live_rth_candle_keeps_the_minutes_after_the_open(run, monkeypatch):
+    """Built first and cut after, the 9:00 1h candle went with its 9:30-10:00 trading."""
+    bid, stored = run
+    stored.results.timeframe = "1h"
+    day = pd.Timestamp(datetime.now()).normalize()
+    stored.session_start, stored.session_end = datetime(2026, 1, 1, 9, 30).time(), datetime(2026, 1, 1, 16, 0).time()
+    stored.results.price_data = _bars(day - pd.Timedelta(hours=9), 1)
+    monkeypatch.setattr(backtests.stream_hub, "bars_1m", lambda root, since: _bars(day + pd.Timedelta(hours=9), 60))
+    bars = client.post(f"/api/backtests/{bid}/live-refresh").json()["bars"]
+    assert bars[-1]["t"][11:16] == "09:00" and bars[-1]["v"] == 150.0        # 30 minutes of 5
+
+
 def test_daily_charts_never_use_the_stream(run, monkeypatch):
     bid, stored = run
     stored.results.timeframe = "1d"

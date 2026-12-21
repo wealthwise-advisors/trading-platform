@@ -358,32 +358,34 @@ def live_refresh(backtest_id: str, user=PROTECTED):
             stored.live_runner = False             # tried once; the chart still moves
     # The server's one Schwab stream, when it can vouch for every minute since `last`:
     # no Schwab call at all. Daily and longer bars are whole sessions, kept on REST.
-    fresh, streamed = None, False
-    if not is_daily_or_longer(r.timeframe):
+    fresh, streamed, daily = None, False, is_daily_or_longer(r.timeframe)
+    if not daily:
         stream_hub.watch(r.symbol)
-        minutes = stream_hub.bars_1m(r.symbol, last)
-        if minutes is not None:
-            built = (with_minute_price(minutes) if r.timeframe == "1m" or minutes.empty
-                     else resample_ohlcv(minutes, r.timeframe, bar_anchor(r.symbol), with_vwap_price=True))
-            fresh, streamed = _apply_session(built, stored.session_start, stored.session_end), True
+        fresh = stream_hub.bars_1m(r.symbol, last)
+        streamed = fresh is not None
     if not streamed:
         try:
-            provider = _build_provider(stored.data_source, r.symbol, r.timeframe, last.date(), now.date(),
+            step = r.timeframe if daily else "1m"
+            provider = _build_provider(stored.data_source, r.symbol, step, last.date(), now.date(),
                                        get_contract_spec(r.symbol), session_start=stored.session_start)
-            fresh = _apply_session(provider.load(r.symbol, last, now, r.timeframe),
-                                   stored.session_start, stored.session_end)
+            fresh = provider.load(r.symbol, last, now, step)
         except Exception as exc:
             # An expired token or a dropped connection: keep showing what we have.
             logger.warning(f"live refresh failed for {backtest_id}: {exc}")
             return respond(True)
     if fresh is not None and not fresh.empty:
+        fresh = _apply_session(fresh, stored.session_start, stored.session_end)
+        if not daily and not fresh.empty:
+            # As BacktestEngine.candles: the session's minutes, their Delta, then the candles. Built from whole
+            # candles, live Delta and CVD were estimates and differed from the same chart loaded afresh (2026-12-22).
+            fresh = (with_minute_price(fresh) if r.timeframe == "1m"
+                     else resample_ohlcv(with_minute_delta(fresh), r.timeframe, bar_anchor(r.symbol), with_vwap_price=True))
         fresh = fresh[fresh.index >= last]
     if fresh is not None and not fresh.empty:
         # >= so the newest bar, still forming at the last poll, is replaced.
         kept = r.price_data[r.price_data.index < fresh.index.min()]
-        # reindex: candles polled whole from Schwab carry no minute Delta or price, and asking
-        # for those columns by name failed the refresh; the chart then estimates them.
-        r.price_data = pd.concat([kept, fresh.reindex(columns=r.price_data.columns)])
+        # Columns of both: a run saved without the minutes' Delta or price takes them from here on.
+        r.price_data = pd.concat([kept, fresh])
     if isinstance(stored.live_runner, LiveSignalRunner):
         try:
             stored.live_runner.try_feed(r.price_data)
