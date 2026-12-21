@@ -409,6 +409,8 @@ test("every drawing tool on the rail puts something on the chart", async ({ brow
   await expect(rail.getByRole("button", { name: "Pan" })).toHaveAttribute("aria-pressed", "true")
 
   // Note: asks for its text, pins it where clicked.
+  // Two clicks within 300 ms are a double-click to the chart (it then shows everything): slower than that, as a person is.
+  await p.waitForTimeout(500)
   p.once("dialog", (d) => d.accept("Test note"))
   await rail.getByRole("button", { name: "Note" }).click()
   const notes = await count("annotations")
