@@ -135,7 +135,8 @@ def _with_studies(df: pd.DataFrame, session_start: time_type | None,
                          zip(df["close"], prof["VAHigh"], prof["VALow"], s["vwap"])]
     for col, match in (("VAHigh", "VAH Match"), ("POC", "POC Match"), ("VALow", "VAL Match")):
         out[col], out[match] = prof[col], np.trunc(prof[col])
-    out = out.round(2)
+    # float64 first: rounding a float32 801,119 to the cent gave 801,119.06 (2026-12-22)
+    out = out.astype({c: "float64" for c in out.select_dtypes("float32").columns}).round(2)
 
     zz = serializers.zigzag_to_records(df, dev_3=dev_3, dev_10=dev_10)
     rows = []

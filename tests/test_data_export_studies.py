@@ -208,3 +208,12 @@ def test_a_loss_is_written_minus_dollar_not_dollar_minus():
     assert serializers.dollars(-758.4) == "-$758"
     assert serializers.dollars(1200, sign=True) == "+$1,200"
     assert serializers.dollars(99242) == "$99,242"
+
+
+def test_a_large_volume_is_exported_whole():
+    """Rounded to the cent while still float32 (as the CSV files load), 801,119 contracts became 801,119.06 (1h, 8 Jan 2008)."""
+    from api.routers.data_export import _with_studies
+    idx = pd.date_range("2008-01-08 09:00", periods=3, freq="1h")
+    df = pd.DataFrame({"open": 1400.0, "high": 1401.0, "low": 1399.0, "close": 1400.5, "volume": 801119.0}, index=idx).astype("float32")
+    table, _ = _with_studies(df, None, 0.0005, 0.001, "1h", "ES")
+    assert table["Volume"].tolist() == [801119.0] * 3
