@@ -866,7 +866,13 @@ def _fit_inside(found: list[dict], a: dict, b: dict | None, high: pd.Series, low
             if confirmed is not None:
                 # each of them closed back by the chart's end (2 Sep 2019 20m: 3181.50 and 3186.75 on the last two candles)
                 rest = rest[:next((j for j, x in enumerate(rest) if not confirmed(x[1], x[0], idx[-1])), len(rest))]
-            out += rest[:len(rest) // 2 * 2]
+            rest = rest[:len(rest) // 2 * 2]
+            out += rest
+            if rest:
+                # From here every wave is judged again as it was, not the lines already joined: two falls with a higher
+                # bounce between them read as one (3 Jul 2008 10m: 1373.75, then 1374.00; 15-year check 2026-12-21).
+                out += [x for x in pts if x[0] > was and not x[3]]
+                break
         if len(out) > len(merged):
             merged = _snap_to_extremes(_one_line_bounces(out), high, low)      # the waves put back may be one line too
             merged = _last_onto_extreme(merged, high, low)
