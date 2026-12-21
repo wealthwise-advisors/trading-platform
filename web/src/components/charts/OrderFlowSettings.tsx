@@ -135,3 +135,50 @@ export function DivergenceSettings({ noVisibility = false }: { noVisibility?: bo
       )} />
   )
 }
+
+/** Volume Footprint in TradingView's tabs (2026-12-20). */
+export function FootprintSettings() {
+  const value = useStudySettings((s) => s.s.fp)
+  const update = useStudySettings((s) => s.update)
+  type F = StudySettings["fp"]
+  const sel = <T extends string>(label: string, v: T, opts: [T, string][], on: (x: T) => void) => (
+    <div className="sf-row">
+      <span className="sf-label">{label}</span>
+      <select className="sf-input" style={{ width: "11rem" }} aria-label={`Footprint ${label.toLowerCase()}`} value={v} onChange={(e) => on(e.target.value as T)}>
+        {opts.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </select>
+    </div>
+  )
+  return (
+    <StudyTabs<F> name="Footprint" visKey="footprint" value={value} defaults={DEFAULT_STUDY_SETTINGS.fp} onOk={(v) => update("fp", v)}
+      inputs={(d, set) => (
+        <>
+          <FieldGroup title="Calculation">
+            {sel<F["rowMode"]>("Row size", d.rowMode, [["auto", "Auto (0.2 × ATR 14)"], ["manual", "Ticks per row"]], (v) => set({ rowMode: v }))}
+            {d.rowMode === "manual" && <NumberField label="Ticks per row" aria="Footprint ticks per row" value={d.rowTicks} min={1} max={400} onChange={(n) => set({ rowTicks: Math.round(n) })} />}
+            {sel<F["type"]>("Type", d.type, [["bidask", "Buy and sell"], ["delta", "Delta"], ["total", "Total"]], (v) => set({ type: v }))}
+          </FieldGroup>
+          <FieldGroup title="Imbalance">
+            <NumberField label="Imbalance %" aria="Footprint imbalance percent" value={d.imbalancePct} min={100} max={2000} step={50} onChange={(n) => set({ imbalancePct: n })} />
+            <ToggleField label="Stacked levels" aria="Footprint stacked levels" checked={d.stacked} onChange={(on) => set({ stacked: on })} />
+            <NumberField label="Stacked count" aria="Footprint stacked count" value={d.stackedLevels} min={2} max={10} onChange={(n) => set({ stackedLevels: Math.round(n) })} />
+            <NumberField label="Minimal volume" aria="Footprint minimal volume" value={d.minVolume} min={0} max={100000} onChange={(n) => set({ minVolume: n })} />
+            <ToggleField label="Ignore zeros" aria="Footprint ignore zeros" checked={d.ignoreZeros} onChange={(on) => set({ ignoreZeros: on })} />
+          </FieldGroup>
+          <FieldGroup title="Labels">
+            <ToggleField label="Numbers in the cells" aria="Footprint numbers" checked={d.numbers} onChange={(on) => set({ numbers: on })} />
+            <ToggleField label="POC per bar" aria="Footprint POC per bar" checked={d.poc} onChange={(on) => set({ poc: on })} />
+            <ToggleField label="Unfinished auction" aria="Footprint unfinished auction" checked={d.unfinished} onChange={(on) => set({ unfinished: on })} />
+          </FieldGroup>
+        </>
+      )}
+      style={(d, set) => (
+        <FieldGroup title="Colours">
+          <ColorField label="Buy" aria="Footprint buy colour" value={d.buyColor} onChange={(c) => set({ buyColor: c })} />
+          <ColorField label="Sell" aria="Footprint sell colour" value={d.sellColor} onChange={(c) => set({ sellColor: c })} />
+          <ColorField label="POC" aria="Footprint POC colour" value={d.pocColor} onChange={(c) => set({ pocColor: c })} />
+          <NumberField label="Opacity %" aria="Footprint opacity" value={d.opacity} min={5} max={100} onChange={(n) => set({ opacity: Math.round(n) })} />
+        </FieldGroup>
+      )} />
+  )
+}

@@ -459,7 +459,7 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 |---|---|
 | **Studies** | EMA 9 / 20 / 50 (each switchable) and EMA Cluster, VWAP bands, Key levels, Volume Profile and Composite, RSI, StochRSI, MFI, VolumeAvg |
 | **Swings** | 10 / 3 / 1 Leg counts with HH / HL / LH / LL, Volume Breakeven, 50% Equilibrium, Buyer Control |
-| **Order flow** | Volume Delta, CVD, CVD Divergence and CVD Cluster (divergence on 1h or 30m, and 15m, 5m and 1m together, with entry, stop and exit drawn as a position box, a signal box and a CVD box in Chart Values), built from 1-minute candles |
+| **Order flow** | Volume Delta, Footprint (sellers and buyers at each price inside every candle), CVD, CVD Divergence (the price at both points, the name below the graph) and CVD Cluster (divergence on 1h or 30m, and 15m, 5m and 1m together, with entry, stop and exit drawn as a position box, a signal box and a CVD box in Chart Values), built from 1-minute candles |
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |
 | **Settings** | TradingView's layout: each study with Inputs, Style and Visibility tabs; a Chart settings window with Symbol, Status line, Scales and lines, Canvas and Events |
 | **Indicators** | TradingView-style library: search, categories (Trend, Momentum, Volatility, Volume, Order Flow, Structure & Swings, Levels & Sessions, Trades), sub-tabs, a switch per study and a gear that opens the study in its own TradingView-style window |

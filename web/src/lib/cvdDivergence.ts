@@ -152,13 +152,13 @@ export function pickDeltaLabels(tMs: readonly number[], delta: ReadonlyArray<num
 }
 
 /** The words on a Volume Delta bar (2026-12-02): only past the ±filter, where the bar is
- *  a signal, as the share of the candle's contracts on the winning side -- "Buyers<br>86%"
+ *  a signal, as the share of the candle's contracts on the winning side -- "Buyers 86%", on one line: two were cut off when several rows are open
  *  (Delta % +72 means buyers 86%, sellers 14%: sir's Buy / Sell share). Plain words, not
  *  "+1.2K / 72%", which the user could not read. Bars under the filter carry nothing. */
 export function deltaBarText(delta: number | null, pct: number | null, filter: number): string {
   if (delta == null || pct == null || Math.abs(pct) <= filter) return ""
   const share = Math.round((100 + Math.abs(pct)) / 2)
-  return `${pct > 0 ? "Buyers" : "Sellers"}<br>${share}%`
+  return `${pct > 0 ? "Buyers" : "Sellers"} ${share}%`
 }
 
 /** A divergence in plain words: what price did, what order flow did, what it may mean. */

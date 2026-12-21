@@ -41,8 +41,26 @@ commits — this is the first release with a formal changelog process.
   where each profile's POC and value area stood at every candle (they end exactly on
   the finished profile's levels), and an outline round each session profile. Off by default.
 
+- **Footprint, 2026-12-21.** Settings > Order Flow > Footprint draws every candle as
+  numbers: sellers on the left, buyers on the right, at each price. The candle bodies
+  are hidden while it is on. Rows merge so the numbers stay readable at any zoom, and
+  zoomed far out only the colours stay. A cell is coloured when one side is at least
+  3 times the other, one row diagonally; a white box marks the busiest price. Built from
+  the run's 1-minute bars, so on 1m every row of a candle holds the same numbers.
+
 ### Changed
 
+- **CVD Divergence, 2026-12-21.** The price stands in a box above each point, where the
+  divergence starts and where it ends. Its name is below the graph, with an arrow out of
+  the foot of the bar, and "(Strong)" in brackets.
+- **Composite, 2026-12-21.** Global, Macro, Meso and Micro are named in one column right
+  of the price scale, off the candles, each joined to its line. Earlier sessions are faint.
+- **Labels no longer cover each other, 2026-12-21.** Every label is measured after a draw
+  and moved clear of the others and of the swing numbers; its arrow follows it. A price
+  line's name slides along its own line. Order-flow notes with no room wait for a closer zoom.
+- **Volume Delta labels** are on one line ("Buyers 86%") and in their bar's own colour.
+- **Swing count on 1m** may take up to the long time limit; it stopped at 30 seconds
+  with "server not reachable".
 - **Every study window in the same tabs.** Swing count, Composite, Economic events and
   Volume now use Inputs / Style / Visibility with Defaults / Cancel / Ok, like the rest;
   changes wait for Ok.

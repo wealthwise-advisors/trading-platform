@@ -59,6 +59,11 @@ export interface StudySettings {
         extendPoc: boolean; extendVah: boolean; extendVal: boolean
         /** Developing POC / VA: the levels as they stood at each candle; box: an outline round each session profile. */
         devPoc: boolean; devPocColor: string; devVa: boolean; devVaColor: string; box: boolean; boxColor: string }
+  /** Volume Footprint (2026-12-20), TradingView's inputs: row size auto (0.2 x ATR 14) or ticks per row;
+   *  cells as sellers x buyers, delta or total; POC per candle; 300% diagonal imbalances, stacked levels. */
+  fp: { rowMode: "auto" | "manual"; rowTicks: number; type: "bidask" | "delta" | "total"; numbers: boolean; poc: boolean
+        imbalancePct: number; stacked: boolean; stackedLevels: number; minVolume: number; ignoreZeros: boolean; unfinished: boolean
+        buyColor: string; sellColor: string; pocColor: string; opacity: number }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
@@ -85,6 +90,9 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
         vaUpColor: "#3179f5", vaDownColor: "#fbc02d", placement: "auto", widthPct: 90, values: false,
         extendPoc: false, extendVah: false, extendVal: false,
         devPoc: false, devPocColor: "#ff9800", devVa: false, devVaColor: "#00bcd4", box: false, boxColor: "#787b86" },
+  // TradingView's defaults; buyers / sellers in the Delta study's blue and orange (sir tells hues apart, not shades).
+  fp: { rowMode: "auto", rowTicks: 4, type: "bidask", numbers: true, poc: true, imbalancePct: 300, stacked: false, stackedLevels: 3,
+        minVolume: 0, ignoreZeros: false, unfinished: false, buyColor: "#2979ff", sellColor: "#ff9100", pocColor: "#ffffff", opacity: 55 },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"

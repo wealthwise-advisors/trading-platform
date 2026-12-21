@@ -189,7 +189,9 @@ export const api = {
     request<PriceDataResponse & { live: boolean }>(`/backtests/${id}/live-refresh`, { method: "POST" }),
   getEquityCurve: (id: string) => request<EquityPoint[]>(`/backtests/${id}/equity-curve`),
   getZigZag: (id: string, dev3: number, dev10: number, dev1 = 0, timeframe = "") =>
-    request<ZigZagResponse>(`/backtests/${id}/zigzag?dev_3=${dev3}&dev_10=${dev10}&dev_1=${dev1}${timeframe ? `&timeframe=${timeframe}` : ""}`),
+    request<ZigZagResponse>(`/backtests/${id}/zigzag?dev_3=${dev3}&dev_10=${dev10}&dev_1=${dev1}${timeframe ? `&timeframe=${timeframe}` : ""}`,
+      // 1m over two weeks takes ~40 s (2026-12-20), past the 30 s default.
+      { timeoutMs: LONG_TIMEOUT_MS }),
   /** Sir's CVD divergence clusters, as each was seen when it completed. */
   getCvdClusters: (id: string, dev3: number, dev10: number) =>
     request<CvdClusterResponse>(`/backtests/${id}/cvd-clusters?dev_3=${dev3}&dev_10=${dev10}`, { timeoutMs: LONG_TIMEOUT_MS }),

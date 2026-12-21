@@ -39,7 +39,7 @@ describe("indicator library", () => {
   })
 
   it("offers All plus the category's own sub-tabs", () => {
-    expect(subTabs("Order Flow")).toEqual(["All", "Delta & CVD", "Cluster"])
+    expect(subTabs("Order Flow")).toEqual(["All", "Delta & CVD", "Cluster", "Footprint"])
     expect(subTabs("All")).toEqual(["All"])
   })
 })

@@ -139,9 +139,9 @@ describe("pickDeltaLabels — the strongest signal bars in view, spaced apart", 
 describe("deltaBarText — numbers only on bars past the filter", () => {
   it("names the winning side and its share of the candle's contracts past ±60%", () => {
     // Delta % +72 = buyers 86 %, sellers 14 % of the candle's contracts.
-    expect(deltaBarText(1240, 72, 60)).toBe("Buyers<br>86%")
-    expect(deltaBarText(-980, -100, 60)).toBe("Sellers<br>100%")
-    expect(deltaBarText(500, 61, 60)).toBe("Buyers<br>81%")
+    expect(deltaBarText(1240, 72, 60)).toBe("Buyers 86%")
+    expect(deltaBarText(-980, -100, 60)).toBe("Sellers 100%")
+    expect(deltaBarText(500, 61, 60)).toBe("Buyers 81%")
   })
   it("leaves bars at or under the filter blank", () => {
     expect(deltaBarText(300, 60, 60)).toBe("")

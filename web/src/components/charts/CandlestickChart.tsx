@@ -67,7 +67,7 @@ import { clampVolumeAvgLength, DEFAULT_VOLUME_AVG_LENGTH } from "@/lib/volumeAve
 import { DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
-import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings } from "@/components/charts/OrderFlowSettings"
+import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings, FootprintSettings } from "@/components/charts/OrderFlowSettings"
 import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
 import { cvdBoxes, tradeBoxes, trendRows, type TrendSeries } from "@/lib/chartDesigns"
 import { checklistRows } from "@/lib/checklist"
@@ -98,7 +98,10 @@ import { IndicatorsLibrary } from "@/components/charts/IndicatorsLibrary"
 import { StudyDialog } from "@/components/charts/StudyDialog"
 import { vwapSeries } from "@/lib/vwapSeries"
 import { bollinger, maOf, pick as pickSource, rsiDivergences } from "@/lib/rsiExtras"
-import { compactVolume, developing, rowParts, type VpLook } from "@/lib/vpExtras"
+import { compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/lib/vpExtras"
+import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type FpMinute } from "@/lib/footprint"
+import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
+import { formatterFor } from "@/lib/isoTime"
 import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
@@ -153,6 +156,9 @@ interface CandlestickChartProps {
   compositeOpen?: string
   /** Told whenever the Composite is switched on or off, so the page loads the timeframes only when needed. */
   onCompositeShown?: (on: boolean) => void
+  /** The run's 1-minute bars for the Volume Footprint, loaded only while it is on; "missing" when the run has none. */
+  footprintMinutes?: FpMinute[] | "missing" | null
+  onFootprintShown?: (on: boolean) => void
   zigzag: ZigZagResponse
   trades: TradeRecord[]
   showZigzag?: boolean
@@ -272,11 +278,14 @@ function MenuHeader({ title, onClose }: { title: string; onClose: () => void }) 
 /** CVD word labels: each its own hue, apart from the cyan / pink bars and from each other. */
 const MARK_COLORS = { peak: "#f59e0b", low: "#a78bfa", buyers: "#22c55e", sellers: "#ef4444" } as const
 /** The one-line summary box in a row's top-right corner. */
-const ROW_SUMMARY = { x: 0.995, xref: "paper", xanchor: "right", y: 0.98, yanchor: "top", showarrow: false,
+// Beside the row's title: at the right end the values under the cursor were drawn over it (user, 2026-12-20).
+const ROW_SUMMARY = { x: 0.004, xref: "paper", xanchor: "left", xshift: 205, y: 0.98, yanchor: "top", showarrow: false,
                       font: { size: 10, color: "#cbd5e1" }, bgcolor: "rgba(11,12,16,0.85)", bordercolor: "#334155",
                       borderwidth: 1, borderpad: 4 }
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
+/** Room for the Composite names, right of the price scale. */
+const COMPOSITE_W = 104
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const CLUSTER_CVD_COLOR = "#fab414", CLUSTER_UP = "#fab414", CLUSTER_DOWN = "#e22832"
 /** Key levels by the first word of their name, each its own hue. */
@@ -318,13 +327,15 @@ export function ZonedCandlestickChart(props: CandlestickChartProps) {
   const keyLevels = useMemo(() => shiftTimes(props.keyLevels, off), [props.keyLevels, off])
   const timeframeTrend = useMemo(() => shiftTimes(props.timeframeTrend, off), [props.timeframeTrend, off])
   const { fetchCompare } = props
+  const footprintMinutes = useMemo(() => (Array.isArray(props.footprintMinutes) ? shiftTimes(props.footprintMinutes, off) : props.footprintMinutes),
+                                    [props.footprintMinutes, off])
   const compare = useMemo(() => fetchCompare && ((sym: string) => fetchCompare(sym).then((r) => shiftTimes(r, off))),
                           [fetchCompare, off])
   // A template applied from the Save menu bumps this: the chart remounts and re-reads
   // every setting from storage, exactly as it does when it first opens.
   const epoch = useChartTemplateEpoch((s) => s.epoch)
   return <CandlestickChart key={epoch} {...props} bars={bars} indicators={indicators} volumeContext={volumeContext}
-                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} cvdClusters={cvdClusters} keyLevels={keyLevels} timeframeTrend={timeframeTrend} fetchCompare={compare} zoneOffset={off} />
+                           zigzag={zigzag} trades={trades} liveSignals={liveSignals} econEvents={econEvents} cvdClusters={cvdClusters} keyLevels={keyLevels} timeframeTrend={timeframeTrend} fetchCompare={compare} zoneOffset={off} footprintMinutes={footprintMinutes} />
 }
 
 export function CandlestickChart({
@@ -336,7 +347,7 @@ export function CandlestickChart({
   // renders ChartHeader itself, so that the instrument line and the chart's
   // own controls can share one row rather than being two siblings in a page
   // that cannot put them on the same line.
-  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, cvdClusters, onClusterShown, keyLevels, onLevelsShown, timeframeTrend, onTrendShown, compositeBars, compositeOpen = "18:00", onCompositeShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
+  symbol, live, liveSignals = [], econEvents = [], bars, indicators, volumeContext, fetchCompare, timeframeDivergences, onDivergenceShown, cvdClusters, onClusterShown, keyLevels, onLevelsShown, timeframeTrend, onTrendShown, compositeBars, compositeOpen = "18:00", onCompositeShown, footprintMinutes, onFootprintShown, zigzag, trades, showZigzag: showZigzagProp = true, zoneOffset = 0,
   // VOLUME PROFILE STARTS OFF.
   //
   // It is the reason the candles used to sit in a band across the middle of
@@ -503,6 +514,10 @@ export function CandlestickChart({
   const [volLength, setVolLength] = useState(() => loadVolumeAvgSettings().length)
   useEffect(() => { saveVolumeAvgSettings({ on: volOn, length: volLength }) }, [volOn, volLength])
   // Volume Delta and CVD rows (sir, 2026-11-26): off until switched on, remembered per browser.
+  // Volume Footprint (2026-12-20): off until switched on, remembered per browser; its minutes load only while on.
+  const [fpSwitch, setFpOn] = useFlag("autotrader.chart.footprint")
+  const fpOn = fpSwitch && here("footprint") && !!onFootprintShown
+  useEffect(() => { onFootprintShown?.(fpOn) }, [fpOn, onFootprintShown])
   const [deltaSwitch, setDeltaOn] = useState(() => readFlag(DELTA_KEY))
   const [cvdSwitch, setCvdOn] = useState(() => readFlag(CVD_KEY))
   const [divSwitch, setDivOn] = useState(() => readFlag(DIV_KEY))
@@ -2268,12 +2283,12 @@ export function CandlestickChart({
       return (v ?? 0) >= 0 ? (p > ss.delta.filter ? ss.delta.bigUp : ss.delta.weakUp) : (p < -ss.delta.filter ? ss.delta.bigDown : ss.delta.weakDown)
     })
     const deltaText = labelledDelta.size
-      ? (indicators.delta ?? []).map((v, i) => (labelledDelta.has(i) ? deltaBarText(v, deltaPct[i] ?? null, ss.delta.filter) : "")) : undefined
+      ? (indicators.delta ?? []).map((v, i) => (labelledDelta.has(i) ? `<span style="color:${deltaColors[i]}">${deltaBarText(v, deltaPct[i] ?? null, ss.delta.filter)}</span>` : "")) : undefined
     data.push(
       { type: "bar", x: t, y: indicators.delta, name: "Delta", showlegend: false,
         marker: { line: { width: 0 }, color: deltaColors },
         ...(deltaText ? { text: deltaText, textposition: "outside", cliponaxis: true, constraintext: "none",
-                          textfont: { size: 9, color: deltaColors, family: "Inter, system-ui, sans-serif" } } : {}),
+                          textfont: { size: 9, family: "Inter, system-ui, sans-serif" } } : {}),
         width: barStepMs(t) * 0.55 || undefined, xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data,
       // In the readout beside Delta; draws nothing.
       { type: "scatter", mode: "none", x: t, y: deltaPct, name: "Delta %", showlegend: false,
@@ -2485,6 +2500,7 @@ export function CandlestickChart({
   }
   // Sir's Composite, per session: Global POC line, Anchor zone (only when Macro and Meso
   // converge), the value overlap zone, and the regime named once at the session's start.
+  let compositeTags: { name: string; poc: number; color: string }[] = []
   for (const sc of compositeSessions) {
     const r = sc.result
     if (!r.global) continue
@@ -2508,40 +2524,22 @@ export function CandlestickChart({
                  `ΔPOC tiers ${f(r.spread?.deltaPocTiers)} · MAD ${f(r.spread?.mad)} · aligned ${yn(r.spread?.aligned)}`,
                  `Value overlap ${r.overlap?.valid ? `${f(r.overlap.val)}–${f(r.overlap.vah)}` : "none"} · R ${r.overlap?.ratio == null ? "—" : `${Math.round(r.overlap.ratio * 100)}%`}`,
                  `Skew ${r.skew == null ? "—" : r.skew.toFixed(2)}`].join("<br>")
-    // Each tier's POC, named at the session's start (clear of the next session and the price
-    // scale), the names stacked in price order so they stay apart when the POCs converge.
-    const ranked = COMPOSITE_TIERS.filter(([k]) => r.tiers[k]).sort(([a], [b]) => r.tiers[b]!.poc - r.tiers[a]!.poc)
+    const nowSession = sc === compositeSessions[compositeSessions.length - 1]
     for (const [key, name] of COMPOSITE_TIERS) {
       const tier = r.tiers[key]
       if (!tier) continue
-      const dy = (ranked.length - 1) * 6.5 - ranked.findIndex(([k]) => k === key) * 13
       data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [tier.poc, tier.poc], name: `Composite ${name} POC`,
-                  line: { color: COMPOSITE_COLORS[key], width: 1.3 }, hovertext: [tip, tip], hoverinfo: "text",
+                  line: { color: COMPOSITE_COLORS[key], width: 1.3 }, opacity: nowSession ? 1 : 0.4, hovertext: [tip, tip], hoverinfo: "text",
                   showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
-      annotations.push({ x: sc.from, y: tier.poc, xref: "x", yref: "y", text: name, showarrow: false, yshift: dy,
-                         // Left of the line, except where the session opens the chart: there inside it.
-                         ...(sc.from <= (t[0] ?? "") ? { xanchor: "left", xshift: 2 } : { xanchor: "right", xshift: -2 }),
-                         font: { size: 10, color: COMPOSITE_COLORS[key] }, bgcolor: "rgba(11,12,16,0.8)", borderpad: 1 } as Partial<Annotations>)
     }
     data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [r.global.poc, r.global.poc], name: "Composite Global POC",
-                line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, hovertext: [tip, tip], hoverinfo: "text",
+                line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, opacity: nowSession ? 1 : 0.5, hovertext: [tip, tip], hoverinfo: "text",
                 showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
-    // The current session: name and price at the right edge, as the Volume Profile's
-    // POC / VAHigh are, so they show at any zoom (user, 2026-12-09: the names at the session's
-    // start were off-screen on a zoomed 1m chart). Stacked in price order so they never overlap.
-    if (sc === compositeSessions[compositeSessions.length - 1]) {
-      const lines = [{ name: "Global", poc: r.global.poc, color: COMPOSITE_COLORS.poc },
-                     ...COMPOSITE_TIERS.filter(([k]) => r.tiers[k])
-                       .map(([k, name]) => ({ name, poc: r.tiers[k]!.poc, color: COMPOSITE_COLORS[k] }))]
-        .sort((a, b) => b.poc - a.poc)
-      lines.forEach((l, i) => {
-        const yshift = (lines.length - 1) * 7 - i * 14
-        // Inside the plot's right edge, name and price together: on the price scale the live
-        // price box sat on top of them.
-        annotations.push({ x: 1, xref: "paper", xanchor: "right", y: l.poc, yref: "y", yanchor: "middle", yshift,
-                           text: `<b>${l.name}</b> ${l.poc.toFixed(2)}`, showarrow: false, font: { size: 10, color: l.color },
-                           bgcolor: "rgba(11,12,16,0.9)", bordercolor: l.color, borderwidth: 1, borderpad: 2 } as Partial<Annotations>)
-      })
+    // The current session's names stand in their own column right of the price scale, off the candles.
+    if (nowSession) {
+      compositeTags = [{ name: "Global", poc: r.global.poc, color: COMPOSITE_COLORS.poc },
+                       ...COMPOSITE_TIERS.filter(([k]) => r.tiers[k])
+                         .map(([k, name]) => ({ name, poc: r.tiers[k]!.poc, color: COMPOSITE_COLORS[k] }))]
     }
     annotations.push({ x: sc.from, y: Math.max(r.global.vah, r.anchor?.high ?? -Infinity), xref: "x", yref: "y",
                        text: regime.name, showarrow: false, xanchor: "left", yanchor: "bottom", hovertext: tip,
@@ -2592,11 +2590,13 @@ export function CandlestickChart({
                           ...clusterLines(last, (k) => cursorTimeLabel(t[k]))] : [])],
     }
   } : undefined
+  const divNames: ({ x: string } & Record<string, unknown>)[] = []
   if (divOn) {
     const s = cvdRow ? suffixOf("cvd") : null
     // Labels open toward the middle, so one near either edge is not cut off.
     const vEnd = visibleRange ? visibleRange.end : (bars.length ? new Date(bars[bars.length - 1].t).getTime() : 0)
     const vMid = vEnd - (visibleRange ? vEnd - visibleRange.start : defaultWindow) / 2
+    const priced = new Set<string>()
     divergences.forEach((d, n) => {
       const color = d.kind.endsWith("Bullish") ? ss.div.bull : ss.div.bear
       // A small label on the chart; what it means on hover (user, 2026-12-02: the big
@@ -2607,17 +2607,22 @@ export function CandlestickChart({
       const line = { color, width: d.strong ? 2.2 : 1.4, dash: "dot" }
       const marker = { size: 7, color, line: { color: "#0b0c10", width: 1 } }
       const up = d.to.type === "H"
-      const label = { text: name, showarrow: true, arrowhead: 0, arrowwidth: 1, arrowcolor: color,
+      const label = { text: `${name}<br>${d.from.price.toFixed(2)} → ${d.to.price.toFixed(2)}`, align: "left", showarrow: true, arrowhead: 2, arrowwidth: 1, arrowcolor: color,
                       ax: 0, font: { size: 10, color }, hovertext: detail,
                       xanchor: new Date(d.to.t).getTime() > vMid ? "right" : "left",
                       bgcolor: "rgba(11,12,16,0.9)", bordercolor: color, borderwidth: 1, borderpad: 3 }
       if (s) {
         data.push({ type: "scatter", mode: "lines+markers", x: [d.from.t, d.to.t], y: [d.cvdFrom, d.cvdTo], line, marker,
                     hovertext: [detail, detail], hoverinfo: "text", showlegend: false, xaxis: `x${s}`, yaxis: `y${s}` } as unknown as Data)
-        // Bars reach the row's top, so there a label hangs down over them (above, it was cut off);
-        // neighbours alternate depth so two close together do not overlap.
-        annotations.push({ ...label, x: d.to.t, y: d.cvdTo, xref: `x${s}`, yref: `y${s}`,
-                           ay: (cvdStyle === "bars" || !up ? 1 : -1) * (n % 2 ? 50 : 26) } as Partial<Annotations>)
+        // Two boxes, as the user drew them (2026-12-21): the price straight above each point, and what it is
+        // below the whole graph, its arrow bending out of the foot of the bar (divNames, once the row's height is known).
+        const at = { ...label, name: WAITS, arrowhead: 0, xref: `x${s}`, yref: `y${s}` }
+        for (const [p, y] of [[d.from, d.cvdFrom], [d.to, d.cvdTo]] as const) {
+          if (priced.has(p.t)) continue
+          priced.add(p.t)
+          annotations.push({ ...at, text: `<b>${p.price.toFixed(2)}</b>`, xanchor: "center", x: p.t, y, ay: -36 } as unknown as Partial<Annotations>)
+        }
+        divNames.push({ ...at, text: name.replace(" · strong", " <b>(Strong)</b>"), x: d.to.t, y: cvdStyle === "bars" ? Math.min(0, d.cvdTo) : d.cvdTo, name: BENDS, arrowwidth: 1.4 })
       } else {
         // No CVD row: on price instead, the label set well clear of the swing tags.
         const [x0, x1] = onCandle([d.from, d.to])
@@ -2736,10 +2741,11 @@ export function CandlestickChart({
         // Picture 227's tags on the CVD line, clear of the rings: each point's CVD, the second with its divergence and score.
         // Near the right edge a tag reads leftwards, so the price scale never cuts it.
         const nearRight = (x: string) => (axisEndMs - new Date(x).getTime()) / Math.max(1, axisEndMs - axisStartMs) < 0.3
-        const tag = (x: string, y: number, text: string) => annotations.push({ x, y, xref: "x", yref: `y${s}`, xanchor: nearRight(x) ? "right" : "left", xshift: nearRight(x) ? -14 : 14, yanchor: "middle", showarrow: false,
+        // Above or below its ring, on the side the dashed line does not run (user, 2026-12-21: the tags covered it).
+        const tag = (x: string, y: number, text: string, above: boolean) => annotations.push({ x, y, xref: "x", yref: `y${s}`, xanchor: nearRight(x) ? "right" : "left", xshift: nearRight(x) ? 10 : -10, yshift: above ? 13 : -13, yanchor: above ? "bottom" : "top", showarrow: false,
           text, font: { size: 11, color: "#f5d94e" }, bgcolor: "rgba(60,48,8,0.92)", bordercolor: "#a1862a", borderwidth: 1, borderpad: 3 } as Partial<Annotations>)
-        tag(xs[0], from.cvd, `CVD ${compactSigned(from.cvd)}`)
-        tag(xs[1], to.cvd, `${buy ? "BULL" : "BEAR"} ${c.score}/12 · CVD ${compactSigned(to.cvd)}`)
+        tag(xs[0], from.cvd, `CVD ${compactSigned(from.cvd)}`, to.cvd < from.cvd)
+        tag(xs[1], to.cvd, `${buy ? "BULL" : "BEAR"} ${c.score}/12 · CVD ${compactSigned(to.cvd)}`, to.cvd > from.cvd)
       }
     }
   }
@@ -2857,6 +2863,14 @@ export function CandlestickChart({
   // Bars rise from 0, so their scale has to show 0; the line is fitted to itself.
   const cvdExt: [number, number] = cvdStyle === "bars" ? [Math.min(0, cvdFit[0]), Math.max(0, cvdFit[1])] : cvdFit
   const cvdPad = Math.max((cvdExt[1] - cvdExt[0]) * 0.12, 1)
+  // The divergences' names stand below the graph, on the line where no neighbour's arrow crosses them.
+  const namesShown = divNames.filter((a) => { const ms = new Date(a.x).getTime(); return ms >= axisStartMs && ms <= axisEndMs }).sort((p, q) => p.x.localeCompare(q.x))
+  const nameSpots = nameLanes(namesShown.map((a) => new Date(a.x).getTime()), ((axisEndMs - axisStartMs) * 180) / Math.max(200, plotWidthPx), axisEndMs)
+  const nameLines = Math.max(0, ...nameSpots.map((p) => p.line + 1))
+  namesShown.forEach((a, i) => {
+    const { left, line } = nameSpots[i]
+    annotations.push({ ...a, xanchor: left ? "right" : "left", ax: left ? -34 : 34, ayref: a.yref, ay: cvdExt[0] - cvdPad * (2.2 + line * 2.4) } as unknown as Partial<Annotations>)
+  })
   const clusterFit = visibleExtent(clusterRow ? clusterCvdLine : undefined), clusterPad = Math.max((clusterFit[1] - clusterFit[0]) * 0.12, 1)
   /** Each indicator row's y range. */
   const rowRange = (name: string): [number, number] =>
@@ -2864,8 +2878,8 @@ export function CandlestickChart({
     name === "clustercvd" ? [clusterFit[0] - clusterPad * 1.5, clusterFit[1] + clusterPad * 2.5] : name === "vol" ? [0, volAxisTop] : name === "delta" ? [-deltaTop, deltaTop]
       // Room above and below the bars for the Peak / Low words.
       // (and the summary box in the top-right corner, clear of the bars and the Peak word).
-      : name === "cvd" ? [cvdExt[0] - cvdPad * (cvdMarksOn ? 2.5 : 1),
-                          cvdExt[1] + cvdPad * (cvdRow && ss.cvd.extras ? 4.5 : cvdMarksOn ? 2.5 : 1)] : name === "rsi13" ? rsi13Range : [0, 100]
+      : name === "cvd" ? [cvdExt[0] - cvdPad * Math.max(cvdMarksOn ? 2.5 : 1, nameLines && 1 + nameLines * 2.4),
+                          cvdExt[1] + cvdPad * (cvdRow && ss.cvd.extras ? 4.5 : divOn ? 4 : cvdMarksOn ? 2.5 : 1)] : name === "rsi13" ? rsi13Range : [0, 100]
   const freeScale = (name: string) => name === "vol" || name === "delta" || name === "cvd" || name === "clustercvd"
   // How many divergences, and where the newest is -- in the Order Flow panel, not on the
   // chart: a note over the candles was clutter (user, 2026-11-27: "keep it clean").
@@ -3063,6 +3077,98 @@ export function CandlestickChart({
         return [lo - span * (0.004 + chartStyle.marginBottom / 100), hi + span * (0.004 + chartStyle.marginTop / 100)]
       })()
     : undefined
+  // ── Volume Footprint (lib/footprint.ts) ───────────────────────────────
+  // Numbers only, no candle bodies (user, 2026-12-21: the red / green body hid them): sellers on the left,
+  // buyers on the right, one row per price. Text grows with the zoom; on Auto, thin rows are joined until
+  // they can be read. Zoomed out too far for numbers, the cells are coloured by who won the row.
+  const fpTick = spec?.tick_size ?? 0.25
+  const fpScale = manualY && !logScale ? manualY : priceYRange
+  const compositeShown = fpScale ? compositeTags.filter((c) => c.poc >= fpScale[0] && c.poc <= fpScale[1]).sort((a, b) => b.poc - a.poc) : []
+  if (fpScale && compositeShown.length) {
+    const rowPx = Math.max(60, measuredPriceRowPx ?? 300)
+    const at = compositeShown.map((c) => ((fpScale[1] - c.poc) / (fpScale[1] - fpScale[0])) * rowPx)
+    spaceOut(at, 21, rowPx).forEach((y, i) => {
+      const c = compositeShown[i]
+      annotations.push({ x: 1, xref: "paper", y: c.poc, yref: "y", showarrow: true, arrowhead: 0, arrowwidth: 1, arrowcolor: c.color,
+                         ax: vpLeftAxis ? 12 : AXIS_W, ay: y - at[i], xanchor: "left", yanchor: "middle",
+                         text: `<b>${c.name}</b> ${c.poc.toFixed(2)}`, font: { size: 10, color: "#0b0c10" }, bgcolor: c.color, borderpad: 2 } as Partial<Annotations>)
+    })
+  }
+  const fpPerPx = fpScale ? (fpScale[1] - fpScale[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0
+  const cellPx = (plotAreaPx / Math.max(1, candlesBefore(axisEndMs) - candlesBefore(axisStartMs))) * 0.9
+  // Room for two short numbers side by side; without it the rows stay fine and only their colour is drawn.
+  const fpNumbers = ss.fp.numbers && cellFont(cellPx, 20, 4) > 0
+  const fpRowSize = ss.fp.rowMode === "manual" ? Math.max(1, ss.fp.rowTicks) * fpTick : readableRowSize(autoRowSize(bars, fpTick), fpPerPx, fpNumbers ? 12 : 4)
+  const fpCandles = useMemo(() => !fpOn || !Array.isArray(footprintMinutes) || !candleBars.length ? [] :
+    footprint(candleBars, footprintMinutes, fpRowSize, ss.fp, (tt) => dayIndex(tt, "globex", zoneOffset)),
+  [fpOn, footprintMinutes, candleBars, fpRowSize, ss.fp, zoneOffset])
+  if (fpCandles.length) {
+    const fp = ss.fp
+    const fmtX = formatterFor(fpCandles[0].t)
+    const step = candleStepMs
+    const at = (tt: string, f: number) => fmtX(Date.parse(tt) + f * step)
+    // Only the candles on screen (and one each side): the rest would only slow the chart.
+    const seen = fpCandles.filter((c) => { const ms = new Date(c.t).getTime(); return ms >= axisStartMs - step && ms <= axisEndMs + step })
+    const cells = seen.flatMap((c) => c.rows.filter((r) => r.buy + r.sell > 0)
+      .map((r) => ({ c, r, buyImb: c.buyImb.includes(r.price), sellImb: c.sellImb.includes(r.price) })))
+    const val = (r: { buy: number; sell: number }) => (fp.type === "total" ? r.buy + r.sell : r.buy - r.sell)
+    const two = fp.type === "bidask"
+    const fontFor = (say: (v: number) => string) => {
+      const chars = Math.max(1, ...cells.map(({ r }) => (two ? Math.max(say(r.buy).length, say(r.sell).length) : say(val(r)).length / 2)))
+      return cellFont(cellPx, fpRowSize / Math.max(1e-9, fpPerPx), chars)
+    }
+    const full = (v: number) => String(Math.round(v))
+    const say = fontFor(full) >= 10 ? full : compactCount
+    const font = fpNumbers ? fontFor(say) : 0
+    const zMax = Math.max(1, ...cells.map(({ r }) => Math.abs(val(r))))
+    const a = Math.min(100, Math.max(5, fp.opacity)) / 100
+    const hexA = (hex: string, k: number) => `${hex}${Math.round(Math.min(1, k) * 255).toString(16).padStart(2, "0")}`
+    for (const d of data as unknown as { name?: string; increasing?: object; decreasing?: object }[]) {
+      if (d.name !== "Price" && d.name !== "Price falling") continue
+      d.increasing = d.decreasing = { line: { color: "rgba(0,0,0,0)" }, fillcolor: "rgba(0,0,0,0)" }
+    }
+    // One bar per cell, standing on its row: a heatmap would vanish on this axis (it skips nights and
+    // weekends, which Plotly heatmaps cannot follow). Under numbers only the imbalances are tinted.
+    data.unshift({
+      type: "bar", name: "Footprint", x: cells.map(({ c }) => c.t), base: cells.map(({ r }) => r.price), y: cells.map(() => fpRowSize),
+      width: cells.map(() => step * 0.9), offset: cells.map(() => -step * 0.45),
+      marker: { color: cells.map(({ r, buyImb, sellImb }) => {
+        const v = val(r), color = fp.type !== "total" && v < 0 ? fp.sellColor : fp.buyColor
+        return font ? (buyImb || sellImb ? hexA(buyImb ? fp.buyColor : fp.sellColor, a * 0.4) : "rgba(0,0,0,0)") : hexA(color, a * (0.12 + 0.88 * Math.abs(v) / zMax)) }),
+                line: { width: 0 } },
+      customdata: cells.map(({ c, r }) => `Sell ${Math.round(r.sell)} × Buy ${Math.round(r.buy)}<br>Candle: volume ${c.volume} · delta ${c.delta} · session CVD ${c.cvd}`),
+      hovertemplate: "<b>Footprint</b> %{base:.2f}<br>%{customdata}<extra></extra>", showlegend: false, xaxis: "x", yaxis: "y",
+    } as unknown as Data)
+    const numbers = (pick: (x: (typeof cells)[number]) => boolean, text: (r: { buy: number; sell: number }) => string, side: string, color: string, strong: boolean) => {
+      const off = side === "middle left" ? -0.03 : side === "middle right" ? 0.03 : 0
+      const on = cells.filter(pick)
+      if (on.length) data.push({ type: "scatter", mode: "text", name: "Footprint numbers", x: on.map(({ c }) => at(c.t, off)), y: on.map(({ r }) => r.price + fpRowSize / 2),
+        text: on.map(({ r }) => (strong ? `<b>${text(r)}</b>` : text(r))), textposition: side, textfont: { size: font, color, family: "Inter, system-ui, sans-serif" },
+        hoverinfo: "skip", showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
+    }
+    if (font && two) {
+      const sell = (r: { sell: number }) => say(r.sell), buy = (r: { buy: number }) => say(r.buy)
+      numbers((x) => !x.sellImb, sell, "middle left", INK, false); numbers((x) => x.sellImb, sell, "middle left", fp.sellColor, true)
+      numbers((x) => !x.buyImb, buy, "middle right", INK, false); numbers((x) => x.buyImb, buy, "middle right", fp.buyColor, true)
+    } else if (font) numbers(() => true, (r) => say(val(r)), "middle center", INK, false)
+    const rect = (c: (typeof seen)[number], y0: number, y1: number, color: string, width: number) =>
+      shapes.push({ type: "rect", xref: "x", yref: "y", x0: at(c.t, -0.45), x1: at(c.t, 0.45), y0, y1, fillcolor: "rgba(0,0,0,0)", line: { color, width } } as Partial<Shape>)
+    const upright = (c: (typeof seen)[number], f: number, y0: number, y1: number, color: string, width: number) =>
+      shapes.push({ type: "line", xref: "x", yref: "y", x0: at(c.t, f), x1: at(c.t, f), y0, y1, line: { color, width } } as Partial<Shape>)
+    for (const c of seen) {
+      if (!c.rows.length) continue
+      const lo = c.rows[0].price, hi = c.rows[c.rows.length - 1].price + fpRowSize
+      if (font) { rect(c, lo, hi, "#475569", 1); if (two) upright(c, 0, lo, hi, "#334155", 1) }
+      if (fp.poc && c.poc != null) rect(c, c.poc, c.poc + fpRowSize, fp.pocColor, font ? 1.4 : 0.7)
+      for (const [y0, y1] of c.stackedBuy) upright(c, 0.48, y0, y1, fp.buyColor, 3)
+      for (const [y0, y1] of c.stackedSell) upright(c, -0.48, y0, y1, fp.sellColor, 3)
+    }
+    if (fp.unfinished) {
+      const pts = seen.flatMap((c) => [...(c.unfinishedHigh ? [[c.t, c.rows[c.rows.length - 1].price + fpRowSize]] : []), ...(c.unfinishedLow ? [[c.t, c.rows[0].price]] : [])])
+      if (pts.length) data.push({ type: "scatter", mode: "markers", x: pts.map((p) => p[0]), y: pts.map((p) => p[1]), name: "Unfinished auction", showlegend: false,
+                                  marker: { symbol: "x-thin-open", size: 6, color: INK }, hovertemplate: "Unfinished auction %{y:.2f}<extra></extra>", xaxis: "x", yaxis: "y" } as unknown as Data)
+    }
+  }
   if (levelsOn && keyLevels && bars.length) {
     const perPx = priceYRange ? (priceYRange[1] - priceYRange[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0, used: { y: number; x: number }[] = []
     for (const l of keyLevels) {
@@ -3078,8 +3184,10 @@ export function CandlestickChart({
       const left = (Math.max(0, new Date(from).getTime() - axisStartMs) / Math.max(1, axisEndMs - axisStartMs)) * plotWidthPx
       while (used.some((u) => Math.abs(u.x - left) < 250 && Math.abs(u.y - (l.price + shift * perPx)) < 15 * perPx)) shift += 16
       used.push({ y: l.price + shift * perPx, x: left })
-      annotations.push({ x: new Date(from).getTime() < axisStartMs ? 0 : from, xref: new Date(from).getTime() < axisStartMs ? "paper" : "x", y: l.price, yref: "y", xanchor: "left", yshift: shift, showarrow: false,
-                         text: `<b>${l.name}</b> ${l.price.toFixed(2)} · ${taken ? `reached ${hhmm(taken)}` : "not reached yet"}`, font: { size: 10, color: "#0b0c10" }, bgcolor: color, borderpad: 2 } as Partial<Annotations>)
+      // A level starting near the right edge is named inside it, not across the price scale (2026-12-21).
+      const place = left > plotWidthPx - 330 ? { x: 1, xref: "paper", xanchor: "right" } : new Date(from).getTime() < axisStartMs ? { x: 0, xref: "paper", xanchor: "left" } : { x: from, xref: "x", xanchor: "left" }
+      annotations.push({ name: SLIDES, ...place, y: l.price, yref: "y", yshift: shift, showarrow: false,
+                         text: `<b>${l.name}</b> ${l.price.toFixed(2)} · ${taken ? `reached ${hhmm(taken)}` : "not reached yet"}`, font: { size: 10, color: "#0b0c10" }, bgcolor: color, borderpad: 2 } as unknown as Partial<Annotations>)
     }
   }
   // A copy: Plotly writes a drag's range into the array it was handed, which made
@@ -3740,7 +3848,7 @@ export function CandlestickChart({
     // not being drawn.
     margin: {
       l: vpLeftAxis ? AXIS_W + (legendOnChart && vpLeftAxis ? LEGEND_W : 0) : 14,
-      r: (vpLeftAxis ? 14 : AXIS_W) + (legendOnChart && !vpLeftAxis ? LEGEND_W : 0),
+      r: (vpLeftAxis ? 14 : AXIS_W) + (legendOnChart && !vpLeftAxis ? LEGEND_W : 0) + (compositeTags.length ? COMPOSITE_W : 0),
       t: marginTop,
       b: 18,
     },
@@ -4387,6 +4495,12 @@ export function CandlestickChart({
             summary: `${ss.div.swings} Leg swings · min ${ss.div.minStrength} · strong > ${ss.div.strongAbove}`,
             settings: <DivergenceSettings />,
             note: divOn ? divStatus : null },
+          ...(onFootprintShown ? [{ key: "footprint", label: "Footprint", aria: "Show Footprint", checked: fpSwitch, onChange: setFpOn,
+            title: "Buyers and sellers at each price inside every candle, from the run's 1-minute bars",
+            summary: `${{ bidask: "Buy and sell", delta: "Delta", total: "Total" }[ss.fp.type]} · rows ${ss.fp.rowMode === "auto" ? "auto" : `${ss.fp.rowTicks} ticks`} · imbalance ${ss.fp.imbalancePct}%`,
+            settings: <FootprintSettings />, settingsLabel: "Footprint settings",
+            note: !fpOn ? null : footprintMinutes === "missing" ? "Needs 1-minute data for this run." : !footprintMinutes ? "Loading the 1-minute bars…"
+              : `${fpCandles.length} candles · rows of ${fpRowSize} pts` }] : []),
           ...(onClusterShown ? [{ key: "cluster", label: "CVD Cluster", aria: "Show CVD Cluster", checked: clusterOn, onChange: setClusterOn,
             title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
             summary: "1h or 30m, and 15m, 5m, 1m · 10 Leg",
@@ -4582,6 +4696,7 @@ export function CandlestickChart({
           style={{ width: "100%", height: "100%" }}
           useResizeHandler
           onRelayout={handleRelayout}
+          onAfterPlot={() => { const gd = plotHostRef.current?.querySelector<HTMLElement>(".js-plotly-plot"); if (gd) spreadDrawnTags(gd) }}
           onClickAnnotation={(e) => {
             const n = (e as unknown as { annotation?: { name?: string } }).annotation?.name ?? ""
             if (n.startsWith("row:")) toggleFold(n.slice(4))

@@ -28,6 +28,7 @@ export const LIBRARY: Record<string, Entry> = {
   div: { category: "Order Flow", sub: "Delta & CVD", description: "CVD divergence, regular and hidden, 10 / 3 / 1 Leg", sir: true },
   cluster: { category: "Order Flow", sub: "Cluster", description: "Divergence on 1h or 30m, 15m, 5m and 1m together", sir: true },
   checklist: { category: "Order Flow", sub: "Cluster", description: "The cluster's nine entry parameters as a table", sir: true },
+  footprint: { category: "Order Flow", sub: "Footprint", description: "Buyers and sellers at each price inside every candle, imbalances" },
   count: { category: "Structure & Swings", description: "10 / 3 / 1 Leg numbers and the zigzag", sir: true },
   tags: { category: "Structure & Swings", description: "HH / HL / LH / LL beside each point", sir: true },
   labels: { category: "Structure & Swings", description: "Each swing's title and who dominated it", sir: true },

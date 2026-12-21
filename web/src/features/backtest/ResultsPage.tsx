@@ -1,5 +1,5 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -205,6 +205,17 @@ export function ResultsPage() {
   const [compositeShown, setCompositeShown] = useState(false)
   const compositeBars = useCompositeBars(backtestId ?? undefined, summaryQ.data?.timeframe, compositeShown,
                                          summaryQ.data?.data_source !== "synthetic")
+  // Volume Footprint (2026-12-20): the run's 1-minute bars, loaded only while the study is on. Same
+  // query key as the Composite's 1m, so turning both on fetches once.
+  const [footprintShown, setFootprintShown] = useState(false)
+  const footprintQ = useQuery({
+    queryKey: ["backtest", backtestId, "composite-bars", "1m"],
+    queryFn: () => api.getPriceData(backtestId!, "1m"),
+    enabled: footprintShown && !!backtestId, staleTime: Infinity,
+  })
+  const footprintMinutes = useMemo(() => !footprintShown ? null : footprintQ.isError ? "missing" as const
+    : footprintQ.data ? footprintQ.data.bars.map((b) => ({ t: b.t, h: b.h, l: b.l, c: b.c, v: b.v ?? 0 })) : null,
+  [footprintShown, footprintQ.isError, footprintQ.data])
   // Elliott Wave: its own top-level tab with its own chart -- never an overlay
   // on Price & Trades. Params are omitted so the server's own D-13 defaults
   // apply and client/server cannot drift (SRS FR-1e.4).
@@ -483,6 +494,8 @@ export function ResultsPage() {
                         compositeBars={compositeBars}
                         compositeOpen={(s.session_start ?? "18:00").slice(0, 5)}
                         onCompositeShown={setCompositeShown}
+                        footprintMinutes={footprintMinutes}
+                        onFootprintShown={setFootprintShown}
                         zigzag={zigzagQ.data}
                         trades={tradesQ.data ?? []}
                       />
