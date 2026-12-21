@@ -195,7 +195,7 @@ class SchwabDataProvider(DataProvider):
         except FileNotFoundError:
             raise FileNotFoundError(
                 "config/credentials.yaml not found.\n"
-                "Copy config/credentials.yaml.example → config/credentials.yaml "
+                "Copy config/credentials.yaml.example to config/credentials.yaml "
                 "and fill in your Schwab app credentials."
             )
 
