@@ -8,7 +8,7 @@ afterEach(cleanup)
 
 function tabs(onOk = vi.fn()) {
   return (
-    <StudyTabs<{ n: number }> name="VWAP" visKey="vwap" value={{ n: 1 }} defaults={{ n: 1 }} onOk={onOk}
+    <StudyTabs<{ n: number }> name="VWAP" visKey="events" value={{ n: 1 }} defaults={{ n: 1 }} onOk={onOk}
       inputs={(d, set) => <button type="button" onClick={() => set({ n: d.n + 1 })}>bump</button>}
       style={() => null} />
   )

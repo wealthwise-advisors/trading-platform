@@ -57,11 +57,16 @@ commits — this is the first release with a formal changelog process.
   inside the value area, grey outside, a white line at the POC, Global's VAH, POC and VAL
   tagged. They show the session on screen; every number is still in Chart Values.
 - **Composite settings, 2026-12-21.** A tab each for Macro, Meso, Micro, Global and Zones
-  besides Style and Visibility: show or hide the profile, choose its timeframes, average
-  the POCs equally or by volume, set its share of Global, and read every formula worked
-  out on the session's own numbers, again on every change. Global also has the value area
-  and price rows, now its own and no longer the Volume Profile's. Style sets the colours,
+  besides Style and Visibility, the standard formulas behind an ⓘ. A group has its
+  show switch, its timeframes and its average (equal or by volume); Global its 50 / 35 / 15
+  or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
+  and no longer follow the Volume Profile's settings. Style sets the colours,
   width, opacity and tags. The Composite is back in the Indicators list.
+- **A formula for every value, 2026-12-21.** Each study's settings list its values, each with
+  an ⓘ of its own holding the standard formula (Macro POC, Macro VAH and Macro VAL are three);
+  a changed length, level or timeframe changes the text at once. The studies that had no
+  settings (EMA ribbon, Key levels, All timeframes, Trade boxes, Swing tags, labels and
+  levels, CVD Cluster, Parameter checklist) now open a window with theirs.
 - **Footprint opens readable, 2026-12-21.** Switching it on zooms to where the numbers fit;
   zoomed out past that, the ordinary candles return with a note instead of empty boxes.
 - **Labels no longer cover each other, 2026-12-21.** Every label is measured after a draw

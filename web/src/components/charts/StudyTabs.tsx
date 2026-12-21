@@ -2,6 +2,7 @@
 // changes held until Ok; Cancel drops them, Defaults puts the study's own values back in the boxes.
 import { useContext, useEffect, useState, type ReactNode } from "react"
 import { CloseStudyDialog } from "./StudyDialog"
+import { StudyFormulas } from "./StudyFields"
 import { DEFAULT_VISIBILITY, UNITS, useVisibility, type Visibility } from "@/lib/studyVisibility"
 
 export function StudyTabs<T extends object>({ name, visKey, value, defaults, onOk, inputs, pages, style, noVisibility = false }: {
@@ -46,7 +47,7 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
       </div>
       <div role="tabpanel" aria-label={tab} className="st-panel space-y-1.5">
         {pages?.find((p) => p.tab === tab)?.body(draft, set)}
-        {!pages && tab === "Inputs" && inputs?.(draft, set)}
+        {!pages && tab === "Inputs" && <>{inputs?.(draft, set)}<StudyFormulas study={visKey} draft={draft} /></>}
         {tab === "Style" && style?.(draft, set)}
         {tab === "Visibility" && <VisibilityRows vis={vis} onChange={setVis} />}
       </div>

@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { RotateCcw } from "lucide-react"
 import { InfoDot } from "@/components/ui/info-dot"
+import { studyFormulas } from "@/lib/studyFormulas"
 
 /** The field's name, and its ⓘ when it has an explanation. */
 function Name({ label, help }: { label: string; help?: string }) {
@@ -13,6 +14,23 @@ function Name({ label, help }: { label: string; help?: string }) {
       {help && <InfoDot label={label} align="left"><span className="text-[12px] leading-snug">{help}</span></InfoDot>}
     </span>
   )
+}
+
+/** A value's name; behind its ⓘ, what it is (when given) and its formula. */
+export function FormulaRow({ label, about, children }: { label: string; about?: string; children: ReactNode }) {
+  return (
+    <div className="sf-row">
+      <span className="sf-label flex items-center gap-1.5">
+        {label}<InfoDot label={label} align="left" className="cf-info">{about}<div className="cf-one">= {children}</div></InfoDot>
+      </span>
+    </div>
+  )
+}
+
+/** Every value of a study, each with its own ⓘ; nothing for a study without formulas. */
+export function StudyFormulas({ study, draft }: { study: string; draft?: object }) {
+  const lines = studyFormulas(study, draft)
+  return lines.length ? <FieldGroup title="Formulas">{lines.map(([name, f]) => <FormulaRow key={name} label={name}>{f}</FormulaRow>)}</FieldGroup> : null
 }
 
 export function FieldGroup({ title, children }: { title: string; children: ReactNode }) {

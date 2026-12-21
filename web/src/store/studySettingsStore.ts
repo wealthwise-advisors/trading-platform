@@ -23,8 +23,8 @@ const OSC_EXTRAS = { source: "close", maType: "none", maLength: 14, bbMult: 2, m
 
 /** The Composite (user, 2026-12-21: every group's formula, timeframes and look in its own tab). `Tfs` is a
  *  comma-separated list, `Share` a group's part of Global in percent, `Avg` how its POC is averaged. */
-type GroupSet<K extends string> = Record<`${K}On`, boolean> & Record<`${K}Tfs` | `${K}Color`, string> & Record<`${K}Avg`, "equal" | "volume"> & Record<`${K}Share`, number>
-export type CompositeSet = { c: number; global: "tier" | "equal"; valueArea: number; rows: number; globalOn: boolean; globalColor: string
+type GroupSet<K extends string> = Record<`${K}On`, boolean> & Record<`${K}Tfs` | `${K}Color`, string> & Record<`${K}Avg`, "equal" | "volume">
+export type CompositeSet = { c: number; global: "tier" | "equal"; globalOn: boolean; globalColor: string
                              outsideColor: string; opacity: number; width: number; tags: boolean } & GroupSet<"macro"> & GroupSet<"meso"> & GroupSet<"micro">
 
 export interface StudySettings {
@@ -88,10 +88,9 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,
          bull: "#22c55e", bear: "#ef4444" },
   events: { medium: true },
-  composite: { c: 0.2, global: "tier", valueArea: 70, rows: 48,
-               macroOn: true, macroTfs: "1h,45m,30m", macroAvg: "equal", macroShare: 50, macroColor: "#fb923c",
-               mesoOn: true, mesoTfs: "25m,20m,15m,10m", mesoAvg: "equal", mesoShare: 35, mesoColor: "#22d3ee",
-               microOn: true, microTfs: "5m,3m,1m", microAvg: "equal", microShare: 15, microColor: "#84cc16",
+  composite: { c: 0.2, global: "tier", macroOn: true, macroTfs: "1h,45m,30m", macroAvg: "equal", macroColor: "#fb923c",
+               mesoOn: true, mesoTfs: "25m,20m,15m,10m", mesoAvg: "equal", mesoColor: "#22d3ee",
+               microOn: true, microTfs: "5m,3m,1m", microAvg: "equal", microColor: "#84cc16",
                globalOn: true, globalColor: "#facc15", outsideColor: "#64748b", opacity: 75, width: 72, tags: true },
   // As the chart drew VWAP before: shown on every timeframe, no shading, values in the legend.
   vwap: { hideDaily: false, offset: 0, bandMode: "sd", fill: false, fillColor: "#2962ff", fillOpacity: 8,
@@ -153,10 +152,9 @@ export const useStudySettings = create<StudySettingsState>((set, get) => {
 /** The timeframes a Composite group can hold, biggest first. */
 export const COMPOSITE_TFS = ["1h", "45m", "30m", "25m", "20m", "15m", "10m", "5m", "3m", "1m"]
 /** The saved Composite as the calculation takes it. */
-export function compositeOptions(v: CompositeSet): Required<Pick<CompositeOptions, "c" | "globalWeighting" | "groups" | "averages" | "shares">> {
+export function compositeOptions(v: CompositeSet): Required<Pick<CompositeOptions, "c" | "globalWeighting" | "groups" | "averages">> {
   const list = (tfs: string) => COMPOSITE_TFS.filter((tf) => tfs.split(",").includes(tf))
   return { c: v.c, globalWeighting: v.global,
            groups: { macro: list(v.macroTfs), meso: list(v.mesoTfs), micro: list(v.microTfs) },
-           averages: { macro: v.macroAvg, meso: v.mesoAvg, micro: v.microAvg },
-           shares: { macro: v.macroShare, meso: v.mesoShare, micro: v.microShare } }
+           averages: { macro: v.macroAvg, meso: v.mesoAvg, micro: v.microAvg } }
 }

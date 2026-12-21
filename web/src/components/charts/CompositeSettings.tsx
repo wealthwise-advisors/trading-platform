@@ -1,43 +1,27 @@
-// The Composite's window (user, 2026-12-21): a tab for each group with its switch, timeframes, average and
-// formula, the formula worked out on the session on screen and again on every change, before Ok.
-import { computeComposite, REGIMES, shareOf, type CompositeResult, type TfLevels, type TierName } from "@/lib/composite"
+// The Composite's window (user, 2026-12-21): a tab for each part with its controls. The standard formulas
+// open from an ⓘ of their own, one a value, as fixed text and without worked examples (user, same day).
+import { COMPOSITE_VALUE_AREA, OVERLAP_HIGH, OVERLAP_LOW, REGIMES, TIER_BALANCE, type TierName } from "@/lib/composite"
 import { COMPOSITE_TFS, compositeOptions, DEFAULT_STUDY_SETTINGS, useStudySettings, type CompositeSet } from "@/store/studySettingsStore"
-import { ChoiceField, ColorField, FieldGroup, NumberField, ToggleField } from "./StudyFields"
+import { ChoiceField, ColorField, FieldGroup, FormulaRow, NumberField, ToggleField } from "./StudyFields"
 import { StudyTabs } from "./StudyTabs"
 
 const GROUPS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
-const n = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2))
-
-export interface CompositeNow { levels: Record<string, TfLevels>; atr15: number | null; day: string }
-
-/** A formula: what it is, how it is worked out, the same with the session's numbers, and the answer. */
-function Formula({ name, rule, sum, answer, color }: { name: string; rule: string; sum?: string; answer: string; color?: string }) {
-  return (
-    <div className="cf-row">
-      <div className="cf-rule"><b style={{ color }}>{name}</b> = {rule}</div>
-      {sum && <div className="cf-sum">= {sum}</div>}
-      <div className="cf-answer">= {answer}</div>
-    </div>
-  )
+const LEVELS = ["POC", "VAH", "VAL"] as const
+const pct = (x: number) => `${Math.round(x * 100)}%`
+/** What each value is; its ⓘ shows this over the formula. */
+const ABOUT = {
+  POC: "Point of Control: the price with the most volume.",
+  VAH: `Value Area High: the top of the price area around the POC that holds ${pct(COMPOSITE_VALUE_AREA)} of the volume.`,
+  VAL: `Value Area Low: the bottom of the price area around the POC that holds ${pct(COMPOSITE_VALUE_AREA)} of the volume.`,
 }
 
-export function CompositeSettings({ now }: { now?: CompositeNow | null }) {
+export function CompositeSettings() {
   const v = useStudySettings((st) => st.s.composite)
   const update = useStudySettings((st) => st.update)
   type Set = (p: Partial<CompositeSet>) => void
-  const result = (d: CompositeSet): CompositeResult | null => (now ? computeComposite(now.levels, now.atr15, compositeOptions(d)) : null)
-  const title = now ? `Formula · ${now.day}` : "Formula"
 
   const group = (k: TierName, name: string) => (d: CompositeSet, set: Set) => {
-    const tfs = compositeOptions(d).groups[k], r = result(d)?.tiers[k], color = d[`${k}Color`], byVolume = d[`${k}Avg`] === "volume"
-    const have = tfs.filter((tf) => now?.levels[tf]?.poc != null)
-    const mean = (label: "POC" | "VAH" | "VAL") => {
-      const key = label.toLowerCase() as "poc" | "vah" | "val", weighted = byVolume && key === "poc"
-      return <Formula key={label} name={`${name} ${label}`} color={color}
-        rule={weighted ? `(${tfs.map((tf) => `POC ${tf} × V ${tf}`).join(" + ")}) ÷ total V` : `(${tfs.map((tf) => `${label} ${tf}`).join(" + ")}) ÷ ${tfs.length}`}
-        sum={weighted || !have.length ? undefined : `(${have.map((tf) => n(now!.levels[tf][key])).join(" + ")}) ÷ ${have.length}`}
-        answer={n(key === "poc" ? r?.used : r?.[key])} />
-    }
+    const tfs = compositeOptions(d).groups[k], byVolume = d[`${k}Avg`] === "volume"
     return (
       <>
         <FieldGroup title={name}>
@@ -52,67 +36,54 @@ export function CompositeSettings({ now }: { now?: CompositeNow | null }) {
               })}
             </span>
           </div>
-          <ChoiceField label="Average of the POCs" value={d[`${k}Avg`]} options={[["equal", "Equal"], ["volume", "By volume"]]} onChange={(a) => set({ [`${k}Avg`]: a })}
-                       help="By volume: a timeframe with more contracts at its POC counts for more." />
-          {d.global === "tier" && <NumberField label="Share of Global %" aria={`${name} share of Global`} value={d[`${k}Share`]} min={0} max={100} onChange={(x) => set({ [`${k}Share`]: x })} />}
+          <ChoiceField label="POC averaged by" value={d[`${k}Avg`]} options={[["equal", "Equal"], ["volume", "Volume"]]} onChange={(a) => set({ [`${k}Avg`]: a })}
+                       help="Volume: V is the number of contracts traded at that timeframe's POC." />
+          {LEVELS.map((l) => (
+            <FormulaRow key={l} label={`${name} ${l}`} about={ABOUT[l]}>
+              {l === "POC" && byVolume ? `(${tfs.map((tf) => `V ${tf} × POC ${tf}`).join(" + ")}) ÷ (${tfs.map((tf) => `V ${tf}`).join(" + ")})`
+                : `(${tfs.map((tf) => `${l} ${tf}`).join(" + ")}) ÷ ${tfs.length}`}
+            </FormulaRow>))}
         </FieldGroup>
-        <FieldGroup title={title}>{(["POC", "VAH", "VAL"] as const).map(mean)}</FieldGroup>
       </>
     )
   }
 
   const globalPage = (d: CompositeSet, set: Set) => {
-    const r = result(d), s = shareOf(compositeOptions(d).shares), pct = (k: TierName) => `${Math.round(s[k] * 1000) / 10}%`
-    const line = (label: "POC" | "VAH" | "VAL") => {
-      const key = label.toLowerCase() as "poc" | "vah" | "val", at = (k: TierName) => (key === "poc" ? r?.tiers[k]?.used : r?.tiers[k]?.[key])
-      const count = r?.global?.tfs.length ?? new Set(Object.values(compositeOptions(d).groups).flat()).size
-      return d.global === "tier"
-        ? <Formula key={label} name={`Global ${label}`} color={d.globalColor} rule={GROUPS.map(([k, name]) => `${pct(k)} × ${name} ${label}`).join(" + ")}
-                   sum={r ? GROUPS.map(([k]) => `${pct(k)} × ${n(at(k))}`).join(" + ") : undefined} answer={n(r?.global?.[key])} />
-        : <Formula key={label} name={`Global ${label}`} color={d.globalColor} rule={`(${label} of all ${count} timeframes) ÷ ${count}`} answer={n(r?.global?.[key])} />
-    }
+    const o = compositeOptions(d), all = COMPOSITE_TFS.filter((tf) => Object.values(o.groups).some((g) => g.includes(tf)))
     return (
       <>
         <FieldGroup title="Global">
           <ToggleField label="Show Global" aria="Show Global profile" checked={d.globalOn} onChange={(on) => set({ globalOn: on })} />
-          <ChoiceField label="Made from" value={d.global} options={[["tier", "Three groups"], ["equal", "All timeframes equal"]]} onChange={(g) => set({ global: g as "tier" | "equal" })} />
-          {d.global === "tier" && GROUPS.map(([k, name]) => (
-            <NumberField key={k} label={`${name} %`} aria={`Global share of ${name}`} value={d[`${k}Share`]} min={0} max={100} onChange={(x) => set({ [`${k}Share`]: x })} />))}
-          <NumberField label="Value area %" aria="Composite value area percent" value={d.valueArea} min={10} max={99} onChange={(x) => set({ valueArea: Math.round(x) })}
-                       help="Used for every timeframe. The formulas below follow it after Ok." />
-          <NumberField label="Price rows" aria="Composite price rows" value={d.rows} min={12} max={200} onChange={(x) => set({ rows: Math.round(x) })}
-                       help="How finely each timeframe's POC is found. The formulas below follow it after Ok." />
+          <ChoiceField label="Made from" value={d.global} options={[["tier", "Three groups"], ["equal", "All timeframes"]]} onChange={(g) => set({ global: g as "tier" | "equal" })} />
+          {LEVELS.map((l) => (
+            <FormulaRow key={l} label={`Global ${l}`} about={ABOUT[l]}>
+              {d.global === "tier" ? GROUPS.map(([k, name]) => `${pct(TIER_BALANCE[k])} × ${name} ${l}`).join(" + ") : `(${all.map((tf) => `${l} ${tf}`).join(" + ")}) ÷ ${all.length}`}
+            </FormulaRow>))}
         </FieldGroup>
-        <FieldGroup title={title}>{(["POC", "VAH", "VAL"] as const).map(line)}</FieldGroup>
       </>
     )
   }
 
-  const zones = (d: CompositeSet, set: Set) => {
-    const r = result(d), t = r?.tiers, yes = (b: boolean | null | undefined) => (b == null ? "—" : b ? "Yes" : "No")
-    return (
-      <>
-        <FieldGroup title="Zones">
-          <NumberField label="c" aria="Composite c" value={d.c} min={0.05} max={1} step={0.05} onChange={(c) => set({ c })} help="How close two prices must be to count as the same: 0.15 to 0.25 is usual." />
-        </FieldGroup>
-        <FieldGroup title={title}>
-          <Formula name="ε" rule="c × ATR(14) of 15m" sum={r ? `${d.c} × ${n(r.atr15)}` : undefined} answer={n(r?.epsilon)} />
-          <Formula name="Anchor zone" color="#60a5fa" rule="|Macro POC − Meso POC| ≤ ε" sum={r?.anchor ? `|${n(t?.macro?.used)} − ${n(t?.meso?.used)}| = ${n(r.anchor.deltaPoc)} ≤ ${n(r.epsilon)}` : undefined}
-                   answer={r?.anchor ? `${yes(r.anchor.converged)}${r.anchor.converged ? `, ${n(r.anchor.low)} – ${n(r.anchor.high)}` : ""}` : "—"} />
-          <Formula name="Spread" rule="highest POC − lowest POC" sum={r?.spread ? `${n(Math.max(t!.macro!.used, t!.meso!.used, t!.micro!.used))} − ${n(Math.min(t!.macro!.used, t!.meso!.used, t!.micro!.used))}` : undefined} answer={n(r?.spread?.deltaPocTiers)} />
-          <Formula name="Value overlap" color="#c084fc" rule="lowest VAH and highest VAL of Macro, Meso, Global" answer={r?.overlap?.valid ? `${n(r.overlap.val)} – ${n(r.overlap.vah)}` : r ? "None" : "—"} />
-          <Formula name="Skew" rule="(Micro POC − Macro POC) ÷ ATR" sum={r?.skew != null ? `(${n(t?.micro?.used)} − ${n(t?.macro?.used)}) ÷ ${n(r.atr15)}` : undefined} answer={n(r?.skew)} />
-        </FieldGroup>
-        <FieldGroup title={`Regime${r ? ` · ${REGIMES[r.regime].name}` : ""}`}>
-          {([["anchor", "Spread ≤ ε, and overlap ≥ 65% of Global's value area"], ["bullish", "Micro > Meso > Macro, and Micro VAL > Global POC"],
-             ["bearish", "Micro < Meso < Macro, and Micro VAH < Global POC"], ["choppy", "Spread > ε, and overlap < 30%"], ["transition", "None of the above"]] as const).map(([k, rule]) => (
-            <div key={k} className="cf-row" data-now={r?.regime === k || undefined}>
-              <div className="cf-rule"><b style={{ color: REGIMES[k].color }}>{REGIMES[k].name}</b></div><div className="cf-sum">{rule}</div>
-            </div>))}
-        </FieldGroup>
-      </>
-    )
-  }
+  const zones = (d: CompositeSet, set: Set) => (
+    <>
+      <FieldGroup title="Zones">
+        <ChoiceField label="c" value={String(d.c)} options={[["0.15", "0.15"], ["0.2", "0.20"], ["0.25", "0.25"]]} onChange={(c) => set({ c: Number(c) })} help="How close two prices must be to count as the same." />
+        <FormulaRow label="ε">{d.c.toFixed(2)} × ATR(14) of 15m</FormulaRow>
+        <FormulaRow label="Anchor zone">|Macro POC − Meso POC| ≤ ε</FormulaRow>
+        <FormulaRow label="Spread">highest POC − lowest POC</FormulaRow>
+        <FormulaRow label="Aligned">Spread ≤ ε, and average distance to Global POC ≤ 0.5 × ε</FormulaRow>
+        <FormulaRow label="Overlap">lowest VAH − highest VAL of Macro, Meso and Global</FormulaRow>
+        <FormulaRow label="Skew">(Micro POC − Macro POC) ÷ ATR</FormulaRow>
+      </FieldGroup>
+      <FieldGroup title="Regime">
+        <FormulaRow label={REGIMES.anchor.name}>Spread ≤ ε, and Overlap ≥ {pct(OVERLAP_HIGH)} of Global VAH − VAL</FormulaRow>
+        <FormulaRow label={REGIMES.bullish.name}>Micro POC &gt; Meso POC &gt; Macro POC, and Micro VAL &gt; Global POC</FormulaRow>
+        <FormulaRow label={REGIMES.bearish.name}>Micro POC &lt; Meso POC &lt; Macro POC, and Micro VAH &lt; Global POC</FormulaRow>
+        <FormulaRow label={REGIMES.choppy.name}>Spread &gt; ε, and Overlap &lt; {pct(OVERLAP_LOW)} of Global VAH − VAL</FormulaRow>
+        <FormulaRow label={REGIMES.transition.name}>none of the above</FormulaRow>
+      </FieldGroup>
+    </>
+  )
 
   return (
     <StudyTabs<CompositeSet> name="Composite" visKey="composite" value={v} defaults={DEFAULT_STUDY_SETTINGS.composite} onOk={(x) => update("composite", x)}

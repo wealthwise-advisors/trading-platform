@@ -1,7 +1,7 @@
 // Sir's Composite on the candlestick chart (2026-12-08: "on candlestick format"): one
 // Composite per session, every timeframe profiled over that session only (sir's answer 1).
 import { atr } from "./emaCluster"
-import { computeComposite, shareOf, TIERS, type TierName, type CompositeOptions, type CompositeResult, type TfLevels } from "./composite"
+import { computeComposite, TIER_BALANCE, TIERS, type TierName, type CompositeOptions, type CompositeResult, type TfLevels } from "./composite"
 import { computeVolumeProfile, type VPResult } from "./volumeProfile"
 
 export interface SessionBar { t: string; h: number; l: number; c: number; v: number
@@ -42,7 +42,7 @@ const ALL = [...TIERS.macro, ...TIERS.meso, ...TIERS.micro]
 
 /** Each group's volume at each price, on `bins` rows: its timeframes' profiles, each brought to the same
  *  total, averaged; Global weighted as its levels are. */
-export function sessionProfiles(session: CompositeSession, bins: number, { globalWeighting, groups = TIERS, shares: weights }: CompositeOptions = {}): Profiles {
+export function sessionProfiles(session: CompositeSession, bins: number, { globalWeighting, groups = TIERS }: CompositeOptions = {}): Profiles {
   const shares: Record<string, VPResult> = {}
   for (const [tf, bars] of Object.entries(session.bars)) {
     const p = bars.length < 2 ? null : computeVolumeProfile(bars.map((b) => ({ h: b.h, l: b.l, v: b.v })), bins)
@@ -65,9 +65,9 @@ export function sessionProfiles(session: CompositeSession, bins: number, { globa
   }
   const grids = Object.fromEntries(Object.entries(shares).map(([tf, p]) => [tf, onGrid(p)]))
   const tier = (name: TierName) => mix(groups[name].filter((tf) => grids[tf]).map((tf) => [grids[tf], 1]))
-  const names = Object.keys(TIERS) as TierName[], share = shareOf(weights), used = [...new Set(names.flatMap((n) => [...groups[n]]))].filter((tf) => grids[tf])
+  const names = Object.keys(TIERS) as TierName[], used = [...new Set(names.flatMap((n) => [...groups[n]]))].filter((tf) => grids[tf])
   const vols = { macro: tier("macro"), meso: tier("meso"), micro: tier("micro"),
-                 global: globalWeighting === "tier" ? mix(names.map((n) => [tier(n), share[n]])) : mix(used.map((tf) => [grids[tf], 1])) }
+                 global: globalWeighting === "tier" ? mix(names.map((n) => [tier(n), TIER_BALANCE[n]])) : mix(used.map((tf) => [grids[tf], 1])) }
   const rows = (v: number[]) => (all.length ? v.map((x, i) => ({ lo: lo + i * size, hi: lo + (i + 1) * size, v: x })) : [])
   return { macro: rows(vols.macro), meso: rows(vols.meso), micro: rows(vols.micro), global: rows(vols.global) }
 }

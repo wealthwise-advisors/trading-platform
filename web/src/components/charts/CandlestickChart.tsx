@@ -75,7 +75,7 @@ import { emaLine } from "@/lib/emaLine"
 import { DEFAULT_VISIBILITY, useVisibility, visibleOn } from "@/lib/studyVisibility"
 import { EmaSettings } from "./EmaSettings"
 import { StudyTabs } from "./StudyTabs"
-import { ColorField, FieldGroup, LineFields, NumberField, ToggleField } from "./StudyFields"
+import { ColorField, FieldGroup, LineFields, NumberField, ToggleField, StudyFormulas } from "./StudyFields"
 import { cvdTable, signalTable } from "@/lib/clusterPanel"
 import { clusterCvd, runningEma } from "@/lib/cvdCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
@@ -104,7 +104,7 @@ import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type F
 import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
 import { formatterFor } from "@/lib/isoTime"
 import { compositeBySession, sessionProfiles, type Profiles, type SessionBar } from "@/lib/compositeSessions"
-import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
+import { COMPOSITE_COLORS, COMPOSITE_ROWS, COMPOSITE_VALUE_AREA, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
 import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
 import {
@@ -1532,7 +1532,7 @@ export function CandlestickChart({
   const compositeProfiles = useRef<{ key: string; of: Profiles } | null>(null)
   const compositeSessions = useMemo(
     () => compositeOn && compositeBars
-      ? shiftTimes(compositeBySession(compositeBars, compositeOpen, ss.composite.rows, ss.composite.valueArea / 100, compositeOptions(ss.composite)), zoneOffset) : [],
+      ? shiftTimes(compositeBySession(compositeBars, compositeOpen, COMPOSITE_ROWS, COMPOSITE_VALUE_AREA, compositeOptions(ss.composite)), zoneOffset) : [],
     [compositeOn, compositeBars, compositeOpen, zoneOffset, ss.composite],
   )
   const vpLocal = vpSlices.length ? vpSlices[vpSlices.length - 1].profile
@@ -4429,21 +4429,21 @@ export function CandlestickChart({
                  summary: `Length ${set.length} · ${set.source}${set.offset ? ` · offset ${set.offset}` : ""}`, settings: <EmaSettings k={k} />, settingsLabel: `EMA ${n} settings` }
       }),
       { key: "ribbon", label: "EMA ribbon", aria: "Show EMA ribbon", checked: ribbonOn, onChange: setRibbonOn,
-        title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
+        settings: <StudyFormulas study="ribbon" />, title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
       ...(onLevelsShown ? [{ key: "keylevels", label: "Key levels", aria: "Show key levels", checked: levelsOn, onChange: setLevelsOn,
-        title: "Previous day high / low, week open, overnight high / low, and when price reached each",
+        settings: <StudyFormulas study="keylevels" />, title: "Previous day high / low, week open, overnight high / low, and when price reached each",
         note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),
       ...(onTrendShown ? [{ key: "trend", label: "All timeframes", aria: "Show all timeframes", checked: trendOn, onChange: setTrendOn,
-        title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
+        settings: <StudyFormulas study="trend" />, title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
       { key: "boxes", label: "Trade boxes", aria: "Show trade boxes", checked: boxesOn, onChange: setBoxesOn,
-        title: "Each trade from entry to exit: green won, red lost, with its points" },
+        settings: <StudyFormulas study="boxes" />, title: "Each trade from entry to exit: green won, red lost, with its points" },
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterSwitch, onChange: setEmaClusterOn,
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
       { key: "composite", label: "Composite", aria: "Show Composite", checked: compositeOn, onChange: setCompositeOn,
         title: "Macro, Meso, Micro and Global as volume profiles beside the price scale",
-        summary: `Global ${ss.composite.global === "tier" ? [ss.composite.macroShare, ss.composite.mesoShare, ss.composite.microShare].join(" / ") : "all equal"} · c ${ss.composite.c.toFixed(2)}`,
-        settings: <CompositeSettings now={compositeNow && { levels: compositeNow.levels, atr15: compositeNow.result.atr15, day: new Date(compositeNow.to).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) }} /> },
+        summary: `Global ${ss.composite.global === "tier" ? "50 / 35 / 15" : "all equal"} · c ${ss.composite.c.toFixed(2)}`,
+        settings: <CompositeSettings /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
         title: `${vpBins} rows, value area ${vpValueArea}%`,
         summary: `${vpBins} rows · value area ${vpValueArea}% · per ${vpTimePer.toLowerCase()}`,
@@ -4454,11 +4454,11 @@ export function CandlestickChart({
         summary: `Deviation 10 Leg ${zzDev.d10} · 3 Leg ${zzDev.d3} · 1 Leg ${zzDev.d1}`, settings: <SwingCountSettings />,
         title: "10 Leg / 3 Leg / 1 Leg numbers, HH / HL / LH / LL tags and the zigzag lines" },
       { key: "tags", label: "Swing tags", aria: "Show swing tags", checked: swingTagsOn, onChange: setSwingTagsOn,
-        title: "HH / HL / LH / LL beside each swing number" },
+        settings: <StudyFormulas study="tags" />, title: "HH / HL / LH / LL beside each swing number" },
       { key: "labels", label: "Swing labels", aria: "Show swing labels", checked: swingLabelsOn, onChange: setSwingLabelsOn,
-        title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
+        settings: <StudyFormulas study="labels" />, title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
       { key: "levels", label: "Swing levels", aria: "Show swing levels", checked: swingLevelsOn, onChange: setSwingLevelsOn,
-        title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
+        settings: <StudyFormulas study="levels" />, title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
     ] : [] },
     { title: "Oscillators", items: [
       { key: "rsi", label: "RSI", aria: "Show RSI", checked: osc.rsi2 || osc.rsi13,
@@ -4501,13 +4501,13 @@ export function CandlestickChart({
             note: !fpOn ? null : footprintMinutes === "missing" ? "Needs 1-minute data for this run." : !footprintMinutes ? "Loading the 1-minute bars…"
               : `${fpCandles.length} candles · rows of ${fpRowSize} pts` }] : []),
           ...(onClusterShown ? [{ key: "cluster", label: "CVD Cluster", aria: "Show CVD Cluster", checked: clusterOn, onChange: setClusterOn,
-            title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
+            settings: <StudyFormulas study="cluster" />, title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
             summary: "1h or 30m, and 15m, 5m, 1m · 10 Leg",
             note: !clusterOn ? null : cvdClusters === "missing" ? "Needs 1-minute data for this run." : !cvdClusters ? "Loading the timeframes…"
               : `${cvdClusterList.length} on this chart${cvdClusters.from_day ? ` since ${cvdClusters.from_day}` : ""}${cvdClusterList.length ? `; newest ${cvdClusterList.at(-1)!.side} at ${cursorTimeLabel(cvdClusterList.at(-1)!.t)}` : ""}.` }] : []),
           ...(onClusterShown ? [{ key: "checklist", label: "Parameter checklist", aria: "Show parameter checklist", checked: clusterOn && !checklistOff,
             onChange: (on: boolean) => { setChecklistOff(!on); if (on) setClusterOn(true) },
-            title: "The nine parameters of the CVD Cluster and its timeframes, as a table in Chart Values" }] : []),
+            settings: <StudyFormulas study="checklist" />, title: "The nine parameters of the CVD Cluster and its timeframes, as a table in Chart Values" }] : []),
     ] },
   ]
 

@@ -48,16 +48,9 @@ export interface CompositeOptions {
   c?: number
   tierWeighting?: "equal" | "volume"
   globalWeighting?: "equal" | "tier"
-  /** The user's own groups (Composite settings, 2026-12-21); sir's TIERS, average and 50 / 35 / 15 when left out. */
+  /** The user's own groups (Composite settings, 2026-12-21); sir's TIERS and equal average when left out. */
   groups?: Record<TierName, readonly string[]>
   averages?: Record<TierName, "equal" | "volume">
-  shares?: Record<TierName, number>
-}
-
-/** Shares that add up to one, whatever was typed. */
-export function shareOf(shares: Record<TierName, number> = TIER_BALANCE): Record<TierName, number> {
-  const sum = shares.macro + shares.meso + shares.micro
-  return sum > 0 ? { macro: shares.macro / sum, meso: shares.meso / sum, micro: shares.micro / sum } : TIER_BALANCE
 }
 
 export interface CompositeResult {
@@ -77,6 +70,9 @@ export const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#
                                   macro: "#fb923c", meso: "#22d3ee", micro: "#84cc16" }
 
 export const DEFAULT_C = 0.2
+/** How each timeframe's own POC and value area are found. */
+export const COMPOSITE_ROWS = 48
+export const COMPOSITE_VALUE_AREA = 0.7
 /** Sir's optional tier-balanced Global: keeps 1m/5m noise from steering it. */
 export const TIER_BALANCE: Record<TierName, number> = { macro: 0.5, meso: 0.35, micro: 0.15 }
 export const OVERLAP_HIGH = 0.65
@@ -105,14 +101,14 @@ function tier(levels: Record<string, TfLevels>, group: readonly string[], weight
 export function computeComposite(
   levels: Record<string, TfLevels>,
   atr15: number | null | undefined,
-  { c = DEFAULT_C, tierWeighting = "equal", globalWeighting = "equal", groups = TIERS, averages, shares }: CompositeOptions = {},
+  { c = DEFAULT_C, tierWeighting = "equal", globalWeighting = "equal", groups = TIERS, averages }: CompositeOptions = {},
 ): CompositeResult {
   const tiers = {
     macro: tier(levels, groups.macro, averages?.macro ?? tierWeighting),
     meso: tier(levels, groups.meso, averages?.meso ?? tierWeighting),
     micro: tier(levels, groups.micro, averages?.micro ?? tierWeighting),
   }
-  const all = [...new Set((Object.keys(TIERS) as TierName[]).flatMap((t) => [...groups[t]]))].filter((tf) => ok(levels[tf])), share = shareOf(shares)
+  const all = [...new Set((Object.keys(TIERS) as TierName[]).flatMap((t) => [...groups[t]]))].filter((tf) => ok(levels[tf]))
   const atr = atr15 != null && atr15 > 0 ? atr15 : null
   const epsilon = atr != null ? c * atr : null
 
@@ -120,7 +116,7 @@ export function computeComposite(
   if (globalWeighting === "tier") {
     const parts = (Object.keys(TIERS) as TierName[]).filter((t) => tiers[t])
     if (parts.length === 3) {
-      const w = (f: (t: TierComposite) => number) => parts.reduce((a, t) => a + share[t] * f(tiers[t]!), 0)
+      const w = (f: (t: TierComposite) => number) => parts.reduce((a, t) => a + TIER_BALANCE[t] * f(tiers[t]!), 0)
       global = { poc: w((t) => t.used), vah: w((t) => t.vah), val: w((t) => t.val), tfs: all }
     }
   } else if (all.length) {
