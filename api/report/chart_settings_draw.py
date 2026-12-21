@@ -179,7 +179,7 @@ def _period_key(ts: pd.Timestamp, time_per: str) -> str:
         return "all"
     day_index = (ts.date() - date(1970, 1, 1)).days
     if time_per == "WEEK":
-        return f"w{day_index // 7}"
+        return f"w{(day_index + 4) // 7}"          # Sunday first: day 0, 1 Jan 1970, was a Thursday
     return f"d{day_index}"
 
 

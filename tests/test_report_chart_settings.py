@@ -514,3 +514,12 @@ def test_table_formats_carry_no_chart_and_the_settings_change_nothing_in_them(cl
     for term in ("RSI(2)", "RSI(13)", "StochRSI", "FullK", "MoneyFlowIndex", "MFI",
                  "Volume Profile", "POC", "VAHigh", "VALow"):
         assert term not in text, f"{fmt} mentions {term}"
+
+
+def test_a_weekly_profile_runs_from_sunday_evening_to_friday():
+    """floor(day / 7) from 1 Jan 1970, a Thursday, cut every week between Wednesday and Thursday (2026-12-22)."""
+    from api.report.chart_settings_draw import _period_key
+    times = ("05-06 15:00", "05-08 18:00", "05-11 10:00", "05-12 10:00", "05-13 16:00", "05-15 18:00")
+    week = [_period_key(pd.Timestamp(f"2016-{t}"), "WEEK") for t in times]
+    assert week[1] == week[2] == week[3] == week[4]
+    assert len(set(week)) == 3

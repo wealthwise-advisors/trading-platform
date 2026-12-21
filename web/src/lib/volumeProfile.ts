@@ -129,7 +129,7 @@ export function computeVolumeProfile(
 export type TimePerProfile = "CHART" | "DAY" | "WEEK"
 export type RowHeightMode = "AUTOMATIC" | "MANUAL"
 
-import { dayIndex, upBuckets } from "./vpExtras"
+import { dayIndex, upBuckets, weekIndex } from "./vpExtras"
 
 export interface ProfileSlice {
   /** ISO timestamp of the first bar in this profile. */
@@ -175,7 +175,7 @@ function periodKey(iso: string, timePer: TimePerProfile, dayStart: "midnight" | 
   // groups bars the same way.
   // From the Globex open, when asked, the evening belongs to the next day's session (lib/vpExtras.ts).
   const day = dayIndex(iso, dayStart, etOffsetMin)
-  if (timePer === "WEEK") return `w${Math.floor(day / 7)}`
+  if (timePer === "WEEK") return `w${weekIndex(day)}`
   return `d${day}`
 }
 

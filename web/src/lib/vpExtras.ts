@@ -32,6 +32,9 @@ export function dayIndex(iso: string, dayStart: "midnight" | "globex" = "midnigh
   return Math.floor((et + 6 * 3_600_000) / 86_400_000)
 }
 
+/** The week of a dayIndex, Sunday first, so Sunday's evening open goes with the Monday after it. + 4: day 0, 1 Jan 1970, was a Thursday. */
+export const weekIndex = (day: number) => Math.floor((day + 4) / 7)
+
 /** How the profile is drawn (TradingView's Volume, colours, placement, width, values, extend). */
 export interface VpLook {
   volume: "total" | "updown" | "delta"

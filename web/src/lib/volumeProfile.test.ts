@@ -21,6 +21,16 @@ describe("the numbers the exported report is pinned to", () => {
     }
   })
 
+  it("a week runs from Sunday's evening open to Friday, not Thursday to Wednesday", () => {
+    // 1 Jan 1970 was a Thursday, so plain floor(day / 7) cut every week between Wednesday and Thursday (2026-12-22).
+    const at = (t: string) => ({ t, h: 2, l: 1, v: 10 })
+    const bars = ["2016-05-06T15:00:00", "2016-05-08T18:00:00", "2016-05-09T10:00:00", "2016-05-11T10:00:00", "2016-05-12T10:00:00", "2016-05-13T16:00:00", "2016-05-15T18:00:00"].map(at)
+    for (const dayStart of ["midnight", "globex"] as const) {
+      expect(computeVolumeProfiles(bars, { timePer: "WEEK", dayStart }).map((s) => [s.startT.slice(0, 10), s.endT.slice(0, 10)]))
+        .toEqual([["2016-05-06", "2016-05-06"], ["2016-05-08", "2016-05-13"], ["2016-05-15", "2016-05-15"]])
+    }
+  })
+
   it("rounding to the cent", () => {
     for (const [v, d, text] of GOLDEN.fixed) expect(v.toFixed(d)).toBe(text)
   })
