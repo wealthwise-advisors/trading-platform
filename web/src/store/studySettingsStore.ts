@@ -1,6 +1,7 @@
 // Every study's own settings, edited in the Studies panel (user, 2026-11-27: "all the
 // settings ... MFI settings ... CVD, CVD Divergence"). Defaults are what the chart drew
 // before, sir's and thinkorswim's values; remembered per browser.
+import type { VpRange } from "@/lib/vpExtras"
 import type { CompositeOptions } from "@/lib/composite"
 import { create } from "zustand"
 
@@ -61,7 +62,7 @@ export interface StudySettings {
           precision: number; priceLabel: boolean; statusValue: boolean }
   /** Volume Profile's TradingView options (2026-12-20), chart only: the exported report keeps the
    *  thinkorswim settings it has always drawn. placement "auto": as before. */
-  vp: { dayStart: "midnight" | "globex"; volume: "total" | "updown" | "delta"; totalColor: string; upColor: string; downColor: string
+  vp: VpRange & { dayStart: "midnight" | "globex"; volume: "total" | "updown" | "delta"; totalColor: string; upColor: string; downColor: string
         vaUpColor: string; vaDownColor: string; placement: "auto" | "left" | "right"; widthPct: number; values: boolean
         extendPoc: boolean; extendVah: boolean; extendVal: boolean
         /** Developing POC / VA: the levels as they stood at each candle; box: an outline round each session profile. */
@@ -96,7 +97,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   vwap: { hideDaily: false, offset: 0, bandMode: "sd", fill: false, fillColor: "#2962ff", fillOpacity: 8,
           precision: -1, priceLabel: false, statusValue: true },
   // Total volume in the chart's sky blue as before; Up / Down in TradingView's blue and yellow.
-  vp: { dayStart: "midnight", volume: "total", totalColor: "#38bdf8", upColor: "#3179f5", downColor: "#fbc02d",
+  vp: { range: "all", from: "", to: "", anchor: "session", dayStart: "midnight", volume: "total", totalColor: "#38bdf8", upColor: "#3179f5", downColor: "#fbc02d",
         vaUpColor: "#3179f5", vaDownColor: "#fbc02d", placement: "auto", widthPct: 90, values: false,
         extendPoc: false, extendVah: false, extendVal: false,
         devPoc: false, devPocColor: "#ff9800", devVa: false, devVaColor: "#00bcd4", box: false, boxColor: "#787b86" },

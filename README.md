@@ -463,7 +463,7 @@ A thinkorswim-style chart, verified against thinkorswim's own values.
 | **Elliott Wave** | Patterns explained in plain words, with their Fibonacci ratios |
 | **Settings** | TradingView's layout: each study with Inputs, Style and Visibility tabs; a Chart settings window with Symbol, Status line, Scales and lines, Canvas and Events |
 | **Indicators** | TradingView-style library: search, categories (Trend, Momentum, Volatility, Volume, Order Flow, Structure & Swings, Levels & Sessions, Trades), sub-tabs, a switch per study and a gear that opens the study in its own TradingView-style window |
-| **Volume Profile settings** | TradingView's layout: per day from the Globex open, Total / Up-Down / Delta volume, extend POC / VAH / VAL, developing POC / VA, histogram box, values, width, placement, colours |
+| **Volume Profile settings** | TradingView's layout: whole chart, each day (from the Globex open), each week, the visible range, a fixed range or auto anchored, Total / Up-Down / Delta volume, extend POC / VAH / VAL, developing POC / VA, histogram box, values, width, placement, colours |
 | **VWAP / RSI settings** | TradingView's full sets: VWAP offset, % or σ bands, band fill, price labels; RSI source, divergence, smoothing MA + Bollinger Bands, precision |
 | **Workflow** | Chart Values panel, candle pinning, measure tool, study sets, templates, drawing tools |
 | **Live** | Streaming bars, live strategy signals, server-side price alerts |

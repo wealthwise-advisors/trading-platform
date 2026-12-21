@@ -1,6 +1,7 @@
 /** Volume Profile's TradingView extras (2026-12-20). Kept apart from computeVolumeProfile, whose result
  *  the report's golden file pins byte for byte. */
 import type { VPBar } from "./volumeProfile"
+import { shiftTimes } from "./sessionZone"
 
 /** The up share of each row: a candle that closed at or above its open counts as buying, spread over
  *  the rows its range touches exactly as computeVolumeProfile spreads it (same edges, same rounding).
@@ -34,6 +35,37 @@ export function dayIndex(iso: string, dayStart: "midnight" | "globex" = "midnigh
 
 /** The week of a dayIndex, Sunday first, so Sunday's evening open goes with the Monday after it. + 4: day 0, 1 Jan 1970, was a Thursday. */
 export const weekIndex = (day: number) => Math.floor((day + 4) / 7)
+
+/** Which candles a whole-chart profile is built from (TradingView's Visible Range, Fixed Range and Auto Anchored profiles, 2026-12-22).
+ *  from / to: Eastern, "2016-05-09T18:00"; "" leaves that end open. */
+export interface VpRange {
+  range: "all" | "visible" | "fixed" | "anchored"
+  from: string; to: string
+  anchor: "session" | "week" | "high" | "low" | "volume"
+}
+
+export function rangeBars<T extends VPBar & { t: string }>(bars: T[], r: VpRange, view: { start: number; end: number } | null, etOffsetMin = 0): T[] {
+  const ms = (t: string) => new Date(t).getTime()
+  if (r.range === "visible") return view ? bars.filter((b) => ms(b.t) >= view.start && ms(b.t) <= view.end) : bars
+  if (r.range === "fixed") {
+    const edge = (t: string, open: number) => (t ? ms(shiftTimes(`${t}:00`, etOffsetMin)) : open)
+    const a = edge(r.from, -Infinity), z = edge(r.to, Infinity)
+    return bars.filter((b) => ms(b.t) >= a && ms(b.t) <= z)
+  }
+  if (r.range === "anchored" && bars.length) {
+    let i = 0
+    if (r.anchor === "session" || r.anchor === "week") {
+      const key = (b: T) => { const d = dayIndex(b.t, "globex", etOffsetMin); return r.anchor === "week" ? weekIndex(d) : d }
+      const now = key(bars[bars.length - 1])
+      i = bars.findIndex((b) => key(b) === now)
+    } else {
+      const v = (b: T) => (r.anchor === "high" ? b.h : r.anchor === "low" ? -b.l : b.v ?? 0)
+      bars.forEach((b, k) => { if (v(b) > v(bars[i])) i = k })
+    }
+    return bars.slice(i)
+  }
+  return bars
+}
 
 /** How the profile is drawn (TradingView's Volume, colours, placement, width, values, extend). */
 export interface VpLook {

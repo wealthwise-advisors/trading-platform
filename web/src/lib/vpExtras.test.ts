@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { computeVolumeProfile, computeVolumeProfiles } from "./volumeProfile"
-import { compactVolume, developing, rgba, rowParts, upBuckets, type VpLook } from "./vpExtras"
+import { compactVolume, developing, rangeBars, rgba, rowParts, upBuckets, type VpLook, type VpRange } from "./vpExtras"
 
 const b = (t: string, l: number, h: number, v: number, o: number, c: number) => ({ t, l, h, v, o, c })
 
@@ -79,5 +79,29 @@ describe("developing POC / VA", () => {
     expect(d.map((x) => x.t)).toEqual(bars.map((x) => x.t))
     expect(d[2]).toEqual({ t: bars[2].t, poc: done.poc, vah: done.vah, val: done.val })
     expect(d[0].poc).toBeLessThan(d[2].poc!)       // the heavy 103-104 bar pulls the POC up at the end
+  })
+})
+
+describe("which candles the whole-chart profile is built from", () => {
+  const mk = (t: string, h: number, l: number, v = 10) => ({ t, h, l, v })
+  const bars = [mk("2016-05-06T15:00:00", 105, 100, 99), mk("2016-05-08T18:00:00", 103, 101), mk("2016-05-09T10:00:00", 109, 104), mk("2016-05-09T18:00:00", 104, 90), mk("2016-05-10T10:00:00", 102, 95)]
+  const got = (r: Partial<VpRange>, view: { start: number; end: number } | null = null, off = 0) => rangeBars(bars, { range: "all", from: "", to: "", anchor: "session", ...r }, view, off).map((b) => b.t.slice(5, 13))
+  const ms = (t: string) => new Date(t).getTime()
+  it("all of them, or only the ones on screen", () => {
+    expect(got({})).toHaveLength(5)
+    expect(got({ range: "visible" }, { start: ms("2016-05-08T00:00:00"), end: ms("2016-05-09T12:00:00") })).toEqual(["05-08T18", "05-09T10"])
+    expect(got({ range: "visible" })).toHaveLength(5)
+  })
+  it("a fixed range, both ends included and either end left open; typed in Eastern, whatever the chart's zone", () => {
+    expect(got({ range: "fixed", from: "2016-05-08T18:00", to: "2016-05-09T18:00" })).toEqual(["05-08T18", "05-09T10", "05-09T18"])
+    expect(got({ range: "fixed", from: "2016-05-09T18:00" })).toEqual(["05-09T18", "05-10T10"])
+    expect(got({ range: "fixed", from: "2016-05-09T19:00" }, null, -60)).toEqual(["05-09T18", "05-10T10"])
+  })
+  it("anchored: from the newest session, the newest week, the highest high, the lowest low or the most volume, to the last candle", () => {
+    expect(got({ range: "anchored", anchor: "session" })).toEqual(["05-09T18", "05-10T10"])
+    expect(got({ range: "anchored", anchor: "week" })).toHaveLength(4)
+    expect(got({ range: "anchored", anchor: "high" })).toEqual(["05-09T10", "05-09T18", "05-10T10"])
+    expect(got({ range: "anchored", anchor: "low" })).toEqual(["05-09T18", "05-10T10"])
+    expect(got({ range: "anchored", anchor: "volume" })).toHaveLength(5)
   })
 })

@@ -100,7 +100,7 @@ import { IndicatorsLibrary } from "@/components/charts/IndicatorsLibrary"
 import { StudyDialog } from "@/components/charts/StudyDialog"
 import { vwapSeries } from "@/lib/vwapSeries"
 import { bollinger, maOf, pick as pickSource, rsiDivergences } from "@/lib/rsiExtras"
-import { compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/lib/vpExtras"
+import { rangeBars, compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/lib/vpExtras"
 import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type FpMinute } from "@/lib/footprint"
 import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
 import { formatterFor } from "@/lib/isoTime"
@@ -1519,20 +1519,27 @@ export function CandlestickChart({
   // Local recomputation, so bins / value-area% / opacity all redraw instantly.
   // Falls back to the server's profile only to decide whether volume exists at
   // all; with no volume both produce nothing.
+  // Whole chart, or only the candles on screen, between two times, or from an anchor on (2026-12-22).
+  const vpEndMs = visibleRange ? visibleRange.end : (bars.length ? new Date(bars[bars.length - 1].t).getTime() : 0)
+  const vpFollow = vpTimePer === "CHART" && ss.vp.range === "visible"
+  const vpViewStart = vpFollow ? (visibleRange ? visibleRange.start : vpEndMs - defaultWindow) : 0, vpViewEnd = vpFollow ? vpEndMs : 0
+  const vpBars = useMemo(() => vpTimePer !== "CHART" ? bars : rangeBars(bars, ss.vp, vpViewEnd ? { start: vpViewStart, end: vpViewEnd } : null, zoneOffset),
+    [bars, vpTimePer, ss.vp, vpViewStart, vpViewEnd, zoneOffset])
   const vpSlices = useMemo(
-    () => computeVolumeProfiles(bars, {
+    () => computeVolumeProfiles(vpBars, {
       timePer: vpTimePer, multiplier: vpMultiplier, maxProfiles: vpMaxProfiles,
       rowMode: vpRowMode, customRowHeight: vpRowHeight,
       bins: vpBins, valueAreaPct: vpValueArea / 100,
       dayStart: ss.vp.dayStart, etOffsetMin: zoneOffset, withUp: ss.vp.volume !== "total",
     }),
-    [bars, vpTimePer, vpMultiplier, vpMaxProfiles, vpRowMode, vpRowHeight,
+    [vpBars, vpTimePer, vpMultiplier, vpMaxProfiles, vpRowMode, vpRowHeight,
      vpBins, vpValueArea, ss.vp.dayStart, ss.vp.volume, zoneOffset],
   )
   // The right-hand overlay only makes sense for a single whole-chart profile.
   // Per-session profiles are anchored in time instead, each inside its own
   // session's x-range, which is the only way several of them can coexist.
-  const vpSingle = vpTimePer === "CHART" && vpSlices.length === 1
+  // A fixed or anchored one covers part of the chart: it is drawn over its own candles too.
+  const vpSingle = vpTimePer === "CHART" && (ss.vp.range === "all" || vpFollow) && vpSlices.length === 1
   // Worked out on Eastern times (sessions open on the Eastern clock), then moved to the chart's zone.
   const compositeSessions = useMemo(
     () => compositeOn && compositeBars
@@ -3243,7 +3250,9 @@ export function CandlestickChart({
   const vpValues: Record<PlotKey, number | null> = {
     poc: null, profileHigh: null, profileLow: null, vah: null, val: null,
   }
-  if (vpVisible) {
+  // Several profiles (each day, a fixed range ...): Chart Values reads the newest one; it said N/A.
+  const vpShown = vpVisible || (vpHere && vpShowStudy && !vpSingle && vpLocal.prices.length > 0)
+  if (vpShown) {
     // ProfileHigh / ProfileLow are the outer edges of the profile's own price
     // range -- the top of the highest bucket and the bottom of the lowest.
     const half = (vpLocal.binSize ?? 0) / 2
@@ -3254,7 +3263,7 @@ export function CandlestickChart({
     vpValues.profileLow = vpLocal.prices.length ? vpLocal.prices[0] - half : null
     for (const key of ["poc", "vah", "val", "profileHigh", "profileLow"] as PlotKey[]) {
       const value = vpValues[key]
-      if (vpPlots[key].show && value != null) {
+      if (vpVisible && vpPlots[key].show && value != null) {
         vpLevels.push({ key, value, label: PLOT_LABEL[key], style: vpPlots[key] })
       }
     }
@@ -4161,11 +4170,22 @@ export function CandlestickChart({
         return (
           <>
             <FieldGroup title="Profile">
-              {sel<TimePerProfile>("Sessions", d.timePer, [["CHART", "Whole chart"], ["DAY", "Each day"], ["WEEK", "Each week"]], (v) => put({ timePer: v }))}
+              {sel<TimePerProfile | "visible" | "fixed" | "anchored">("Sessions", d.timePer === "CHART" && d.tv.range !== "all" ? d.tv.range : d.timePer,
+                [["CHART", "Whole chart"], ["DAY", "Each day"], ["WEEK", "Each week"], ["visible", "Visible range"], ["fixed", "Fixed range"], ["anchored", "Auto anchored"]],
+                (v) => (v === "CHART" || v === "DAY" || v === "WEEK" ? put({ timePer: v, tv: { ...d.tv, range: "all" } }) : put({ timePer: "CHART", tv: { ...d.tv, range: v } })))}
+              {d.timePer === "CHART" && d.tv.range === "anchored" && sel<StudySettings["vp"]["anchor"]>("Anchor", d.tv.anchor,
+                [["session", "Session"], ["week", "Week"], ["high", "Highest high"], ["low", "Lowest low"], ["volume", "Highest volume"]], (v) => tv({ anchor: v }))}
+              {d.timePer === "CHART" && d.tv.range === "fixed" && (["from", "to"] as const).map((k) => (
+                <div key={k} className="sf-row">
+                  <span className="sf-label">{k === "from" ? "From (ET)" : "To (ET)"}</span>
+                  <input type="datetime-local" className="sf-input" style={{ width: "11rem" }} aria-label={`Volume Profile ${k}`} value={d.tv[k]}
+                         onChange={(e) => tv({ [k]: e.target.value })} />
+                </div>
+              ))}
               {d.timePer !== "CHART" && sel<"midnight" | "globex">("Day starts", d.tv.dayStart, [["midnight", "Midnight"], ["globex", "Globex open 18:00 ET"]], (v) => tv({ dayStart: v }))}
               {d.timePer !== "CHART" && <NumberField label="Multiplier" aria="Volume Profile multiplier" value={d.multiplier} min={1} max={30} onChange={(n) => put({ multiplier: Math.round(n) })} />}
               {d.timePer !== "CHART" && <NumberField label="Profiles" aria="Volume Profile profiles" value={d.maxProfiles} min={1} max={1000} onChange={(n) => put({ maxProfiles: Math.round(n) })} />}
-              {d.timePer === "CHART" && <ToggleField label="Beside price (whole chart)" aria="on expansion" checked={d.onExpansion} onChange={(on) => put({ onExpansion: on })} />}
+              {d.timePer === "CHART" && (d.tv.range === "all" || d.tv.range === "visible") && <ToggleField label="Beside price (whole chart)" aria="on expansion" checked={d.onExpansion} onChange={(on) => put({ onExpansion: on })} />}
             </FieldGroup>
             <FieldGroup title="Volume">
               {sel<"total" | "updown" | "delta">("Volume", d.tv.volume, [["total", "Total"], ["updown", "Up/Down"], ["delta", "Delta"]], (v) => tv({ volume: v }))}
@@ -4513,7 +4533,7 @@ export function CandlestickChart({
         : undefined,
       profile: (["poc", "vah", "val"] as const).map((key) => ({
         label: PLOT_LABEL[key], color: vpPlots[key].color,
-        value: vpVisible ? formatReadoutNumber(vpValues[key]) : "N/A",
+        value: vpShown ? formatReadoutNumber(vpValues[key]) : "N/A",
       })) },
     ...indicatorRows.map((name): ReadoutRow => {
       const axis = `y${suffixOf(name)}`

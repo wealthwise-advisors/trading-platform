@@ -9,6 +9,11 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **Volume Profile types, 2026-12-22.** Sessions also offers Visible range (the candles on screen), Fixed range
+  (between two times) and Auto anchored (from the newest session or week, the highest high, the lowest low or the
+  highest volume). Chart Values shows the newest profile's POC, VAH and VAL for every type; it said N/A for days
+  and weeks. The exported report draws these three as the whole chart.
+
 - **Indicators library, 2026-12-20.** A new Indicators button beside Settings opens
   a TradingView-style window: search (names and descriptions), categories on the
   left, sub-tab pills, and one row per study with its switch, a short description
