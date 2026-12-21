@@ -4,6 +4,7 @@
 // generateInsights/generateAiInsight functions (lib/insights.ts) -- no LLM.
 
 import type { BacktestSummary } from "@/lib/types"
+import { money } from "@/lib/money"
 import { profitFactorText } from "@/lib/profitFactor"
 import { generateInsights, generateAiInsight } from "@/lib/insights"
 import type { ReactNode } from "react"
@@ -31,8 +32,8 @@ export function PerformanceSummaryCard({ s }: { s: BacktestSummary }) {
       <Row icon={<Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Win Rate" value={`${s.win_rate.toFixed(0)}%`} />
       <Row icon={<Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Total Trades" value={String(s.total_trades)} />
       <Row icon={<Scale className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Profit Factor" value={profitFactorText(s.profit_factor, s.winning_trades)} />
-      <Row icon={<ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Average Win" value={`$${s.avg_win.toFixed(2)}`} />
-      <Row icon={<ArrowDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Average Loss" value={`$${s.avg_loss.toFixed(2)}`} />
+      <Row icon={<ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Average Win" value={money(s.avg_win)} />
+      <Row icon={<ArrowDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Average Loss" value={money(s.avg_loss)} />
       <Row icon={<TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Max Drawdown" value={`${s.max_drawdown_pct.toFixed(1)}%`} />
       <Row icon={<TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden />} label="Total Return" value={`${s.total_return_pct >= 0 ? "+" : ""}${s.total_return_pct.toFixed(1)}%`} />
     </div>

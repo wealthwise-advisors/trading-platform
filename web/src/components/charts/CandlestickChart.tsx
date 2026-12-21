@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import Plot, { downloadChartPng } from "@/lib/plot"
+import { money } from "@/lib/money"
 import { chartTheme } from "@/lib/chartTheme"
 import { ChartHeader } from "@/components/charts/ChartHeader"
 import { ChartLegendMenu, type LegendEntry } from "@/components/charts/ChartLegendMenu"
@@ -2135,7 +2136,7 @@ export function CandlestickChart({
       x: exits.map((tr) => tr.exit_time!), y: exitY,
       name: "Exit", meta: { place: takePlaced() }, ...execText(exits.map((tr) => tr.exit_price!), "top center"),
       marker: { symbol: "x", size: 12, color: exitColors, line: { color: exitColors, width: 2 } },
-      customdata: exits.map((tr) => [`$${tr.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, tr.direction, tr.exit_price!]),
+      customdata: exits.map((tr) => [money(tr.pnl, 0), tr.direction, tr.exit_price!]),
       hovertemplate: "<b>EXIT (%{customdata[1]})</b><br>%{x}<br>Price %{customdata[2]:.2f}<br>P&L: %{customdata[0]}<extra></extra>",
       xaxis: "x", yaxis: "y",
     } as unknown as Data)

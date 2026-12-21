@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from api.serializers import profit_factor_label
+from api.serializers import dollars, profit_factor_label
 from src.backtesting.results import BacktestResults
 
 
@@ -18,9 +18,9 @@ def build_metrics_df(results: BacktestResults) -> pd.DataFrame:
         ("Timeframe", r.timeframe),
         ("Start Date", str(r.start_date.date())),
         ("End Date", str(r.end_date.date())),
-        ("Initial Capital", f"${r.initial_capital:,.0f}"),
-        ("Final Capital", f"${r.final_capital:,.0f}"),
-        ("Total P&L", f"${r.total_pnl:+,.0f}"),
+        ("Initial Capital", dollars(r.initial_capital)),
+        ("Final Capital", dollars(r.final_capital)),
+        ("Total P&L", dollars(r.total_pnl, sign=True)),
         ("Total Return %", f"{r.total_return_pct:+.2f}%"),
         ("Sharpe Ratio", f"{r.sharpe_ratio:.2f}"),
         ("Sortino Ratio", f"{r.sortino_ratio:.2f}"),
@@ -31,8 +31,8 @@ def build_metrics_df(results: BacktestResults) -> pd.DataFrame:
         ("Total Trades", r.total_trades),
         ("Winning Trades", r.winning_trades),
         ("Losing Trades", r.losing_trades),
-        ("Avg Win", f"${r.avg_win:,.0f}"),
-        ("Avg Loss", f"${r.avg_loss:,.0f}"),
+        ("Avg Win", dollars(r.avg_win)),
+        ("Avg Loss", dollars(r.avg_loss)),
         ("Avg Trade Duration (min)", f"{r.avg_trade_duration_min:.0f}"),
     ]
     return pd.DataFrame(rows, columns=["Metric", "Value"]).set_index("Metric")

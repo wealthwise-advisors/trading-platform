@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
+import { money, signedMoney } from "@/lib/money"
 import { SchwabAuthWidget } from "@/components/SchwabAuthWidget"
 import { SymbolOption } from "@/components/SymbolOption"
 import { InstrumentPicker } from "@/components/InstrumentPicker"
@@ -2549,7 +2550,7 @@ export function ReplayPage() {
             <StatTile
               Icon={Wallet}
               label="Portfolio (ROI)"
-              value={`$${portfolioValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+              value={money(portfolioValue, 0)}
               delta={`${roiPct >= 0 ? "+" : ""}${roiPct.toFixed(2)}%`}
               deltaTone={roiPct >= 0 ? "good" : "bad"}
               tone={portfolioValue >= initialCapital ? "good" : "bad"}
@@ -2558,7 +2559,7 @@ export function ReplayPage() {
             <StatTile
               Icon={Coins}
               label="Total P&L"
-              value={`${totalPnl >= 0 ? "+" : ""}$${totalPnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+              value={signedMoney(totalPnl, 0)}
               delta={initialCapital > 0
                 ? `${totalPnl >= 0 ? "+" : ""}${((totalPnl / initialCapital) * 100).toFixed(2)}%`
                 : undefined}
@@ -2577,14 +2578,14 @@ export function ReplayPage() {
             <StatTile
               Icon={ArrowUpRight}
               label="Avg Win"
-              value={`$${avgWin.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+              value={money(avgWin)}
               tone="good"
               spark={winSeries}
             />
             <StatTile
               Icon={ArrowDownRight}
               label="Avg Loss"
-              value={`$${avgLoss.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+              value={money(avgLoss)}
               tone="bad"
               spark={lossSeries}
             />

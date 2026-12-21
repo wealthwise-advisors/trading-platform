@@ -18,6 +18,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api } from "@/lib/api"
+import { money } from "@/lib/money"
 import { riskReward } from "@/lib/riskReward"
 import type { LiveStatus, OrderTicket, PaperOrderType, WorkingOrder } from "@/lib/types"
 import { useConfigStore } from "@/store/configStore"
@@ -27,7 +28,6 @@ import type { useLiveSession } from "./useLiveSession"
 type Session = ReturnType<typeof useLiveSession>
 
 const num = (s: string) => (s.trim() === "" ? undefined : Number(s))
-const money = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
 const TYPE_LABEL: Record<PaperOrderType, string> = { MARKET: "Market", LIMIT: "Limit", STOP: "Stop", STOP_LIMIT: "Stop limit" }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {

@@ -201,3 +201,10 @@ def test_an_empty_cell_is_blank_in_word_and_pdf_not_the_word_none():
     assert [[c.text for c in r.cells] for r in table.rows] == [
         ["Row", "Leg", "RSI", "At"], ["first", "", "", ""], ["second", "ii", "51.25", "2008-03-17 09:30:00"]]
     assert formats._cells(df).values.tolist()[0] == ["first", "", "", ""]     # the PDF draws these same cells
+
+
+def test_a_loss_is_written_minus_dollar_not_dollar_minus():
+    """The reports printed "$-758" (2026-12-22)."""
+    assert serializers.dollars(-758.4) == "-$758"
+    assert serializers.dollars(1200, sign=True) == "+$1,200"
+    assert serializers.dollars(99242) == "$99,242"

@@ -1,6 +1,7 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
+import { money } from "@/lib/money"
 import { shiftTimes, useZoneOffset } from "@/lib/sessionZone"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
@@ -84,13 +85,6 @@ function ChartLoading() {
 }
 
 /**
- * Signed dollars, with the minus BEFORE the symbol: -$18.60, not $-18.60.
- *
- * `avg_loss` is the mean of every P&L at or below zero (see
- * src/backtesting/metrics.py), so it arrives negative and a naive `$${n}`
- * prints the sign in the middle of the number.
- */
-/**
  * A price move, for the Avg Win / Avg Loss pair.
  *
  * null means there were no trades on that side to average -- not a move of
@@ -99,11 +93,6 @@ function ChartLoading() {
  */
 const points = (n: number | null | undefined) =>
   n == null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(1)} pts`
-
-const money = (n: number) =>
-  `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
-  })}`
 
 
 export function ResultsPage() {

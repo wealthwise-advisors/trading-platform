@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react"
 import { ClipboardList, Inbox } from "lucide-react"
 
 import type { EquityPoint, TradeRecord } from "@/lib/types"
+import { money, signedMoney } from "@/lib/money"
 
 /* ── shared formatting ─────────────────────────────────────────────────── */
 
@@ -31,18 +32,6 @@ const LOSS = "text-red-900 dark:text-red-400"
 function fmtTime(iso: string | null) {
   if (!iso) return "—"
   return iso.replace("T", " ").slice(0, 16)
-}
-
-function money(n: number, dp = 2) {
-  return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, {
-    minimumFractionDigits: dp, maximumFractionDigits: dp,
-  })}`
-}
-
-function signedMoney(n: number, dp = 2) {
-  return `${n >= 0 ? "+" : "-"}$${Math.abs(n).toLocaleString(undefined, {
-    minimumFractionDigits: dp, maximumFractionDigits: dp,
-  })}`
 }
 
 /** An empty panel says which action fills it. A bare "no data" leaves the

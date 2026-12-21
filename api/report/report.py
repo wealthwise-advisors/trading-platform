@@ -20,7 +20,7 @@ from plotly.subplots import make_subplots
 import plotly.io as pio
 
 from src.backtesting.results import BacktestResults
-from api.serializers import profit_factor_label
+from api.serializers import dollars, profit_factor_label
 from src.analysis.indicators import calc_rsi as _calc_rsi, calc_stochrsi as _calc_stochrsi
 
 from datetime import time as time_type
@@ -306,7 +306,7 @@ def _candlestick_chart(results: BacktestResults, zz_deviation: float = 0.0010,
             marker=dict(symbol="x-thin", size=12, color=ec,
                         line=dict(color=ec, width=2)),
             name="Exit",
-            customdata=[(f"${t.pnl:+,.0f}", t.direction) for t in exits],
+            customdata=[(dollars(t.pnl, sign=True), t.direction) for t in exits],
             hovertemplate="<b>EXIT %{customdata[1]}</b><br>%{x}<br>@ %{y:.2f}<br>P&L %{customdata[0]}<extra></extra>",
         ), row=1, col=1)
 
@@ -1185,8 +1185,8 @@ def generate_html_report(results: BacktestResults, output_path: str | None = Non
 
     cards = [
         _metric_card("Total Return",  f"{r.total_return_pct:+.1f}%",  r.total_return_pct >= 0),
-        _metric_card("Total P&L",     f"${r.total_pnl:+,.0f}",        r.total_pnl >= 0),
-        _metric_card("Final Capital", f"${r.final_capital:,.0f}"),
+        _metric_card("Total P&L",     dollars(r.total_pnl, sign=True),        r.total_pnl >= 0),
+        _metric_card("Final Capital", dollars(r.final_capital)),
         _metric_card("Sharpe Ratio",  f"{r.sharpe_ratio:.2f}",         r.sharpe_ratio >= 1),
         _metric_card("Max Drawdown",  f"{r.max_drawdown_pct:.1f}%",    False),
         _metric_card("Win Rate",      f"{r.win_rate:.0f}%",            r.win_rate >= 50),
@@ -1194,8 +1194,8 @@ def generate_html_report(results: BacktestResults, output_path: str | None = Non
         # which is exactly right for unbounded and undefined respectively.
         _metric_card("Profit Factor", profit_factor_label(r.profit_factor), r.profit_factor >= 1.5),
         _metric_card("Total Trades",  str(r.total_trades)),
-        _metric_card("Avg Win",       f"${r.avg_win:,.0f}",            True),
-        _metric_card("Avg Loss",      f"${r.avg_loss:,.0f}",           False),
+        _metric_card("Avg Win",       dollars(r.avg_win),            True),
+        _metric_card("Avg Loss",      dollars(r.avg_loss),           False),
         _metric_card("Sortino Ratio", f"{r.sortino_ratio:.2f}",        r.sortino_ratio >= 1),
         _metric_card("Avg Duration",  f"{r.avg_trade_duration_min:.0f} min"),
     ]
@@ -1216,7 +1216,7 @@ def generate_html_report(results: BacktestResults, output_path: str | None = Non
             f"<td>{exit_time_str}</td>"
             f"<td>{exit_price_str}</td>"
             f"<td>{dur}</td>"
-            f"<td class='{pnl_cls}'>${t.pnl:+,.0f}</td>"
+            f"<td class='{pnl_cls}'>{dollars(t.pnl, sign=True)}</td>"
             f"</tr>"
         )
 

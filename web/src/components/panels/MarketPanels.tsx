@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Activity, BarChart3, Bell, Plus, Star, Wallet, X } from "lucide-react"
 
 import { api } from "@/lib/api"
+import { money, signedMoney } from "@/lib/money"
 import { useConfigStore } from "@/store/configStore"
 import type { BacktestSummary, Quote } from "@/lib/types"
 import { GOOD, CRITICAL } from "@/components/cards/StatCard"
@@ -317,10 +318,6 @@ export function MarketSummaryPanel() {
 
 /** Every row is a field of the summary — nothing here is derived twice. */
 export function TradeStatsPanel({ s }: { s: BacktestSummary | null }) {
-  const money = (n: number) =>
-    `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, {
-      minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-
   if (!s) {
     return (
       <Panel icon={<Activity className="h-4 w-4" />} title="Trade Statistics">
@@ -428,10 +425,6 @@ export function AccountSummaryPanel({ s, openPositions }: {
   s: BacktestSummary | null
   openPositions: number
 }) {
-  const money = (n: number) =>
-    `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, {
-      minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-
   if (!s) {
     return (
       <Panel icon={<Wallet className="h-4 w-4" />} title="Account Summary">
@@ -448,8 +441,7 @@ export function AccountSummaryPanel({ s, openPositions }: {
     ["Account Balance", money(balance)],
     ["Realized P&L",
       <span style={{ color: pnl === 0 ? undefined : pnl > 0 ? GOOD : CRITICAL }}>
-        {`${pnl >= 0 ? "+" : "-"}$${Math.abs(pnl).toLocaleString(undefined, {
-          minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+        {signedMoney(pnl)}
       </span>],
     // Flat book: equity IS the balance, exactly. Open book: the open P&L is
     // in points on the Positions panel and needs the multiplier to become

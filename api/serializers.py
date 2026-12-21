@@ -42,6 +42,11 @@ def _safe(x):
     return x
 
 
+def dollars(value: float, sign: bool = False) -> str:
+    """Whole dollars with the sign before the symbol: -$758, not $-758. `sign` adds a plus to a gain."""
+    return f"{'-' if value < 0 else '+' if sign else ''}${abs(value):,.0f}"
+
+
 def profit_factor_label(value: float, *, unicode: bool = True) -> str:
     """Profit factor as text, for a report rather than for JSON.
 
