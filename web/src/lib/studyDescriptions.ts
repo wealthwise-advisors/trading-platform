@@ -31,7 +31,6 @@ export const STUDY_DESCRIPTIONS: Record<string, string> = {
   keylevels: "Levels everyone watches: the previous day's high and low, the week's open, and the overnight high and low (6 PM to 9:30 AM ET, before the market opens). Solid until price reaches it, then dotted, with the time it was reached. A day runs 6 PM to 6 PM ET.",
   trend: "A table in Chart Values: on 1m, 5m, 15m, 30m and 1h, the order of EMA 9 / 20 / 50, RSI 13 (green over 60, red under 40), price against VWAP and the last 10 Leg point. It reads the candles closed by the one under the cursor.",
   boxes: "Each finished trade of this run as a box from its entry to its exit: green when it won points, red when it lost them.",
-  legs: "Every 10 Leg leg with its own volume profile: the longer a bar, the more was traded at that price. The yellow line is the price with the most volume, its POC. Blue legs go up, pink ones down. A wide leg also says its volume, whether buyers or sellers were ahead and by how many contracts, and that price.",
   // Market Grid
   volume: "Volume, its average over the VolumeAvg length, and buyers / sellers for each timeframe's newest bar.",
   swing: "Each timeframe's newest swing and its levels, counted with the same deviations as the chart.",
