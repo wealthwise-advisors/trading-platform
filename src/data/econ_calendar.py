@@ -8,6 +8,9 @@
          config/credentials.yaml (git-ignored) sets calendar.bls_contact (an address BLS may write to);
          without one the calendar says BLS was skipped and why.
   manual anything else, added by hand
+  history  2008-2024, econ_history.csv beside this file: the sites above list only recent years. Dates from
+         the St. Louis Fed's record of release dates (alfred.stlouisfed.org) and the Fed's historical
+         meeting pages, scheduled releases only; checked against the volume of ES in that minute.
 
 Dates and times only: official schedules carry no forecasts or actual values. Times are
 stored as Eastern wall-clock, like every bar in the app. A source that fails, or whose
@@ -15,11 +18,14 @@ page changed shape (a parser that finds nothing raises), keeps its last good eve
 """
 from __future__ import annotations
 
+import csv
+import functools
 import html
 import logging
 import re
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -195,6 +201,14 @@ def _store(source: str, events: list[dict], fetched_at: str) -> None:
         conn.close()
 
 
+@functools.lru_cache(maxsize=1)
+def _history() -> list[dict]:
+    """Past releases, oldest first. shortcut: the Fed's meetings of 2021 on come from its live page, which drops
+    old years in time; add them to the file when it does."""
+    with open(Path(__file__).with_name("econ_history.csv"), encoding="utf-8", newline="") as f:
+        return [{"uid": f"history-{r['at']}-{r['title']}", "source": "history", **r, "note": ""} for r in csv.DictReader(f)]
+
+
 def events_between(start: datetime, end: datetime, impact: str | None = None) -> list[dict]:
     conn = connect()
     try:
@@ -203,7 +217,8 @@ def events_between(start: datetime, end: datetime, impact: str | None = None) ->
         if impact:
             sql += " AND impact = ?"
             args.append(impact)
-        return [dict(r) for r in conn.execute(sql + " ORDER BY event_time", args)]
+        past = [dict(e) for e in _history() if args[0] <= e["at"] <= args[1] and impact in (None, e["impact"])]
+        return sorted(past + [dict(r) for r in conn.execute(sql, args)], key=lambda e: e["at"])
     finally:
         conn.close()
 

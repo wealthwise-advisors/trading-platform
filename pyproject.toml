@@ -84,6 +84,8 @@ exclude = ["*.__pycache__", "*.__pycache__.*"]
 # is not installed by default, so the package would import and then fail on the
 # first connect() -- a later and more confusing failure than a missing module.
 db = ["*.sql"]
+# The past economic releases, read by src/data/econ_calendar.py.
+"src.data" = ["econ_history.csv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

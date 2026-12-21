@@ -135,3 +135,17 @@ def test_bls_feed_with_its_us_eastern_zone_name():
     assert cpi["at"] == datetime(2025, 1, 15, 8, 30) and cpi["impact"] == "high"
     assert any(e["title"] == "Employment Situation" and e["impact"] == "high" for e in ev)
     assert not any(e["title"].startswith("BLS.gov") for e in ev)       # the calendar's own name
+
+
+def test_past_years_have_their_releases_in_order_and_at_their_real_minute():
+    # Before 2021 the calendar was empty: old charts showed no news, and the CVD Cluster's "no trade around big news" rule
+    # had nothing to go by (found by the 2008-2026 check, 2026-12-22).
+    high = cal.events_between(datetime(2008, 1, 1), datetime(2020, 12, 31, 23, 59), impact="high")
+    assert [e["at"] for e in high] == sorted(e["at"] for e in high)
+    for year in range(2008, 2021):
+        for title in ("Employment Situation", "Consumer Price Index", "Producer Price Index"):
+            assert sum(e["title"] == title and e["at"].startswith(str(year)) for e in high) == 12, (title, year)
+    at = {(e["title"], e["at"]) for e in high}
+    assert ("Consumer Price Index", "2008-02-20T08:30") in at and ("Consumer Price Index", "2008-02-15T08:30") not in at   # a revision
+    # the statement's own time over the years: 2:15 PM, 12:30 PM before a press conference, 2:00 PM
+    assert {("FOMC statement", "2008-12-16T14:15"), ("FOMC statement", "2012-09-13T12:30"), ("FOMC statement", "2013-09-18T14:00")} <= at

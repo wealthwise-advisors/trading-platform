@@ -62,6 +62,9 @@ commits — this is the first release with a formal changelog process.
   or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
   and no longer follow the Volume Profile's settings. Style sets the colours
   and opacity. The Composite is back in the Indicators list.
+- **Economic events back to 2008, 2026-12-22.** CPI, jobs, PPI, GDP, PCE, Fed statements and the medium
+  releases of 2008-2024 (1,880), each checked against the volume in its minute. Old charts now show their
+  news, and the CVD Cluster takes no trade around it on those years too.
 - **CVD Divergences tab faster, 2026-12-21.** The CVD Cluster and the Market Grid no longer work out
   3 Leg points they never read: 27 s became 4 s on 19 Oct 2022, with the same clusters.
 - **3 Leg lines, 2026-12-21.** In a chart's open last leg, two falls (or rises) with a higher bounce
