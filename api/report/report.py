@@ -788,7 +788,7 @@ def _pnl_hist(results: BacktestResults) -> go.Figure:
     fig = go.Figure(go.Histogram(
         x=pnls, nbinsx=25,
         marker_color=[_G if p >= 0 else _R for p in pnls],
-        hovertemplate="P&L: $%{x:.0f}<br>Count: %{y}<extra></extra>",
+        hovertemplate="P&L: %{x:$,.0f}<br>Count: %{y}<extra></extra>",
     ))
     fig.add_vline(x=0, line=dict(color="white", dash="dash", width=1))
     fig.update_layout(

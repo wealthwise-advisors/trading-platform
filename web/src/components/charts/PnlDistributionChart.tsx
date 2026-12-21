@@ -47,7 +47,7 @@ export function PnlDistributionChart({ trades }: { trades: TradeRecord[] }) {
     {
       type: "bar", x: centers, y: counts, marker: { color: colors },
       width: binWidth * 0.95, name: "Trade P&L",
-      hovertemplate: "P&L: $%{x:.0f}<br>Count: %{y}<extra></extra>",
+      hovertemplate: "P&L: %{x:$,.0f}<br>Count: %{y}<extra></extra>",
     } as unknown as Data,
   ]
 

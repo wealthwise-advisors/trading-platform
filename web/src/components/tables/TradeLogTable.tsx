@@ -1,4 +1,5 @@
 import type { TradeRecord } from "@/lib/types"
+import { signedMoney } from "@/lib/money"
 
 function fmtTime(iso: string | null) {
   if (!iso) return "—"
@@ -49,7 +50,7 @@ export function TradeLogTable({ trades }: { trades: TradeRecord[] }) {
                 <td className="p-2 text-right">{t.exit_price?.toFixed(2) ?? "—"}</td>
                 <td className="p-2 text-right">{t.duration_min ? `${t.duration_min.toFixed(0)}m` : "—"}</td>
                 <td className={`p-2 text-right font-semibold ${t.pnl >= 0 ? "text-green-900 dark:text-green-400" : "text-red-900 dark:text-red-400"}`}>
-                  {t.pnl >= 0 ? "+" : ""}${t.pnl.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  {signedMoney(t.pnl, 0)}
                 </td>
                 <td className="p-2 text-right">
                   {t.quality_score != null ? `${t.quality_score.toFixed(0)} (${t.quality_grade})` : "—"}

@@ -163,7 +163,7 @@ commits — this is the first release with a formal changelog process.
   Exit / Now tags sit on opposite sides of their lines.
 ### Fixed
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
-- **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the chart's exit hover,
+- **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
 - **Price alerts, 2026-12-22.** The header's bell opens the list of alerts, each with its own remove; it did
   nothing with none set. A new alert shows in the side panel at once, and a removed one leaves the chart at once.
