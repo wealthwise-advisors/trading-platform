@@ -62,6 +62,8 @@ commits — this is the first release with a formal changelog process.
   or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
   and no longer follow the Volume Profile's settings. Style sets the colours,
   width, opacity and tags. The Composite is back in the Indicators list.
+- **Vite 8.3.8, 2026-12-21.** Security update of the development server (Dependabot alert 638,
+  fixed from 8.3.7); held to 8.3.x.
 - **A formula for every value, 2026-12-21.** Each study's settings list its values, each with
   an ⓘ of its own holding the standard formula (Macro POC, Macro VAH and Macro VAL are three);
   a changed length, level or timeframe changes the text at once. The studies that had no
