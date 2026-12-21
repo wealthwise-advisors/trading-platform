@@ -12,11 +12,12 @@
  * filename are all unchanged.
  */
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type MouseEvent as ClickEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
 import type { ChartExportSettings } from "@/lib/chartExportSettings"
 import { useZoneOffset } from "@/lib/sessionZone"
+import { download } from "@/lib/download"
 import { ChevronDown, Download } from "lucide-react"
 
 const REPORT_FORMATS = [
@@ -31,6 +32,9 @@ export function ExportReportButton({
   backtestId, chartSettings,
 }: { backtestId: string; chartSettings: ChartExportSettings }) {
   const [open, setOpen] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  // The file, or the server's reason on the page: a plain link saved an error as a file.
+  const get = (e: ClickEvent<HTMLAnchorElement>) => { e.preventDefault(); setRefused(null); void download(e.currentTarget.href).then(setRefused) }
   const box = useRef<HTMLDivElement>(null)
   // The report prints its times in the same zone as the chart.
   const tz = useZoneOffset((z) => z.offset)
@@ -48,7 +52,7 @@ export function ExportReportButton({
       {/* The default. HTML is the full report with the charts drawn in it, and
           it is what the other four are variations on. */}
       <Button asChild size="sm" variant="default" className="rounded-r-none">
-        <a href={api.reportUrl(backtestId, "html", chartSettings, tz)} download>
+        <a href={api.reportUrl(backtestId, "html", chartSettings, tz)} download onClick={get}>
           <Download className="h-3.5 w-3.5" aria-hidden /> Export Report
         </a>
       </Button>
@@ -65,6 +69,10 @@ export function ExportReportButton({
         <ChevronDown className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">Other report formats</span>
       </Button>
+      {refused && (
+        <p role="alert" className="absolute right-0 top-9 z-50 w-72 rounded-lg border border-[color:var(--hairline-mid)] bg-[var(--surface-1)] p-2 text-xs text-destructive shadow-xl"
+           onClick={() => setRefused(null)}>{refused}</p>
+      )}
       {open && (
         <div role="menu"
              className="absolute right-0 top-9 z-50 w-40 overflow-hidden rounded-lg
@@ -75,7 +83,7 @@ export function ExportReportButton({
               role="menuitem"
               href={api.reportUrl(backtestId, f.id, chartSettings, tz)}
               download
-              onClick={() => setOpen(false)}
+              onClick={(e) => { setOpen(false); get(e) }}
               className="block px-3 py-1.5 text-xs text-foreground hover:bg-[color:var(--raise-3)]"
             >
               {f.label}

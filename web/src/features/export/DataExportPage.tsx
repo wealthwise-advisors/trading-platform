@@ -13,6 +13,7 @@ import { emaDeltaFor } from "@/lib/emaCluster"
 import { useStudySettings } from "@/store/studySettingsStore"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
 import { CopyButton } from "@/components/ui/copy-button"
+import { download } from "@/lib/download"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { DateField } from "@/components/ui/date-field"
@@ -46,6 +47,8 @@ export function DataExportPage() {
   const [startDate, setStartDate] = useState(start)
   const [endDate, setEndDate] = useState(end)
   const [dataSource, setDataSource] = useState("synthetic")
+  const [busy, setBusy] = useState<string | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
   // The sidebar's session hours, swing settings and "Times in" zone, so the file matches the chart.
   const session24h = useConfigStore((s) => s.session24h)
   const sessionStart = useConfigStore((s) => s.sessionStart)
@@ -172,15 +175,20 @@ export function DataExportPage() {
                 <Button key={f.id} asChild variant="secondary">
                   <a
                     href={api.dataExportUrl({ symbol, timeframe, start: startDate, end: endDate, dataSource, format: f.id }, chart)}
-                    download
+                    download aria-busy={busy === f.id}
+                    onClick={(e) => {
+                      e.preventDefault(); setRefused(null); setBusy(f.id)
+                      void download(e.currentTarget.href).then((why) => { setRefused(why); setBusy(null) })
+                    }}
                   >
-                    {f.icon} {f.label}
+                    {f.icon} {busy === f.id ? "Preparing…" : f.label}
                   </a>
                 </Button>
               )
             ))}
           </div>
           {!valid && <p className="text-xs text-muted-foreground mt-2">Fill in every field above to enable downloads.</p>}
+          {refused && <p role="alert" className="text-xs text-destructive mt-2">{refused}</p>}
         </CardContent>
       </Card>
 

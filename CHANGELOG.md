@@ -173,6 +173,8 @@ commits — this is the first release with a formal changelog process.
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
+- **Export Data and Export Report, 2026-12-22.** When the server refuses (no candles on those days, an expired run),
+  the page says why; the download used to save the error as a file named export.json.
 - **Live Delta and CVD, 2026-12-22.** On a live chart of 3m and up, each new candle's Delta was estimated from
   the whole candle instead of added up from its minutes, so Delta and CVD differed from the same chart loaded
   afresh (-3,777 against -351 on /ES, 21 Dec 15:10). With RTH hours the minutes are now cut to the session before
