@@ -1226,12 +1226,13 @@ def _closed_through_at_end(big: list[dict], c: np.ndarray) -> bool:
 
 def calc_swing_count(
     high: pd.Series, low: pd.Series, close: pd.Series,
-    dev_10: float = 0.0010, dev_3: float = 0.0005, open_: pd.Series | None = None,
+    dev_10: float = 0.0010, dev_3: float | None = 0.0005, open_: pd.Series | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Big (10 Leg) and small (3 Leg) counts as two frames with columns
     [price, type, swing, sub, label], the shape the chart already reads.
     `swing` is the run number of the big count: one run per direction.
+    dev_3=None leaves the small count out, for a caller that reads only the big one.
     """
     # shortcut: without an open, the previous close stands in for it (candle colour
     # = up/down from the last close); every real chart passes the open.
@@ -1252,7 +1253,7 @@ def calc_swing_count(
     kept = _drop_small_pair(big, dev_10)
     if len(kept) < len(big):      # the swing is judged again without them: it may have ended only through that even point
         big = _big_points([_Pt(p["pos"], p["kind"], p["price"]) for p in kept], h, lo_, c)
-    small = _small_points(big, open_, high, low, close, dev_3)
+    small = [] if dev_3 is None else _small_points(big, open_, high, low, close, dev_3)
     zz10 = _frame(big, high.index, lambda p: p["seq"])
     small.sort(key=lambda d: d["pos"])
     zz3 = _frame(small, high.index, lambda p: p["seq"])

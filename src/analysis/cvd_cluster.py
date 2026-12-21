@@ -53,7 +53,7 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
         x = frames[n].iloc[:k]
         key = (x.index[0], n, k, float(x["close"].iloc[-1]), dev_10, dev_3)
         if key not in cache:
-            zz = calc_swing_count(x["high"], x["low"], x["close"], dev_10=dev_10, dev_3=dev_3, open_=x["open"])[0]
+            zz = calc_swing_count(x["high"], x["low"], x["close"], dev_10=dev_10, dev_3=None, open_=x["open"])[0]
             found: dict[str, list] = {"L": [], "H": []}
             for t, g in zz.groupby("type") if len(zz) else ():
                 at = [(i, float(p), float(cvd.asof(i + _min(n - 1)))) for i, p in zip(g.index, g["price"], strict=True)]

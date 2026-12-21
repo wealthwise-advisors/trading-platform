@@ -62,6 +62,8 @@ commits — this is the first release with a formal changelog process.
   or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
   and no longer follow the Volume Profile's settings. Style sets the colours
   and opacity. The Composite is back in the Indicators list.
+- **CVD Divergences tab faster, 2026-12-21.** The CVD Cluster and the Market Grid no longer work out
+  3 Leg points they never read: 27 s became 4 s on 19 Oct 2022, with the same clusters.
 - **3 Leg lines, 2026-12-21.** In a chart's open last leg, two falls (or rises) with a higher bounce
   between them are no longer joined into one 3 Leg line: the five-wave rule is judged on the waves
   themselves, not on lines already joined (3 Jul 2008 10m; 15-year check).

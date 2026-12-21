@@ -40,7 +40,7 @@ class Day:
         key = ("swings", self.m.index[0], i, float(self.m["close"].iloc[i]), self.dev)
         if key not in self._zz:
             x = self.m.iloc[:i + 1]
-            self._zz[key] = calc_swing_count(x["high"], x["low"], x["close"], dev_10=self.dev[0], dev_3=self.dev[1], open_=x["open"])[0]
+            self._zz[key] = calc_swing_count(x["high"], x["low"], x["close"], dev_10=self.dev[0], dev_3=None, open_=x["open"])[0]
         return self._zz[key]
 
     def quick(self, i: int, buy: bool) -> list[dict]:

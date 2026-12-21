@@ -693,7 +693,7 @@ class MultiReplaySession:
             if closed.empty:
                 continue
             zz10, _ = calc_swing_count(closed["high"], closed["low"], closed["close"],
-                                       dev_10=self.zigzag_devs[0], dev_3=self.zigzag_devs[1], open_=closed["open"])
+                                       dev_10=self.zigzag_devs[0], dev_3=None, open_=closed["open"])
             stretch = current_swing_stretch(zz10, closed.index[-1])
             if stretch:
                 # The newest 10 Leg points, for the grid's CVD Divergence column (sir, 2026-11-26).

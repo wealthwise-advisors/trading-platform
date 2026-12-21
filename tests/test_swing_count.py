@@ -2054,3 +2054,12 @@ def test_two_falls_with_a_higher_bounce_between_them_are_not_one_line():
                       index=pd.date_range("2008-07-03 08:50", periods=len(JUL3_2008_10M), freq="10min"))
     _, zz3 = calc_swing_count(df["high"], df["low"], df["close"], dev_10=0.0010, dev_3=0.0005, open_=df["open"])
     assert list(zip(zz3["price"], zz3["label"], strict=True))[-4:] == [(1376.25, "vi"), (1372.75, "vii"), (1374.0, "viii"), (1372.75, "ix")]
+
+
+def test_the_big_count_alone_is_the_same_big_count():
+    # The CVD Cluster and the Market Grid read only the 10 Leg points: leaving the 3 Leg out must not move one.
+    df = pd.DataFrame(APR9_2025_5M_RTH, columns=["open", "high", "low", "close"],
+                      index=pd.date_range("2025-04-09 09:30", periods=len(APR9_2025_5M_RTH), freq="5min"))
+    both, alone = (calc_swing_count(df["high"], df["low"], df["close"], dev_3=d, open_=df["open"]) for d in (0.0005, None))
+    assert len(both[1]) and not len(alone[1])
+    pd.testing.assert_frame_equal(both[0], alone[0])
