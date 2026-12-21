@@ -4,6 +4,7 @@
  * match on the chart. Scans can be saved (they travel with the account's settings) and
  * re-run on a timer.
  */
+import { shiftTimes, useZoneOffset } from "@/lib/sessionZone"
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 
@@ -67,6 +68,7 @@ function ConditionEditor({ value, onChange }: { value: ScanCondition; onChange: 
 }
 
 export function ScannerPage() {
+  const zone = useZoneOffset((z) => z.offset)   // the bar's time as the chart shows it; daily bars have none
   const dataSource = useConfigStore((s) => s.dataSource)
   const setField = useConfigStore((s) => s.setField)
   const goTo = useConfigStore((s) => s.goTo)
@@ -206,7 +208,7 @@ export function ScannerPage() {
                 <td className="py-1 font-semibold">{r.symbol}</td>
                 <td className={r.matched ? "font-bold text-[var(--gain)]" : "text-muted-foreground"}>{r.matched ? "Match" : r.error ? "No data" : "No"}</td>
                 <td className="text-right">{r.last?.toFixed(2) ?? ""}</td>
-                <td className="pl-4 text-muted-foreground">{r.bar_time?.slice(5, 16).replace("T", " ") ?? r.error}</td>
+                <td className="pl-4 text-muted-foreground">{(r.bar_time && shiftTimes(r.bar_time, /d$|w$|mo$/i.test(timeframe) ? 0 : zone))?.slice(5, 16).replace("T", " ") ?? r.error}</td>
                 {conditions.map((_, i) => { const v = r.values[i]; return (
                   <td key={i} className="text-right" style={{ color: v ? (v.met ? "var(--gain)" : undefined) : undefined }}>
                     {v ? (v.value == null ? "n/a" : v.value.toFixed(2)) + (v.met ? " met" : "") : ""}</td>) })}

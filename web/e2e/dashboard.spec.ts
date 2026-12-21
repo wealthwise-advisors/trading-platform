@@ -977,6 +977,23 @@ test("Backtest Session Hours: one-click Globex and RTH, shown in the chosen zone
   await expect(rth).toContainText("9:30 AM – 4:00 PM")
 })
 
+test("the Trade Log tells the time in the chart's zone", async ({ browser }) => {
+  // On Central the chart moved an hour and the Trade Log did not (2026-12-22): a trade read 19:42 and stood at 18:42.
+  const own = await browser.newPage()
+  await openApp(own)
+  await runBacktest(own)
+  await own.getByRole("tab", { name: "Trade Log" }).click()
+  const entry = async () => new Date((await own.locator("table tbody tr").first().locator("td").nth(2).innerText()).replace(" ", "T")).getTime()
+  const eastern = await entry()
+  await own.getByRole("button", { name: "times in CT" }).click()
+  await expect.poll(entry).toBe(eastern - 3_600_000)
+  await own.getByRole("button", { name: "times in ET" }).click()
+  await expect.poll(entry).toBe(eastern)
+  // Saved before the page closes, or the next test starts on Central.
+  await expect.poll(async () => (await (await own.request.get("/api/account/settings")).json()).settings.zone).not.toBe("-60")
+  await own.close()
+})
+
 test("Studies window: the last study (CVD Divergence) can be reached, and opens its page", async ({ page }) => {
   // User, 2026-11-27: the list stopped at VolumeAvg; now a window with its own scrolling list.
   await page.setViewportSize({ width: 1400, height: 800 })

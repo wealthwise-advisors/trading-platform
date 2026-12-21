@@ -62,6 +62,9 @@ commits — this is the first release with a formal changelog process.
   or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
   and no longer follow the Volume Profile's settings. Style sets the colours
   and opacity. The Composite is back in the Indicators list.
+- **One time zone everywhere, 2026-12-22.** With the chart on Central, Mountain or Pacific the tabs under it
+  (Trade Log, Positions, Orders, Order History, Equity Curve, Balance, Journal, patterns, Elliott Wave) and the
+  Scanner still read Eastern. They now follow the chart's zone.
 - **Economic events back to 2008, 2026-12-22.** CPI, jobs, PPI, GDP, PCE, Fed statements and the medium
   releases of 2008-2024 (1,880), each checked against the volume in its minute. Old charts now show their
   news, and the CVD Cluster takes no trade around it on those years too.

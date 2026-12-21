@@ -1,6 +1,7 @@
 import { useIsMutating, useMutationState, useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "@/lib/api"
+import { shiftTimes, useZoneOffset } from "@/lib/sessionZone"
 import { useConfigStore } from "@/store/configStore"
 import { useLayoutStore } from "@/store/layoutStore"
 import { StatCard, ACCENTS, GOOD, CRITICAL, NEUTRAL } from "@/components/cards/StatCard"
@@ -282,6 +283,16 @@ export function ResultsPage() {
   }, [waiting, backtestId, anyError])
 
   // First run: the dial stands alone. A re-run (Run Backtest again, or a timeframe switch) lays it over the chart below.
+  // Every tab in the zone the chart is shown in, as CandlestickChart shifts its own: on Central the Trade Log still read
+  // Eastern, an hour off its trade on the chart (2026-12-22). Daily and larger candles have no clock time to move.
+  const zone = useZoneOffset((z) => z.offset), off = /^(1d|1w|1mo)$/i.test(summaryQ.data?.timeframe ?? "") ? 0 : zone
+  const trades = useMemo(() => shiftTimes(tradesQ.data ?? [], off), [tradesQ.data, off])
+  const equity = useMemo(() => shiftTimes(equityQ.data ?? [], off), [equityQ.data, off])
+  const candlePatterns = useMemo(() => shiftTimes(candlestickPatternsQ.data ?? [], off), [candlestickPatternsQ.data, off])
+  const chartPatterns = useMemo(() => shiftTimes(chartPatternsQ.data ?? [], off), [chartPatternsQ.data, off])
+  const waves = useMemo(() => shiftTimes(elliottWaveQ.data, off), [elliottWaveQ.data, off])
+  const waveBars = useMemo(() => shiftTimes(priceDataQ.data?.bars ?? [], off), [priceDataQ.data, off])
+
   if (running && !s) return <RunGauge stage="running" />
   // Before the first run: the dial at 0% (user, 2026-11-29: the "Configure your backtest" box removed).
   if (!backtestId) return <RunGauge stage="idle" />
@@ -291,8 +302,6 @@ export function ResultsPage() {
     return <div className="p-8 text-destructive">Error: {String(anyError)}</div>
   }
   if (!s) return <RunGauge stage="loading" />
-
-  const equity = equityQ.data ?? []
 
   /**
    * The mark for open positions: the close of the last bar the chart drew.
@@ -513,7 +522,7 @@ export function ResultsPage() {
             </TabsContent>
             <TabsContent value="trades" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <TradeLogTable trades={tradesQ.data ?? []} />
+                <TradeLogTable trades={trades} />
               </Card>
             </TabsContent>
             {/* ── The reference's trading dock. Every figure on these five is
@@ -522,34 +531,34 @@ export function ResultsPage() {
                  Equity Curve, and no panel invents a fill or a balance. ── */}
             <TabsContent value="positions" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <PositionsTable trades={tradesQ.data ?? []} lastPrice={lastPrice} symbol={s?.symbol ?? ""} />
+                <PositionsTable trades={trades} lastPrice={lastPrice} symbol={s?.symbol ?? ""} />
               </Card>
             </TabsContent>
             <TabsContent value="orders" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <OrdersTable trades={tradesQ.data ?? []} symbol={s?.symbol ?? ""} />
+                <OrdersTable trades={trades} symbol={s?.symbol ?? ""} />
               </Card>
             </TabsContent>
             <TabsContent value="orderhistory" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <OrderHistoryTable trades={tradesQ.data ?? []} symbol={s?.symbol ?? ""} />
+                <OrderHistoryTable trades={trades} symbol={s?.symbol ?? ""} />
               </Card>
             </TabsContent>
             <TabsContent value="balance" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <BalanceHistoryTable equity={equityQ.data ?? []}
+                <BalanceHistoryTable equity={equity}
                                      initialCapital={s?.initial_capital ?? 0} />
               </Card>
             </TabsContent>
             <TabsContent value="journal" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <TradingJournalTable trades={tradesQ.data ?? []} backtestId={backtestId} />
+                <TradingJournalTable trades={trades} backtestId={backtestId} />
               </Card>
             </TabsContent>
             <TabsContent value="pnl" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
                 <Suspense fallback={<ChartLoading />}>
-                  <PnlDistributionChart trades={tradesQ.data ?? []} />
+                  <PnlDistributionChart trades={trades} />
                 </Suspense>
               </Card>
             </TabsContent>
@@ -560,7 +569,7 @@ export function ResultsPage() {
             </TabsContent>
             <TabsContent value="candles" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <CandlestickPatternsTable patterns={candlestickPatternsQ.data ?? []} />
+                <CandlestickPatternsTable patterns={candlePatterns} />
               </Card>
             </TabsContent>
             <TabsContent value="divergences" className="mt-0">
@@ -574,7 +583,7 @@ export function ResultsPage() {
             </TabsContent>
             <TabsContent value="chartpatterns" className="mt-0">
               <Card className="p-4 border border-[color:var(--hairline-soft)] w-full">
-                <ChartPatternsTable patterns={chartPatternsQ.data ?? []} />
+                <ChartPatternsTable patterns={chartPatterns} />
               </Card>
             </TabsContent>
             <TabsContent value="optimizer" className="mt-0">
@@ -601,8 +610,8 @@ export function ResultsPage() {
                       <ElliottWaveChart
                         symbol={s.symbol}
                         strategyName={s.strategy_name}
-                        bars={priceDataQ.data.bars}
-                        data={elliottWaveQ.data}
+                        bars={waveBars}
+                        data={waves}
                         isLoading={elliottWaveQ.isLoading}
                         error={elliottWaveQ.error}
                         scaleFilter={ewScale}
