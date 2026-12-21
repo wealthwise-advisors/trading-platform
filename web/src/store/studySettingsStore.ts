@@ -1,6 +1,7 @@
 // Every study's own settings, edited in the Studies panel (user, 2026-11-27: "all the
 // settings ... MFI settings ... CVD, CVD Divergence"). Defaults are what the chart drew
 // before, sir's and thinkorswim's values; remembered per browser.
+import type { CompositeOptions } from "@/lib/composite"
 import { create } from "zustand"
 
 /** A line's look: width in px and its dash. */
@@ -19,6 +20,12 @@ export interface OscSet { length: number; overbought: number; oversold: number; 
                           maColor: string; bbColor: string; divergence: boolean; precision: number }
 // TradingView's own colours for the MA and bands; off by default, so the chart is as it was.
 const OSC_EXTRAS = { source: "close", maType: "none", maLength: 14, bbMult: 2, maColor: "#ffeb3b", bbColor: "#4caf50", divergence: false, precision: -1 } as const
+
+/** The Composite (user, 2026-12-21: every group's formula, timeframes and look in its own tab). `Tfs` is a
+ *  comma-separated list, `Share` a group's part of Global in percent, `Avg` how its POC is averaged. */
+type GroupSet<K extends string> = Record<`${K}On`, boolean> & Record<`${K}Tfs` | `${K}Color`, string> & Record<`${K}Avg`, "equal" | "volume"> & Record<`${K}Share`, number>
+export type CompositeSet = { c: number; global: "tier" | "equal"; valueArea: number; rows: number; globalOn: boolean; globalColor: string
+                             outsideColor: string; opacity: number; width: number; tags: boolean } & GroupSet<"macro"> & GroupSet<"meso"> & GroupSet<"micro">
 
 export interface StudySettings {
   ema9: LineSet
@@ -46,7 +53,7 @@ export interface StudySettings {
   events: { medium: boolean }
   /** Sir's Composite (answers 2026-12-08): epsilon = c x ATR(14) 15m, c 0.15 / 0.20 / 0.25; Global
    *  tier-balanced 50 / 35 / 15 for the session, or the simple average of all 10 timeframes. */
-  composite: { c: number; global: "tier" | "equal" }
+  composite: CompositeSet
   /** VWAP's TradingView inputs and outputs (2026-12-20); the bands and line colours keep their own stores.
    *  bandMode "sd": bands at multiples of the standard deviation, "pct": at multiples of 1% of VWAP.
    *  fill: shade between each band pair at fillOpacity %. */
@@ -81,7 +88,11 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   div: { minStrength: 1.5, strongAbove: 3, swings: "10", regular: true, hidden: true,
          bull: "#22c55e", bear: "#ef4444" },
   events: { medium: true },
-  composite: { c: 0.2, global: "tier" },
+  composite: { c: 0.2, global: "tier", valueArea: 70, rows: 48,
+               macroOn: true, macroTfs: "1h,45m,30m", macroAvg: "equal", macroShare: 50, macroColor: "#fb923c",
+               mesoOn: true, mesoTfs: "25m,20m,15m,10m", mesoAvg: "equal", mesoShare: 35, mesoColor: "#22d3ee",
+               microOn: true, microTfs: "5m,3m,1m", microAvg: "equal", microShare: 15, microColor: "#84cc16",
+               globalOn: true, globalColor: "#facc15", outsideColor: "#64748b", opacity: 75, width: 72, tags: true },
   // As the chart drew VWAP before: shown on every timeframe, no shading, values in the legend.
   vwap: { hideDaily: false, offset: 0, bandMode: "sd", fill: false, fillColor: "#2962ff", fillOpacity: 8,
           precision: -1, priceLabel: false, statusValue: true },
@@ -138,3 +149,14 @@ export const useStudySettings = create<StudySettingsState>((set, get) => {
     importAll: (saved) => save(mergeSettings(saved)),
   }
 })
+
+/** The timeframes a Composite group can hold, biggest first. */
+export const COMPOSITE_TFS = ["1h", "45m", "30m", "25m", "20m", "15m", "10m", "5m", "3m", "1m"]
+/** The saved Composite as the calculation takes it. */
+export function compositeOptions(v: CompositeSet): Required<Pick<CompositeOptions, "c" | "globalWeighting" | "groups" | "averages" | "shares">> {
+  const list = (tfs: string) => COMPOSITE_TFS.filter((tf) => tfs.split(",").includes(tf))
+  return { c: v.c, globalWeighting: v.global,
+           groups: { macro: list(v.macroTfs), meso: list(v.mesoTfs), micro: list(v.microTfs) },
+           averages: { macro: v.macroAvg, meso: v.mesoAvg, micro: v.microAvg },
+           shares: { macro: v.macroShare, meso: v.mesoShare, micro: v.microShare } }
+}

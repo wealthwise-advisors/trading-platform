@@ -48,6 +48,16 @@ export interface CompositeOptions {
   c?: number
   tierWeighting?: "equal" | "volume"
   globalWeighting?: "equal" | "tier"
+  /** The user's own groups (Composite settings, 2026-12-21); sir's TIERS, average and 50 / 35 / 15 when left out. */
+  groups?: Record<TierName, readonly string[]>
+  averages?: Record<TierName, "equal" | "volume">
+  shares?: Record<TierName, number>
+}
+
+/** Shares that add up to one, whatever was typed. */
+export function shareOf(shares: Record<TierName, number> = TIER_BALANCE): Record<TierName, number> {
+  const sum = shares.macro + shares.meso + shares.micro
+  return sum > 0 ? { macro: shares.macro / sum, meso: shares.meso / sum, micro: shares.micro / sum } : TIER_BALANCE
 }
 
 export interface CompositeResult {
@@ -66,16 +76,6 @@ export interface CompositeResult {
 export const COMPOSITE_COLORS = { poc: "#facc15", anchor: "#3b82f6", overlap: "#c084fc",
                                   macro: "#fb923c", meso: "#22d3ee", micro: "#84cc16" }
 
-/** What each line is, for the key in the Composite settings. */
-export const COMPOSITE_KEY: { color: string; name: string; look: "dash" | "line" | "band" | "dot"; tfs: string }[] = [
-  { color: COMPOSITE_COLORS.poc, name: "Global POC", look: "dash", tfs: "all 10" },
-  { color: COMPOSITE_COLORS.macro, name: "Macro POC", look: "line", tfs: "1h · 45m · 30m" },
-  { color: COMPOSITE_COLORS.meso, name: "Meso POC", look: "line", tfs: "25m · 20m · 15m · 10m" },
-  { color: COMPOSITE_COLORS.micro, name: "Micro POC", look: "line", tfs: "5m · 3m · 1m" },
-  { color: COMPOSITE_COLORS.anchor, name: "Anchor zone", look: "band", tfs: "Macro ≈ Meso" },
-  { color: COMPOSITE_COLORS.overlap, name: "Value overlap", look: "dot", tfs: "Macro ∩ Meso ∩ Global VA" },
-]
-
 export const DEFAULT_C = 0.2
 /** Sir's optional tier-balanced Global: keeps 1m/5m noise from steering it. */
 export const TIER_BALANCE: Record<TierName, number> = { macro: 0.5, meso: 0.35, micro: 0.15 }
@@ -86,8 +86,8 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 const ok = (l: TfLevels | undefined): l is { poc: number; vah: number; val: number; pocVolume?: number | null } =>
   !!l && l.poc != null && l.vah != null && l.val != null
 
-function tier(levels: Record<string, TfLevels>, name: TierName, weighting: "equal" | "volume"): TierComposite | null {
-  const tfs = TIERS[name].filter((tf) => ok(levels[tf]))
+function tier(levels: Record<string, TfLevels>, group: readonly string[], weighting: "equal" | "volume"): TierComposite | null {
+  const tfs = group.filter((tf) => ok(levels[tf]))
   if (!tfs.length) return null
   const ls = tfs.map((tf) => levels[tf] as { poc: number; vah: number; val: number; pocVolume?: number | null })
   const poc = mean(ls.map((l) => l.poc))
@@ -105,14 +105,14 @@ function tier(levels: Record<string, TfLevels>, name: TierName, weighting: "equa
 export function computeComposite(
   levels: Record<string, TfLevels>,
   atr15: number | null | undefined,
-  { c = DEFAULT_C, tierWeighting = "equal", globalWeighting = "equal" }: CompositeOptions = {},
+  { c = DEFAULT_C, tierWeighting = "equal", globalWeighting = "equal", groups = TIERS, averages, shares }: CompositeOptions = {},
 ): CompositeResult {
   const tiers = {
-    macro: tier(levels, "macro", tierWeighting),
-    meso: tier(levels, "meso", tierWeighting),
-    micro: tier(levels, "micro", tierWeighting),
+    macro: tier(levels, groups.macro, averages?.macro ?? tierWeighting),
+    meso: tier(levels, groups.meso, averages?.meso ?? tierWeighting),
+    micro: tier(levels, groups.micro, averages?.micro ?? tierWeighting),
   }
-  const all = (Object.keys(TIERS) as TierName[]).flatMap((t) => [...TIERS[t]]).filter((tf) => ok(levels[tf]))
+  const all = [...new Set((Object.keys(TIERS) as TierName[]).flatMap((t) => [...groups[t]]))].filter((tf) => ok(levels[tf])), share = shareOf(shares)
   const atr = atr15 != null && atr15 > 0 ? atr15 : null
   const epsilon = atr != null ? c * atr : null
 
@@ -120,7 +120,7 @@ export function computeComposite(
   if (globalWeighting === "tier") {
     const parts = (Object.keys(TIERS) as TierName[]).filter((t) => tiers[t])
     if (parts.length === 3) {
-      const w = (f: (t: TierComposite) => number) => parts.reduce((a, t) => a + TIER_BALANCE[t] * f(tiers[t]!), 0)
+      const w = (f: (t: TierComposite) => number) => parts.reduce((a, t) => a + share[t] * f(tiers[t]!), 0)
       global = { poc: w((t) => t.used), vah: w((t) => t.vah), val: w((t) => t.val), tfs: all }
     }
   } else if (all.length) {

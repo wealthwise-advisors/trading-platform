@@ -1,6 +1,6 @@
 /** The Indicators library (user, 20 Dec 2026, picture 1 approved): every chart study in one searchable
  *  list, grouped the way TradingView groups its built-ins. Only studies the chart really has are listed;
- *  the Composite stays off the list (user: "remove it from the list only"), and there is no Personal or
+ *  the Composite too (back on it 2026-12-21, the user looked for it here); no Personal or
  *  Strategies group (user). The studies themselves, and their switches, still come from the chart. */
 import type { StudyGroup, StudyItem } from "@/components/charts/StudiesPanel"
 
@@ -22,6 +22,7 @@ export const LIBRARY: Record<string, Entry> = {
   mfi: { category: "Momentum", description: "Money Flow Index, length 9" },
   vwap: { category: "Volatility", description: "Session VWAP with standard-deviation bands" },
   vol: { category: "Volume", sub: "Volume", description: "Volume bars with the 20-candle average" },
+  composite: { category: "Volume", sub: "Profiles", description: "Macro, Meso, Micro and Global volume profiles of ten timeframes", sir: true },
   vp: { category: "Volume", sub: "Profiles", description: "POC, VA High and VA Low of the chart or each day" },
   delta: { category: "Order Flow", sub: "Delta & CVD", description: "Buyers minus sellers on each candle", sir: true },
   cvd: { category: "Order Flow", sub: "Delta & CVD", description: "Running total of Delta, by session", sir: true },
@@ -50,7 +51,7 @@ export function libraryRows(groups: StudyGroup[], category: Category | "All", su
   const rows: LibraryRow[] = []
   for (const g of groups) for (const item of flatten(g.items)) {
     const entry = LIBRARY[item.key]
-    if (!entry) continue                                   // chart settings, the Composite
+    if (!entry) continue                                   // chart settings
     if (category !== "All" && entry.category !== category) continue
     if (sub !== "All" && entry.sub !== sub) continue
     if (q && !item.label.toLowerCase().includes(q) && !entry.description.toLowerCase().includes(q)) continue

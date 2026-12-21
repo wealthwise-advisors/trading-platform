@@ -4,9 +4,7 @@ import { useContext, useEffect, useState, type ReactNode } from "react"
 import { CloseStudyDialog } from "./StudyDialog"
 import { DEFAULT_VISIBILITY, UNITS, useVisibility, type Visibility } from "@/lib/studyVisibility"
 
-const TABS = ["Inputs", "Style", "Visibility"] as const
-
-export function StudyTabs<T extends object>({ name, visKey, value, defaults, onOk, inputs, style, noVisibility = false }: {
+export function StudyTabs<T extends object>({ name, visKey, value, defaults, onOk, inputs, pages, style, noVisibility = false }: {
   name: string
   /** No chart timeframe where it is used (Market Grid): no Visibility tab. */
   noVisibility?: boolean
@@ -15,7 +13,9 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   value: T
   defaults: T
   onOk: (v: T) => void
-  inputs: (d: T, set: (p: Partial<T>) => void) => ReactNode
+  inputs?: (d: T, set: (p: Partial<T>) => void) => ReactNode
+  /** A study with a tab for each of its parts has these in place of Inputs. */
+  pages?: { tab: string; body: (d: T, set: (p: Partial<T>) => void) => ReactNode }[]
   /** Omitted for a study with nothing to colour: no Style tab. */
   style?: (d: T, set: (p: Partial<T>) => void) => ReactNode
 }) {
@@ -23,7 +23,8 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   // In its own window (StudyDialog) Ok and Cancel also close it, as TradingView's do.
   const close = useContext(CloseStudyDialog)
   const saveVis = useVisibility((s) => s.set)
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Inputs")
+  const tabs = [...(pages?.map((p) => p.tab) ?? ["Inputs"]), ...(style ? ["Style"] : []), ...(noVisibility ? [] : ["Visibility"])]
+  const [tab, setTab] = useState(tabs[0])
   const [draft, setDraft] = useState(value)
   const [vis, setVis] = useState(savedVis)
   // Another study picked, or the values changed elsewhere: the boxes show them.
@@ -39,12 +40,13 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   return (
     <div className="st-wrap">
       <div className="st-tabs" role="tablist" aria-label={`${name} settings`}>
-        {TABS.filter((t) => !(noVisibility && t === "Visibility") && !(!style && t === "Style")).map((t) => (
+        {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "st-tab-on" : undefined} onClick={() => setTab(t)}>{t}</button>
         ))}
       </div>
       <div role="tabpanel" aria-label={tab} className="st-panel space-y-1.5">
-        {tab === "Inputs" && inputs(draft, set)}
+        {pages?.find((p) => p.tab === tab)?.body(draft, set)}
+        {!pages && tab === "Inputs" && inputs?.(draft, set)}
         {tab === "Style" && style?.(draft, set)}
         {tab === "Visibility" && <VisibilityRows vis={vis} onChange={setVis} />}
       </div>

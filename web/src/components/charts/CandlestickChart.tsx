@@ -64,7 +64,7 @@ import {
 import { VolumeProfilePlotTabs } from "@/components/charts/VolumeProfilePlotTabs"
 import { OscillatorStudyPanel } from "@/components/charts/OscillatorStudyPanel"
 import { clampVolumeAvgLength, DEFAULT_VOLUME_AVG_LENGTH } from "@/lib/volumeAverage"
-import { DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
+import { compositeOptions, DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings, FootprintSettings } from "@/components/charts/OrderFlowSettings"
@@ -79,7 +79,8 @@ import { ColorField, FieldGroup, LineFields, NumberField, ToggleField } from "./
 import { cvdTable, signalTable } from "@/lib/clusterPanel"
 import { clusterCvd, runningEma } from "@/lib/cvdCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
-import { CompositeSettings, EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
+import { CompositeSettings } from "@/components/charts/CompositeSettings"
+import { EventsSettings, SwingCountSettings } from "@/components/charts/SwingEventSettings"
 import { SettingsWindow, StudiesButton, StudiesMenu, studiesOn, type CvdStyle, type StudyGroup, type StudyItem } from "@/components/charts/StudiesPanel"
 import { useLayoutStore } from "@/store/layoutStore"
 import { ALL_VWAP_LEVELS, DEFAULT_VWAP_LEVELS, loadVwapLevels, saveVwapLevels, toggleVwapLevel, vwapLevelColors } from "@/lib/vwapLevels"
@@ -102,7 +103,7 @@ import { compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/li
 import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type FpMinute } from "@/lib/footprint"
 import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
 import { formatterFor } from "@/lib/isoTime"
-import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
+import { compositeBySession, sessionProfiles, type Profiles, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
 import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
@@ -284,8 +285,6 @@ const ROW_SUMMARY = { x: 0.004, xref: "paper", xanchor: "left", xshift: 205, y: 
                       borderwidth: 1, borderpad: 4 }
 const EMA_CLUSTER_KEY = "autotrader.studies.emacluster"
 const COMPOSITE_KEY = "autotrader.studies.composite"
-/** Room for the Composite names, right of the price scale. */
-const COMPOSITE_W = 104
 const COMPOSITE_TIERS = [["macro", "Macro"], ["meso", "Meso"], ["micro", "Micro"]] as const
 const CLUSTER_CVD_COLOR = "#fab414", CLUSTER_UP = "#fab414", CLUSTER_DOWN = "#e22832"
 /** Key levels by the first word of their name, each its own hue. */
@@ -1530,11 +1529,11 @@ export function CandlestickChart({
   // session's x-range, which is the only way several of them can coexist.
   const vpSingle = vpTimePer === "CHART" && vpSlices.length === 1
   // Worked out on Eastern times (sessions open on the Eastern clock), then moved to the chart's zone.
+  const compositeProfiles = useRef<{ key: string; of: Profiles } | null>(null)
   const compositeSessions = useMemo(
     () => compositeOn && compositeBars
-      ? shiftTimes(compositeBySession(compositeBars, compositeOpen, vpBins, vpValueArea / 100,
-                                      { c: ss.composite.c, tierWeighting: "equal", globalWeighting: ss.composite.global }), zoneOffset) : [],
-    [compositeOn, compositeBars, compositeOpen, vpBins, vpValueArea, zoneOffset, ss.composite.c, ss.composite.global],
+      ? shiftTimes(compositeBySession(compositeBars, compositeOpen, ss.composite.rows, ss.composite.valueArea / 100, compositeOptions(ss.composite)), zoneOffset) : [],
+    [compositeOn, compositeBars, compositeOpen, zoneOffset, ss.composite],
   )
   const vpLocal = vpSlices.length ? vpSlices[vpSlices.length - 1].profile
                                   : { prices: [], volumes: [], poc: null, val: null,
@@ -2498,53 +2497,9 @@ export function CandlestickChart({
                     line: { width: 2, color: BREAKOUT_COLORS[c.breakout ?? "none"] } } as Partial<Shape>)
     }
   }
-  // Sir's Composite, per session: Global POC line, Anchor zone (only when Macro and Meso
-  // converge), the value overlap zone, and the regime named once at the session's start.
-  let compositeTags: { name: string; poc: number; color: string }[] = []
-  for (const sc of compositeSessions) {
-    const r = sc.result
-    if (!r.global) continue
-    const regime = REGIMES[r.regime]
-    if (r.anchor?.converged) {
-      shapes.push({ type: "rect", xref: "x", yref: "y", x0: sc.from, x1: sc.to, y0: r.anchor.low, y1: r.anchor.high,
-                    fillcolor: COMPOSITE_COLORS.anchor, opacity: 0.2, line: { width: 0 }, layer: "below" } as Partial<Shape>)
-    }
-    if (r.overlap?.valid) {
-      for (const y of [r.overlap.val, r.overlap.vah]) {
-        shapes.push({ type: "line", xref: "x", yref: "y", x0: sc.from, x1: sc.to, y0: y, y1: y,
-                      line: { color: COMPOSITE_COLORS.overlap, width: 1.2, dash: "dot" } } as Partial<Shape>)
-      }
-    }
-    const f = (x: number | null | undefined) => (x == null ? "—" : x.toFixed(2))
-    const yn = (b: boolean | null | undefined) => (b == null ? "—" : b ? "yes" : "no")
-    const tip = [`<b>Composite · ${regime.name}</b>`, `Global POC ${f(r.global.poc)} · VA ${f(r.global.val)}–${f(r.global.vah)}`,
-                 `Macro ${f(r.tiers.macro?.poc)} · Meso ${f(r.tiers.meso?.poc)} · Micro ${f(r.tiers.micro?.poc)}`,
-                 `ε ${f(r.epsilon)} (c ${ss.composite.c} × ATR15 ${f(r.atr15)}) · ΔPOC Macro–Meso ${f(r.anchor?.deltaPoc)}`,
-                 `Anchor ${r.anchor?.converged ? `${f(r.anchor.low)}–${f(r.anchor.high)} · core ${f(r.anchor.core)}` : "not converged"} · tight ${yn(r.anchor?.tight)}`,
-                 `ΔPOC tiers ${f(r.spread?.deltaPocTiers)} · MAD ${f(r.spread?.mad)} · aligned ${yn(r.spread?.aligned)}`,
-                 `Value overlap ${r.overlap?.valid ? `${f(r.overlap.val)}–${f(r.overlap.vah)}` : "none"} · R ${r.overlap?.ratio == null ? "—" : `${Math.round(r.overlap.ratio * 100)}%`}`,
-                 `Skew ${r.skew == null ? "—" : r.skew.toFixed(2)}`].join("<br>")
-    const nowSession = sc === compositeSessions[compositeSessions.length - 1]
-    for (const [key, name] of COMPOSITE_TIERS) {
-      const tier = r.tiers[key]
-      if (!tier) continue
-      data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [tier.poc, tier.poc], name: `Composite ${name} POC`,
-                  line: { color: COMPOSITE_COLORS[key], width: 1.3 }, opacity: nowSession ? 1 : 0.4, hovertext: [tip, tip], hoverinfo: "text",
-                  showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
-    }
-    data.push({ type: "scatter", mode: "lines", x: [sc.from, sc.to], y: [r.global.poc, r.global.poc], name: "Composite Global POC",
-                line: { color: COMPOSITE_COLORS.poc, width: 2, dash: "dash" }, opacity: nowSession ? 1 : 0.5, hovertext: [tip, tip], hoverinfo: "text",
-                showlegend: false, xaxis: "x", yaxis: "y" } as unknown as Data)
-    // The current session's names stand in their own column right of the price scale, off the candles.
-    if (nowSession) {
-      compositeTags = [{ name: "Global", poc: r.global.poc, color: COMPOSITE_COLORS.poc },
-                       ...COMPOSITE_TIERS.filter(([k]) => r.tiers[k])
-                         .map(([k, name]) => ({ name, poc: r.tiers[k]!.poc, color: COMPOSITE_COLORS[k] }))]
-    }
-    annotations.push({ x: sc.from, y: Math.max(r.global.vah, r.anchor?.high ?? -Infinity), xref: "x", yref: "y",
-                       text: regime.name, showarrow: false, xanchor: "left", yanchor: "bottom", hovertext: tip,
-                       font: { size: 10, color: regime.color }, bgcolor: "rgba(11,12,16,0.85)", borderpad: 2 } as Partial<Annotations>)
-  }
+  // Sir's Composite: nothing over the candles (user, 2026-12-21: "remove those lines"). The session on
+  // screen stands beside the price scale as four volume profiles, drawn once the price scale is known.
+  const compositeNow = compositeSessions.filter((sc) => sc.result.global && (!visibleRange || new Date(sc.from).getTime() <= visibleRange.end)).at(-1) ?? null
   // The Data panel's Composite block: the session of the candle under the cursor (user, 2026-12-09).
   const compositeBox = compositeSessions.length ? (i: number) => {
     const at = bars[i]?.t
@@ -2558,10 +2513,10 @@ export function CandlestickChart({
       title: "Composite",
       lines: [
         { label: "Regime", value: regime.name, valueColor: regime.color },
-        { label: "Global POC", value: f(r.global.poc), valueColor: COMPOSITE_COLORS.poc },
-        { label: "Macro POC", value: f(r.tiers.macro?.poc), valueColor: COMPOSITE_COLORS.macro },
-        { label: "Meso POC", value: f(r.tiers.meso?.poc), valueColor: COMPOSITE_COLORS.meso },
-        { label: "Micro POC", value: f(r.tiers.micro?.poc), valueColor: COMPOSITE_COLORS.micro },
+        { label: "Global POC", value: f(r.global.poc), valueColor: ss.composite.globalColor },
+        { label: "Macro POC", value: f(r.tiers.macro?.poc), valueColor: ss.composite.macroColor },
+        { label: "Meso POC", value: f(r.tiers.meso?.poc), valueColor: ss.composite.mesoColor },
+        { label: "Micro POC", value: f(r.tiers.micro?.poc), valueColor: ss.composite.microColor },
         { label: "Global VA", value: `${f(r.global.val)} – ${f(r.global.vah)}` },
         { label: "", value: "", kind: "divider" as const },
         { label: "ε", value: `${f(r.epsilon)} (c ${ss.composite.c})` },
@@ -3083,26 +3038,73 @@ export function CandlestickChart({
   // they can be read. Zoomed out too far for numbers, the cells are coloured by who won the row.
   const fpTick = spec?.tick_size ?? 0.25
   const fpScale = manualY && !logScale ? manualY : priceYRange
-  const compositeShown = fpScale ? compositeTags.filter((c) => c.poc >= fpScale[0] && c.poc <= fpScale[1]).sort((a, b) => b.poc - a.poc) : []
-  if (fpScale && compositeShown.length) {
-    const rowPx = Math.max(60, measuredPriceRowPx ?? 300)
-    const at = compositeShown.map((c) => ((fpScale[1] - c.poc) / (fpScale[1] - fpScale[0])) * rowPx)
-    spaceOut(at, 21, rowPx).forEach((y, i) => {
-      const c = compositeShown[i]
-      annotations.push({ x: 1, xref: "paper", y: c.poc, yref: "y", showarrow: true, arrowhead: 0, arrowwidth: 1, arrowcolor: c.color,
-                         ax: vpLeftAxis ? 12 : AXIS_W, ay: y - at[i], xanchor: "left", yanchor: "middle",
-                         text: `<b>${c.name}</b> ${c.poc.toFixed(2)}`, font: { size: 10, color: "#0b0c10" }, bgcolor: c.color, borderpad: 2 } as Partial<Annotations>)
+  const compositeColPx = Math.round(Math.min(ss.composite.width, Math.max(30, (plotWidthPx * 0.055 * ss.composite.width) / 72)))
+  const compositeGroups = !compositeNow ? [] : [...COMPOSITE_TIERS.map(([k, name]) => ({ k, name, at: compositeNow.result.tiers[k], on: ss.composite[`${k}On`], color: ss.composite[`${k}Color`] })),
+    { k: "global" as const, name: "Global", at: compositeNow.result.global, on: ss.composite.globalOn, color: ss.composite.globalColor }].filter((g) => g.on && g.at)
+  const compositeWidth = compositeGroups.length ? compositeGroups.length * (compositeColPx + 10) + 84 : 0
+  if (fpScale && compositeNow && compositeGroups.length) {
+    const r = compositeNow.result, rowPx = Math.max(60, measuredPriceRowPx ?? 300), perPx = (fpScale[1] - fpScale[0]) / rowPx
+    // Rows about 5 px tall at this zoom, within reason; kept until the session or the zoom changes them.
+    const ends = Object.values(compositeNow.bars).flat(), span = Math.max(...ends.map((b) => b.h)) - Math.min(...ends.map((b) => b.l))
+    const rows = Math.min(240, Math.max(24, Math.round(span / perPx / 5 / 12) * 12)), memoKey = `${compositeNow.key}|${compositeNow.to}|${rows}|${JSON.stringify(compositeOptions(ss.composite))}`
+    if (compositeProfiles.current?.key !== memoKey) compositeProfiles.current = { key: memoKey, of: sessionProfiles(compositeNow, rows, compositeOptions(ss.composite)) }
+    const profiles = compositeProfiles.current.of
+    const px = (y: number) => ((fpScale[1] - y) / (fpScale[1] - fpScale[0])) * rowPx
+    const beside = { xref: "paper", yref: "y", xsizemode: "pixel", xanchor: 1 } as const
+    const regime = REGIMES[r.regime]
+    compositeGroups.forEach(({ k, name, at, color }, i) => {
+      if (!at || !profiles[k].length) return
+      const x1 = (vpLeftAxis ? 12 : AXIS_W + 8) + (i + 1) * (compositeColPx + 10) - 10
+      const most = Math.max(...profiles[k].map((b) => b.v)) || 1
+      // Bars grow leftwards from each profile's own edge: full colour inside the value area, grey outside it.
+      const bars = (inside: boolean) => profiles[k].filter((b) => b.v > 0 && b.hi > fpScale[0] && b.lo < fpScale[1] && ((b.lo + b.hi) / 2 >= at.val && (b.lo + b.hi) / 2 <= at.vah) === inside)
+        .map((b) => { const gap = (b.hi - b.lo) * 0.08; return `M${x1},${b.lo + gap}H${(x1 - (b.v / most) * compositeColPx).toFixed(1)}V${b.hi - gap}H${x1}Z` }).join("")
+      for (const [path, fillcolor, opacity] of [[bars(false), ss.composite.outsideColor, ss.composite.opacity / 135], [bars(true), color, ss.composite.opacity / 100]] as const) {
+        if (path) shapes.push({ ...beside, type: "path", path, fillcolor, opacity, line: { width: 0 } } as unknown as Partial<Shape>)
+      }
+      shapes.push({ ...beside, type: "line", x0: x1 - compositeColPx, x1: x1 + 3, y0: at.poc, y1: at.poc, line: { color: INK, width: 2 } } as unknown as Partial<Shape>)
+      // Named above the row, so no bar is hidden.
+      annotations.push({ x: 1, xref: "paper", xshift: x1 - compositeColPx / 2, xanchor: "center", y: 1, yref: "paper", yanchor: "bottom", showarrow: false,
+                         text: `<b>${name}</b><br>${at.poc.toFixed(2)}`, font: { size: 10, color } } as Partial<Annotations>)
+      if (k !== "global" || !ss.composite.tags) return
+      // Global's three prices, as tags pointing at its profile.
+      const tags = [["VAH", at.vah], ["POC", at.poc], ["VAL", at.val]].filter(([, y]) => (y as number) >= fpScale[0] && (y as number) <= fpScale[1]) as [string, number][]
+      const want = tags.map(([, y]) => px(y))
+      spaceOut(want, 20, rowPx).forEach((y, j) => {
+        annotations.push({ x: 1, xref: "paper", xshift: x1 + 10, xanchor: "left", y: tags[j][1], yref: "y", yshift: want[j] - y, yanchor: "middle", showarrow: false,
+                           text: `${tags[j][0] === "POC" ? "<b>POC</b>" : tags[j][0]} ${tags[j][1].toFixed(2)}`, font: { size: 9.5, color: tags[j][0] === "POC" ? "#0b0c10" : color },
+                           bgcolor: tags[j][0] === "POC" ? color : "rgba(11,12,16,0.9)", bordercolor: color, borderwidth: 1, borderpad: 2 } as Partial<Annotations>)
+      })
     })
+    // Whose session it is; the regime in full on hover and in Chart Values.
+    annotations.push({ x: 1, xref: "paper", xshift: (vpLeftAxis ? 12 : AXIS_W + 8) + compositeGroups.length * (compositeColPx + 10), xanchor: "left", y: 1, yref: "paper", yanchor: "bottom", showarrow: false, align: "left",
+                       text: `${new Date(compositeNow.to).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}<br>${regime.name.split(" ")[0]}`,
+                       hovertext: `${regime.name}: ${regime.meaning}`, font: { size: 10, color: regime.color } } as unknown as Partial<Annotations>)
   }
   const fpPerPx = fpScale ? (fpScale[1] - fpScale[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0
   const cellPx = (plotAreaPx / Math.max(1, candlesBefore(axisEndMs) - candlesBefore(axisStartMs))) * 0.9
   // Room for two short numbers side by side; without it the rows stay fine and only their colour is drawn.
-  const fpNumbers = ss.fp.numbers && cellFont(cellPx, 20, 4) > 0
+  const fpNumbers = ss.fp.numbers && cellFont(cellPx, 20, 5) > 0  // "12.3K" each side
   const fpRowSize = ss.fp.rowMode === "manual" ? Math.max(1, ss.fp.rowTicks) * fpTick : readableRowSize(autoRowSize(bars, fpTick), fpPerPx, fpNumbers ? 12 : 4)
   const fpCandles = useMemo(() => !fpOn || !Array.isArray(footprintMinutes) || !candleBars.length ? [] :
     footprint(candleBars, footprintMinutes, fpRowSize, ss.fp, (tt) => dayIndex(tt, "globex", zoneOffset)),
   [fpOn, footprintMinutes, candleBars, fpRowSize, ss.fp, zoneOffset])
-  if (fpCandles.length) {
+  // Switched on (or a new timeframe opened) where the candles are too narrow for numbers: zoom to where they
+  // fit, keeping the right edge. It opened as empty boxes (user, 2026-12-21).
+  const fpReady = fpCandles.length > 0
+  useEffect(() => {
+    if (!fpReady || !ss.fp.numbers || fpNumbers) return
+    const last = Math.min(candleBars.length, candlesBefore(axisEndMs + 1)), first = Math.max(0, last - Math.max(4, Math.floor(plotAreaPx / 84)))
+    if (last - first < 2) return
+    setVisibleRange({ start: drawnMs[first] - candleStepMs / 2, end: drawnMs[last - 1] + candleStepMs / 2 })
+    setActiveRange(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on switching on, a new timeframe or run; later zooms are the user's
+  }, [fpReady, interval, runKey])
+  // Zoomed out past that by hand: the ordinary candles, and how to get the numbers back.
+  if (fpReady && ss.fp.numbers && !fpNumbers) {
+    annotations.push({ x: 0.5, xref: "paper", y: 1, yref: "y domain", yanchor: "top", yshift: -8, showarrow: false, text: "Footprint: zoom in to see the numbers",
+                       font: { size: 12, color: "#0b0c10" }, bgcolor: "#facc15", borderpad: 5 } as unknown as Partial<Annotations>)
+  } else if (fpReady) {
     const fp = ss.fp
     const fmtX = formatterFor(fpCandles[0].t)
     const step = candleStepMs
@@ -3848,7 +3850,7 @@ export function CandlestickChart({
     // not being drawn.
     margin: {
       l: vpLeftAxis ? AXIS_W + (legendOnChart && vpLeftAxis ? LEGEND_W : 0) : 14,
-      r: (vpLeftAxis ? 14 : AXIS_W) + (legendOnChart && !vpLeftAxis ? LEGEND_W : 0) + (compositeTags.length ? COMPOSITE_W : 0),
+      r: (vpLeftAxis ? 14 : AXIS_W) + (legendOnChart && !vpLeftAxis ? LEGEND_W : 0) + compositeWidth,
       t: marginTop,
       b: 18,
     },
@@ -3995,12 +3997,9 @@ export function CandlestickChart({
   }
   if (compositeOn) {
     legendEntries.push(
-      { label: "Composite Global POC", color: COMPOSITE_COLORS.poc, kind: "dash", note: "gold dashed line per session; hover it for every Composite number" },
-      { label: "Macro POC", color: COMPOSITE_COLORS.macro, kind: "line", note: "1h · 45m · 30m, averaged" },
-      { label: "Meso POC", color: COMPOSITE_COLORS.meso, kind: "line", note: "25m · 20m · 15m · 10m, averaged" },
-      { label: "Micro POC", color: COMPOSITE_COLORS.micro, kind: "line", note: "5m · 3m · 1m, averaged" },
-      { label: "Anchor zone", color: COMPOSITE_COLORS.anchor, kind: "band", note: "blue band where the Macro and Meso POCs converge" },
-      { label: "Value overlap", color: COMPOSITE_COLORS.overlap, kind: "dot", note: "violet dotted lines: the zone inside the Macro, Meso and Global value areas" },
+      { label: "Composite Global", color: ss.composite.globalColor, kind: "band", note: "volume profiles right of the price scale; white line = POC, coloured = value area, grey = outside it" },
+      ...COMPOSITE_TIERS.filter(([k]) => ss.composite[`${k}On`]).map(([k, name]) => (
+        { label: name, color: ss.composite[`${k}Color`], kind: "band" as const, note: `${ss.composite[`${k}Tfs`].split(",").join(" · ")}, averaged` })),
     )
   }
   if (emaClusterOn) {
@@ -4442,9 +4441,9 @@ export function CandlestickChart({
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
       { key: "composite", label: "Composite", aria: "Show Composite", checked: compositeOn, onChange: setCompositeOn,
-        title: "Macro · Meso · Micro · Global Volume Profile, one per session; hover a gold line for the numbers",
-        summary: `c ${ss.composite.c.toFixed(2)} · Global ${ss.composite.global === "tier" ? "50 / 35 / 15" : "all 10 equal"}`,
-        settings: <CompositeSettings /> },
+        title: "Macro, Meso, Micro and Global as volume profiles beside the price scale",
+        summary: `Global ${ss.composite.global === "tier" ? [ss.composite.macroShare, ss.composite.mesoShare, ss.composite.microShare].join(" / ") : "all equal"} · c ${ss.composite.c.toFixed(2)}`,
+        settings: <CompositeSettings now={compositeNow && { levels: compositeNow.levels, atr15: compositeNow.result.atr15, day: new Date(compositeNow.to).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) }} /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
         title: `${vpBins} rows, value area ${vpValueArea}%`,
         summary: `${vpBins} rows · value area ${vpValueArea}% · per ${vpTimePer.toLowerCase()}`,
@@ -4703,7 +4702,7 @@ export function CandlestickChart({
           }}
         />
         {clusterOn && cvdClusterList.length > 0 && (
-          <div className="clt-nav" role="group" aria-label="CVD clusters">
+          <div className="clt-nav" role="group" aria-label="CVD clusters" style={compositeWidth ? { right: 78 + compositeWidth } : undefined}>
             <button type="button" aria-label="Earlier cluster" disabled={shownCluster === cvdClusterList[0]} onClick={() => stepCluster(-1)}>‹</button>
             <span>{shownCluster ? `Cluster ${cvdClusterList.indexOf(shownCluster) + 1} of ${cvdClusterList.length}` : `${cvdClusterList.length} cluster${cvdClusterList.length === 1 ? "" : "s"}`}</span>
             <button type="button" aria-label="Later cluster" disabled={shownCluster === cvdClusterList.at(-1)} onClick={() => stepCluster(1)}>›</button>

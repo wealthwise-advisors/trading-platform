@@ -1,8 +1,8 @@
 // Sir's Composite on the candlestick chart (2026-12-08: "on candlestick format"): one
 // Composite per session, every timeframe profiled over that session only (sir's answer 1).
 import { atr } from "./emaCluster"
-import { computeComposite, TIERS, type CompositeOptions, type CompositeResult, type TfLevels } from "./composite"
-import { computeVolumeProfile } from "./volumeProfile"
+import { computeComposite, shareOf, TIERS, type TierName, type CompositeOptions, type CompositeResult, type TfLevels } from "./composite"
+import { computeVolumeProfile, type VPResult } from "./volumeProfile"
 
 export interface SessionBar { t: string; h: number; l: number; c: number; v: number
                              /** 15m only: the server's ATR(14), run through the candles before the chart. */
@@ -14,7 +14,13 @@ export interface CompositeSession {
   from: string
   to: string
   result: CompositeResult
+  /** Every timeframe's own POC, VAH and VAL. */
+  levels: Record<string, TfLevels>
+  /** Its candles on every timeframe, for `sessionProfiles`. */
+  bars: Record<string, SessionBar[]>
 }
+export interface ProfileRow { lo: number; hi: number; v: number }
+export type Profiles = Record<TierName | "global", ProfileRow[]>
 
 const TF_MINUTES: Record<string, number> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "20m": 20, "25m": 25, "30m": 30, "45m": 45, "1h": 60 }
 
@@ -33,6 +39,38 @@ export function sessionKey(t: string, open: string, minutes = 1): string {
 }
 
 const ALL = [...TIERS.macro, ...TIERS.meso, ...TIERS.micro]
+
+/** Each group's volume at each price, on `bins` rows: its timeframes' profiles, each brought to the same
+ *  total, averaged; Global weighted as its levels are. */
+export function sessionProfiles(session: CompositeSession, bins: number, { globalWeighting, groups = TIERS, shares: weights }: CompositeOptions = {}): Profiles {
+  const shares: Record<string, VPResult> = {}
+  for (const [tf, bars] of Object.entries(session.bars)) {
+    const p = bars.length < 2 ? null : computeVolumeProfile(bars.map((b) => ({ h: b.h, l: b.l, v: b.v })), bins)
+    if (p?.poc != null) shares[tf] = p
+  }
+  const all = Object.values(shares), half = (p: VPResult) => (p.binSize ?? 0) / 2
+  const lo = Math.min(...all.map((p) => p.prices[0] - half(p))), hi = Math.max(...all.map((p) => p.prices[p.prices.length - 1] + half(p)))
+  const size = (hi - lo) / bins
+  const mix = (parts: [number[], number][]) => {
+    const w = parts.reduce((a, [, k]) => a + k, 0)
+    return Array.from({ length: bins }, (_, i) => (w ? parts.reduce((a, [v, k]) => a + v[i] * k, 0) / w : 0))
+  }
+  // Every timeframe on the same price rows, as shares of its own volume.
+  const onGrid = (p: VPResult) => {
+    const total = p.volumes.reduce((a, b) => a + b, 0) || 1, b = p.binSize ?? 1
+    return Array.from({ length: bins }, (_, i) => {
+      const j = Math.floor((lo + (i + 0.5) * size - (p.prices[0] - b / 2)) / b)
+      return ((p.volumes[j] ?? 0) / total) * (size / b)
+    })
+  }
+  const grids = Object.fromEntries(Object.entries(shares).map(([tf, p]) => [tf, onGrid(p)]))
+  const tier = (name: TierName) => mix(groups[name].filter((tf) => grids[tf]).map((tf) => [grids[tf], 1]))
+  const names = Object.keys(TIERS) as TierName[], share = shareOf(weights), used = [...new Set(names.flatMap((n) => [...groups[n]]))].filter((tf) => grids[tf])
+  const vols = { macro: tier("macro"), meso: tier("meso"), micro: tier("micro"),
+                 global: globalWeighting === "tier" ? mix(names.map((n) => [tier(n), share[n]])) : mix(used.map((tf) => [grids[tf], 1])) }
+  const rows = (v: number[]) => (all.length ? v.map((x, i) => ({ lo: lo + i * size, hi: lo + (i + 1) * size, v: x })) : [])
+  return { macro: rows(vols.macro), meso: rows(vols.meso), micro: rows(vols.micro), global: rows(vols.global) }
+}
 
 export function compositeBySession(
   barsByTf: Record<string, readonly SessionBar[] | undefined>, open: string,
@@ -65,6 +103,6 @@ export function compositeBySession(
       const p = computeVolumeProfile(bars.map((b) => ({ h: b.h, l: b.l, v: b.v })), bins, valueArea)
       if (p.poc != null) levels[tf] = { poc: p.poc, vah: p.vah, val: p.val, pocVolume: p.volumes.length ? Math.max(...p.volumes) : null }
     }
-    return { key, from, to, result: computeComposite(levels, atrAt.get(key) ?? null, opts) }
+    return { key, from, to, result: computeComposite(levels, atrAt.get(key) ?? null, opts), levels, bars: g }
   })
 }

@@ -12,9 +12,9 @@ const groups = [
 ]
 
 describe("indicator library", () => {
-  it("lists every study the chart has, except the Composite (user, 20 Dec: off the list only) and chart settings", () => {
+  it("lists every study the chart has, except chart settings", () => {
     const keys = libraryRows(groups, "All", "All", "").map((r) => r.item.key).sort()
-    expect(keys).toEqual(["boxes", "checklist", "cluster", "count", "cvd", "delta", "div", "ema20", "ema50", "ema9", "emacluster", "events",
+    expect(keys).toEqual(["boxes", "checklist", "cluster", "composite", "count", "cvd", "delta", "div", "ema20", "ema50", "ema9", "emacluster", "events",
                           "keylevels", "labels", "levels", "mfi", "ribbon", "rsi13", "rsi2", "stochrsi", "tags", "trend", "vol", "vp", "vwap"])
   })
   it("has no Personal or Strategies group (user, 20 Dec)", () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { CompositeSettings, EventsSettings, SwingCountSettings } from "./SwingEventSettings"
+import { CompositeSettings } from "./CompositeSettings"
+import { EventsSettings, SwingCountSettings } from "./SwingEventSettings"
 import { useConfigStore } from "@/store/configStore"
 import { DEFAULT_STUDY_SETTINGS, useStudySettings } from "@/store/studySettingsStore"
 

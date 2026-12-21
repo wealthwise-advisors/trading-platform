@@ -3302,3 +3302,14 @@ body { font-variant-numeric: tabular-nums; }
 .sd-body .st-btn { height: 34px; padding: 0 16px; border-radius: 4px; border-color: #434651; background: transparent; color: #d1d4dc; font-size: 14px; }
 .sd-body .st-btn:hover { background: #2a2e39; }
 .sd-body .st-btn.st-ok { background: #f0f3fa; border-color: #f0f3fa; color: #131722; }
+
+/* Composite settings (2026-12-21): timeframe chips and worked formulas */
+.cf-chips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.cf-chips button { min-width: 38px; padding: 3px 7px; font-size: 12px; border-radius: 4px; border: 1px solid var(--hairline-mid); color: var(--muted-foreground); }
+.cf-chips button.cf-chip-on { background: #2962ff; border-color: #2962ff; color: #fff; font-weight: 600; }
+.cf-row { padding: 8px 0; border-top: 1px solid var(--hairline-soft); font-size: 12.5px; line-height: 1.5; }
+.cf-row:first-of-type { border-top: 0; }
+.cf-sum { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.cf-answer { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cf-row[data-now] { background: var(--raise-2); padding-left: 10px; border-left: 3px solid #2962ff; }
+.st-tabs { flex-wrap: wrap; row-gap: 0; }

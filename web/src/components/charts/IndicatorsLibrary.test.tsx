@@ -17,12 +17,12 @@ function groups(onCvd = vi.fn()): StudyGroup[] {
 }
 
 describe("IndicatorsLibrary", () => {
-  it("shows every category except Personal / Strategies, and every study but the Composite", () => {
+  it("shows every category except Personal / Strategies, and every study", () => {
     render(<IndicatorsLibrary groups={groups()} onSettings={() => {}} onClose={() => {}} />)
     const cats = within(screen.getByRole("navigation", { name: "Categories" })).getAllByRole("button").map((b) => b.textContent)
     expect(cats).toEqual(["All", "Trend", "Momentum", "Volatility", "Volume", "Order Flow", "Structure & Swings", "Levels & Sessions", "Trades"])
     expect(screen.getByLabelText("Show VWAP")).toBeTruthy()
-    expect(screen.queryByLabelText("Show Composite")).toBeNull()
+    expect(screen.getByLabelText("Show Composite")).toBeTruthy()
     expect(screen.queryByText("Date range")).toBeNull()
   })
 

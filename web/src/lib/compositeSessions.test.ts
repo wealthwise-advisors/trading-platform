@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compositeBySession, sessionKey } from "./compositeSessions"
+import { compositeBySession, sessionKey, sessionProfiles } from "./compositeSessions"
 
 const bar = (t: string, h: number, l: number, v = 100) => ({ t, h, l, c: (h + l) / 2, v })
 
@@ -55,5 +55,18 @@ describe("compositeBySession", () => {
 
   it("returns nothing without bars", () => {
     expect(compositeBySession({}, "18:00", 24, 0.7)).toEqual([])
+  })
+})
+
+describe("the four profiles", () => {
+  it("puts each group's volume on shared price rows, adding up to one, with Global the 50 / 35 / 15 mix", () => {
+    const bars = (n: number, step: number) => Array.from({ length: n }, (_, i) => ({ t: `2026-12-17T19:${String(i * step).padStart(2, "0")}:00`, h: 104 + (i % 3), l: 100 + (i % 3), c: 102, v: 10 + i }))
+    const by = Object.fromEntries(["1h", "45m", "30m", "25m", "20m", "15m", "10m", "5m", "3m", "1m"].map((tf) => [tf, bars(6, 2)]))
+    const p = sessionProfiles(compositeBySession(by, "18:00", 24, 0.7)[0], 24, { globalWeighting: "tier" })
+    for (const k of ["macro", "meso", "micro", "global"] as const) {
+      expect(p[k]).toHaveLength(24)
+      expect(p[k].reduce((a, b) => a + b.v, 0)).toBeCloseTo(1, 1)
+    }
+    p.global.forEach((g, i) => expect(g.v).toBeCloseTo(0.5 * p.macro[i].v + 0.35 * p.meso[i].v + 0.15 * p.micro[i].v, 9))
   })
 })

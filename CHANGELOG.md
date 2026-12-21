@@ -43,8 +43,7 @@ commits — this is the first release with a formal changelog process.
 
 - **Footprint, 2026-12-21.** Settings > Order Flow > Footprint draws every candle as
   numbers: sellers on the left, buyers on the right, at each price. The candle bodies
-  are hidden while it is on. Rows merge so the numbers stay readable at any zoom, and
-  zoomed far out only the colours stay. A cell is coloured when one side is at least
+  are hidden while it is on. Rows merge so the numbers stay readable. A cell is coloured when one side is at least
   3 times the other, one row diagonally; a white box marks the busiest price. Built from
   the run's 1-minute bars, so on 1m every row of a candle holds the same numbers.
 
@@ -53,8 +52,18 @@ commits — this is the first release with a formal changelog process.
 - **CVD Divergence, 2026-12-21.** The price stands in a box above each point, where the
   divergence starts and where it ends. Its name is below the graph, with an arrow out of
   the foot of the bar, and "(Strong)" in brackets.
-- **Composite, 2026-12-21.** Global, Macro, Meso and Micro are named in one column right
-  of the price scale, off the candles, each joined to its line. Earlier sessions are faint.
+- **Composite, 2026-12-21.** Its lines and bands over the candles are gone. Macro, Meso,
+  Micro and Global now stand right of the price scale as four volume profiles: coloured
+  inside the value area, grey outside, a white line at the POC, Global's VAH, POC and VAL
+  tagged. They show the session on screen; every number is still in Chart Values.
+- **Composite settings, 2026-12-21.** A tab each for Macro, Meso, Micro, Global and Zones
+  besides Style and Visibility: show or hide the profile, choose its timeframes, average
+  the POCs equally or by volume, set its share of Global, and read every formula worked
+  out on the session's own numbers, again on every change. Global also has the value area
+  and price rows, now its own and no longer the Volume Profile's. Style sets the colours,
+  width, opacity and tags. The Composite is back in the Indicators list.
+- **Footprint opens readable, 2026-12-21.** Switching it on zooms to where the numbers fit;
+  zoomed out past that, the ordinary candles return with a note instead of empty boxes.
 - **Labels no longer cover each other, 2026-12-21.** Every label is measured after a draw
   and moved clear of the others and of the swing numbers; its arrow follows it. A price
   line's name slides along its own line. Order-flow notes with no room wait for a closer zoom.
