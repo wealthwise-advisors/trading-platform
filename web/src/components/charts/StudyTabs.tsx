@@ -1,8 +1,9 @@
 // A study's settings as TradingView lays them out (user, 2026-12-18): Inputs, Style and Visibility tabs,
+// and About to read what it is;
 // changes held until Ok; Cancel drops them, Defaults puts the study's own values back in the boxes.
 import { useContext, useEffect, useState, type ReactNode } from "react"
 import { CloseStudyDialog } from "./StudyDialog"
-import { StudyFormulas } from "./StudyFields"
+import { StudyAbout } from "./StudyFields"
 import { DEFAULT_VISIBILITY, UNITS, useVisibility, type Visibility } from "@/lib/studyVisibility"
 
 export function StudyTabs<T extends object>({ name, visKey, value, defaults, onOk, inputs, pages, style, noVisibility = false }: {
@@ -24,7 +25,7 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
   // In its own window (StudyDialog) Ok and Cancel also close it, as TradingView's do.
   const close = useContext(CloseStudyDialog)
   const saveVis = useVisibility((s) => s.set)
-  const tabs = [...(pages?.map((p) => p.tab) ?? ["Inputs"]), ...(style ? ["Style"] : []), ...(noVisibility ? [] : ["Visibility"])]
+  const tabs = [...(pages?.map((p) => p.tab) ?? ["Inputs"]), ...(style ? ["Style"] : []), ...(noVisibility ? [] : ["Visibility"]), ...(pages ? [] : ["About"])]
   const [tab, setTab] = useState(tabs[0])
   const [draft, setDraft] = useState(value)
   const [vis, setVis] = useState(savedVis)
@@ -47,7 +48,8 @@ export function StudyTabs<T extends object>({ name, visKey, value, defaults, onO
       </div>
       <div role="tabpanel" aria-label={tab} className="st-panel space-y-1.5">
         {pages?.find((p) => p.tab === tab)?.body(draft, set)}
-        {!pages && tab === "Inputs" && <>{inputs?.(draft, set)}<StudyFormulas study={visKey} draft={draft} /></>}
+        {!pages && tab === "Inputs" && inputs?.(draft, set)}
+        {!pages && tab === "About" && <StudyAbout study={visKey} name={name} draft={draft} />}
         {tab === "Style" && style?.(draft, set)}
         {tab === "Visibility" && <VisibilityRows vis={vis} onChange={setVis} />}
       </div>

@@ -12,18 +12,21 @@ const DRAFTS: Record<string, object> = {
 const of = (key: string, draft: object, name: string) => studyFormulas(key, draft).find(([n]) => n === name)?.[1]
 
 describe("studyFormulas", () => {
-  it.each(Object.keys(DRAFTS))("%s: every value named once, every formula complete", (key) => {
+  it.each(Object.keys(DRAFTS))("%s: every value named once, every formula complete, every meaning given", (key) => {
     const lines = studyFormulas(key, DRAFTS[key])
     expect(lines.length).toBeGreaterThan(1)
     expect(new Set(lines.map(([n]) => n)).size).toBe(lines.length)
-    for (const [, f] of lines) expect(f).not.toMatch(/undefined|NaN|null|object/)
+    for (const [name, f, about] of lines) {
+      expect(f).not.toMatch(/undefined|NaN|null|object/)
+      expect(about, name).toBeTruthy()
+    }
   })
   it("follows the settings", () => {
     expect(of("ema9", { ...D.ema9, length: 21, source: "hl2" }, "α")).toBe("2 ÷ (21 + 1)")
     expect(of("vwap", VWAP, "Upper band")).toBe("VWAP + k × σ, k = 1, 2")
     expect(of("vwap", { ...VWAP, set: { ...D.vwap, bandMode: "pct" } }, "σ")).toBeUndefined()
-    expect(of("emacluster", D.ema, "Compression")).toContain("1m 0.15\n5m 0.2")
-    expect(of("emacluster", { ...D.ema, by: "points" }, "Overextended")).toContain("1m 9\n5m 14.75")
+    expect(of("emacluster", D.ema, "Compression")).toContain("1m 0.15   ·   5m 0.2")
+    expect(of("emacluster", { ...D.ema, by: "points" }, "Overextended")).toContain("1m 9   ·   5m 14.75")
   })
   it("the cluster's nine parameters are all there, and economic events have none", () => {
     expect(studyFormulas("checklist")).toHaveLength(9)

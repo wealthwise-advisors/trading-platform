@@ -25,7 +25,7 @@ const OSC_EXTRAS = { source: "close", maType: "none", maLength: 14, bbMult: 2, m
  *  comma-separated list, `Share` a group's part of Global in percent, `Avg` how its POC is averaged. */
 type GroupSet<K extends string> = Record<`${K}On`, boolean> & Record<`${K}Tfs` | `${K}Color`, string> & Record<`${K}Avg`, "equal" | "volume">
 export type CompositeSet = { c: number; global: "tier" | "equal"; globalOn: boolean; globalColor: string
-                             outsideColor: string; opacity: number; width: number; tags: boolean } & GroupSet<"macro"> & GroupSet<"meso"> & GroupSet<"micro">
+                             opacity: number } & GroupSet<"macro"> & GroupSet<"meso"> & GroupSet<"micro">
 
 export interface StudySettings {
   ema9: LineSet
@@ -91,7 +91,7 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   composite: { c: 0.2, global: "tier", macroOn: true, macroTfs: "1h,45m,30m", macroAvg: "equal", macroColor: "#fb923c",
                mesoOn: true, mesoTfs: "25m,20m,15m,10m", mesoAvg: "equal", mesoColor: "#22d3ee",
                microOn: true, microTfs: "5m,3m,1m", microAvg: "equal", microColor: "#84cc16",
-               globalOn: true, globalColor: "#facc15", outsideColor: "#64748b", opacity: 75, width: 72, tags: true },
+               globalOn: true, globalColor: "#facc15", opacity: 85 },
   // As the chart drew VWAP before: shown on every timeframe, no shading, values in the legend.
   vwap: { hideDaily: false, offset: 0, bandMode: "sd", fill: false, fillColor: "#2962ff", fillOpacity: 8,
           precision: -1, priceLabel: false, statusValue: true },

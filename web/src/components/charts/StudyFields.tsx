@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { RotateCcw } from "lucide-react"
 import { InfoDot } from "@/components/ui/info-dot"
+import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { studyFormulas } from "@/lib/studyFormulas"
 
 /** The field's name, and its ⓘ when it has an explanation. */
@@ -27,10 +28,18 @@ export function FormulaRow({ label, about, children }: { label: string; about?: 
   )
 }
 
-/** Every value of a study, each with its own ⓘ; nothing for a study without formulas. */
-export function StudyFormulas({ study, draft }: { study: string; draft?: object }) {
+/** The study to read about, nothing to change (user, 2026-12-21: settings and features are two things):
+ *  what it is, then each value with its own ⓘ. */
+export function StudyAbout({ study, name, draft }: { study: string; name: string; draft?: object }) {
   const lines = studyFormulas(study, draft)
-  return lines.length ? <FieldGroup title="Formulas">{lines.map(([name, f]) => <FormulaRow key={name} label={name}>{f}</FormulaRow>)}</FieldGroup> : null
+  return (
+    <>
+      <FieldGroup title="What it is">
+        <div className="sf-row"><Name label={name} help={STUDY_DESCRIPTIONS[study]} /></div>
+      </FieldGroup>
+      {lines.length > 0 && <FieldGroup title="Values and formulas">{lines.map(([n, f, about]) => <FormulaRow key={n} label={n} about={about}>{f}</FormulaRow>)}</FieldGroup>}
+    </>
+  )
 }
 
 export function FieldGroup({ title, children }: { title: string; children: ReactNode }) {

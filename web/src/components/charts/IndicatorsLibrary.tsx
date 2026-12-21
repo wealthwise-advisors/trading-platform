@@ -1,9 +1,9 @@
 // The Indicators library (user, 20 Dec 2026, design picture 1, after TradingView's Indicators window):
 // search, categories on the left, sub-tab pills, one row per study with its switch, name, a short
-// description and a gear that opens the study's own settings page.
+// description and a gear that opens the study's own settings page (an ⓘ where there is nothing to set).
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Search, Settings as Gear, X } from "lucide-react"
+import { Info, Search, Settings as Gear, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { CATEGORIES, libraryRows, subTabs, type Category } from "@/lib/indicatorLibrary"
 import { portalTarget } from "./portalTarget"
@@ -68,7 +68,7 @@ export function IndicatorsLibrary({ groups, onSettings, onClose }: {
                     {item.settings ? (
                       <button type="button" className="il-gear" aria-label={item.settingsLabel ?? `${item.label} settings`}
                               onClick={() => onSettings(group, item.key)}>
-                        <Gear className="h-4 w-4" aria-hidden />
+                        {item.aboutOnly ? <Info className="h-4 w-4" aria-hidden /> : <Gear className="h-4 w-4" aria-hidden />}
                       </button>
                     ) : <span className="il-gear-gap" aria-hidden />}
                   </div>

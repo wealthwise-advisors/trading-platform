@@ -75,7 +75,7 @@ import { emaLine } from "@/lib/emaLine"
 import { DEFAULT_VISIBILITY, useVisibility, visibleOn } from "@/lib/studyVisibility"
 import { EmaSettings } from "./EmaSettings"
 import { StudyTabs } from "./StudyTabs"
-import { ColorField, FieldGroup, LineFields, NumberField, ToggleField, StudyFormulas } from "./StudyFields"
+import { ColorField, FieldGroup, LineFields, NumberField, ToggleField, StudyAbout } from "./StudyFields"
 import { cvdTable, signalTable } from "@/lib/clusterPanel"
 import { clusterCvd, runningEma } from "@/lib/cvdCluster"
 import { timeframeMinutes } from "@/features/backtest/useTimeframeDivergences"
@@ -103,7 +103,7 @@ import { compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/li
 import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type FpMinute } from "@/lib/footprint"
 import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
 import { formatterFor } from "@/lib/isoTime"
-import { compositeBySession, sessionProfiles, type Profiles, type SessionBar } from "@/lib/compositeSessions"
+import { compositeBySession, type SessionBar } from "@/lib/compositeSessions"
 import { COMPOSITE_COLORS, COMPOSITE_ROWS, COMPOSITE_VALUE_AREA, REGIMES } from "@/lib/composite"
 import { useQuery } from "@tanstack/react-query"
 import { cursorTimeLabel, formatReadoutNumber, seriesByAxis, type ReadoutLine, type ReadoutRow } from "@/lib/chartReadout"
@@ -1529,7 +1529,6 @@ export function CandlestickChart({
   // session's x-range, which is the only way several of them can coexist.
   const vpSingle = vpTimePer === "CHART" && vpSlices.length === 1
   // Worked out on Eastern times (sessions open on the Eastern clock), then moved to the chart's zone.
-  const compositeProfiles = useRef<{ key: string; of: Profiles } | null>(null)
   const compositeSessions = useMemo(
     () => compositeOn && compositeBars
       ? shiftTimes(compositeBySession(compositeBars, compositeOpen, COMPOSITE_ROWS, COMPOSITE_VALUE_AREA, compositeOptions(ss.composite)), zoneOffset) : [],
@@ -2497,8 +2496,8 @@ export function CandlestickChart({
                     line: { width: 2, color: BREAKOUT_COLORS[c.breakout ?? "none"] } } as Partial<Shape>)
     }
   }
-  // Sir's Composite: nothing over the candles (user, 2026-12-21: "remove those lines"). The session on
-  // screen stands beside the price scale as four volume profiles, drawn once the price scale is known.
+  // Sir's Composite: a dotted line at each group's POC across the session on screen, ending in a box right of
+  // the price scale with its name and price (user, 2026-12-21, instead of four volume profiles).
   const compositeNow = compositeSessions.filter((sc) => sc.result.global && (!visibleRange || new Date(sc.from).getTime() <= visibleRange.end)).at(-1) ?? null
   // The Data panel's Composite block: the session of the candle under the cursor (user, 2026-12-09).
   const compositeBox = compositeSessions.length ? (i: number) => {
@@ -3038,47 +3037,33 @@ export function CandlestickChart({
   // they can be read. Zoomed out too far for numbers, the cells are coloured by who won the row.
   const fpTick = spec?.tick_size ?? 0.25
   const fpScale = manualY && !logScale ? manualY : priceYRange
-  const compositeColPx = Math.round(Math.min(ss.composite.width, Math.max(30, (plotWidthPx * 0.055 * ss.composite.width) / 72)))
   const compositeGroups = !compositeNow ? [] : [...COMPOSITE_TIERS.map(([k, name]) => ({ k, name, at: compositeNow.result.tiers[k], on: ss.composite[`${k}On`], color: ss.composite[`${k}Color`] })),
     { k: "global" as const, name: "Global", at: compositeNow.result.global, on: ss.composite.globalOn, color: ss.composite.globalColor }].filter((g) => g.on && g.at)
-  const compositeWidth = compositeGroups.length ? compositeGroups.length * (compositeColPx + 10) + 84 : 0
+  const compositeWidth = compositeGroups.length ? 128 : 0
   if (fpScale && compositeNow && compositeGroups.length) {
-    const r = compositeNow.result, rowPx = Math.max(60, measuredPriceRowPx ?? 300), perPx = (fpScale[1] - fpScale[0]) / rowPx
-    // Rows about 5 px tall at this zoom, within reason; kept until the session or the zoom changes them.
-    const ends = Object.values(compositeNow.bars).flat(), span = Math.max(...ends.map((b) => b.h)) - Math.min(...ends.map((b) => b.l))
-    const rows = Math.min(240, Math.max(24, Math.round(span / perPx / 5 / 12) * 12)), memoKey = `${compositeNow.key}|${compositeNow.to}|${rows}|${JSON.stringify(compositeOptions(ss.composite))}`
-    if (compositeProfiles.current?.key !== memoKey) compositeProfiles.current = { key: memoKey, of: sessionProfiles(compositeNow, rows, compositeOptions(ss.composite)) }
-    const profiles = compositeProfiles.current.of
+    const rowPx = Math.max(60, measuredPriceRowPx ?? 300), regime = REGIMES[compositeNow.result.regime], left = vpLeftAxis ? 12 : AXIS_W + 8
     const px = (y: number) => ((fpScale[1] - y) / (fpScale[1] - fpScale[0])) * rowPx
-    const beside = { xref: "paper", yref: "y", xsizemode: "pixel", xanchor: 1 } as const
-    const regime = REGIMES[r.regime]
-    compositeGroups.forEach(({ k, name, at, color }, i) => {
-      if (!at || !profiles[k].length) return
-      const x1 = (vpLeftAxis ? 12 : AXIS_W + 8) + (i + 1) * (compositeColPx + 10) - 10
-      const most = Math.max(...profiles[k].map((b) => b.v)) || 1
-      // Bars grow leftwards from each profile's own edge: full colour inside the value area, grey outside it.
-      const bars = (inside: boolean) => profiles[k].filter((b) => b.v > 0 && b.hi > fpScale[0] && b.lo < fpScale[1] && ((b.lo + b.hi) / 2 >= at.val && (b.lo + b.hi) / 2 <= at.vah) === inside)
-        .map((b) => { const gap = (b.hi - b.lo) * 0.08; return `M${x1},${b.lo + gap}H${(x1 - (b.v / most) * compositeColPx).toFixed(1)}V${b.hi - gap}H${x1}Z` }).join("")
-      for (const [path, fillcolor, opacity] of [[bars(false), ss.composite.outsideColor, ss.composite.opacity / 135], [bars(true), color, ss.composite.opacity / 100]] as const) {
-        if (path) shapes.push({ ...beside, type: "path", path, fillcolor, opacity, line: { width: 0 } } as unknown as Partial<Shape>)
+    const pocs = compositeGroups.map((g) => ({ ...g, poc: g.at!.poc })).sort((a, b) => b.poc - a.poc)
+    // Close prices are spaced apart; one off the screen waits at the edge with an arrow to its side.
+    const at = pocs.map((g) => Math.min(rowPx, Math.max(0, px(g.poc)))), spaced = spaceOut(at, 23, rowPx)
+    const win = xWindowMs(tShown, viewShown, defaultWindow, chartStyle.rightSpace)
+    const from = Math.max(axisStartMs, new Date(compositeNow.from).getTime()), edge = win ? win[1] : axisEndMs
+    pocs.forEach(({ name, poc, color }, i) => {
+      const off = poc > fpScale[1] ? "▲ " : poc < fpScale[0] ? "▼ " : "", main = name === "Global"
+      if (!off) {
+        shapes.push({ type: "line", xref: "x", yref: "y", x0: toNaiveString(from), x1: toNaiveString(edge), y0: poc, y1: poc, opacity: ss.composite.opacity / 100,
+                      line: { color, width: main ? 2 : 1.5, dash: "dot" } } as Partial<Shape>)
+        // On from the plot's edge to the box without a gap, behind the price scale's numbers; bent when the box had to move.
+        shapes.push({ type: "path", xref: "paper", yref: "y", xsizemode: "pixel", ysizemode: "pixel", xanchor: 1, yanchor: poc, opacity: ss.composite.opacity / 100,
+                      path: `M0,0H${left - 12}L${left + 2},${at[i] - spaced[i]}`, layer: "below", line: { color, width: main ? 2 : 1.5, dash: "dot" } } as unknown as Partial<Shape>)
       }
-      shapes.push({ ...beside, type: "line", x0: x1 - compositeColPx, x1: x1 + 3, y0: at.poc, y1: at.poc, line: { color: INK, width: 2 } } as unknown as Partial<Shape>)
-      // Named above the row, so no bar is hidden.
-      annotations.push({ x: 1, xref: "paper", xshift: x1 - compositeColPx / 2, xanchor: "center", y: 1, yref: "paper", yanchor: "bottom", showarrow: false,
-                         text: `<b>${name}</b><br>${at.poc.toFixed(2)}`, font: { size: 10, color } } as Partial<Annotations>)
-      if (k !== "global" || !ss.composite.tags) return
-      // Global's three prices, as tags pointing at its profile.
-      const tags = [["VAH", at.vah], ["POC", at.poc], ["VAL", at.val]].filter(([, y]) => (y as number) >= fpScale[0] && (y as number) <= fpScale[1]) as [string, number][]
-      const want = tags.map(([, y]) => px(y))
-      spaceOut(want, 20, rowPx).forEach((y, j) => {
-        annotations.push({ x: 1, xref: "paper", xshift: x1 + 10, xanchor: "left", y: tags[j][1], yref: "y", yshift: want[j] - y, yanchor: "middle", showarrow: false,
-                           text: `${tags[j][0] === "POC" ? "<b>POC</b>" : tags[j][0]} ${tags[j][1].toFixed(2)}`, font: { size: 9.5, color: tags[j][0] === "POC" ? "#0b0c10" : color },
-                           bgcolor: tags[j][0] === "POC" ? color : "rgba(11,12,16,0.9)", bordercolor: color, borderwidth: 1, borderpad: 2 } as Partial<Annotations>)
-      })
+      annotations.push({ x: 1, xref: "paper", xshift: left + 2, xanchor: "left", ...(off ? { y: 1, yref: "y domain", yshift: -spaced[i] } : { y: poc, yref: "y", yshift: at[i] - spaced[i] }), yanchor: "middle", showarrow: false,
+                         text: `${off}<b>${name}</b> ${poc.toFixed(2)}`, width: 104, align: "center", font: { size: 11, color: main ? "#0b0c10" : color },
+                         bgcolor: main ? color : "rgba(11,12,16,0.92)", bordercolor: color, borderwidth: 1, borderpad: 3 } as unknown as Partial<Annotations>)
     })
     // Whose session it is; the regime in full on hover and in Chart Values.
-    annotations.push({ x: 1, xref: "paper", xshift: (vpLeftAxis ? 12 : AXIS_W + 8) + compositeGroups.length * (compositeColPx + 10), xanchor: "left", y: 1, yref: "paper", yanchor: "bottom", showarrow: false, align: "left",
-                       text: `${new Date(compositeNow.to).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}<br>${regime.name.split(" ")[0]}`,
+    annotations.push({ x: 1, xref: "paper", xshift: left + 2, xanchor: "left", y: 1, yref: "paper", yanchor: "bottom", showarrow: false, align: "left",
+                       text: `${new Date(compositeNow.to).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · ${regime.name.split(" ")[0]}`,
                        hovertext: `${regime.name}: ${regime.meaning}`, font: { size: 10, color: regime.color } } as unknown as Partial<Annotations>)
   }
   const fpPerPx = fpScale ? (fpScale[1] - fpScale[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0
@@ -3997,9 +3982,9 @@ export function CandlestickChart({
   }
   if (compositeOn) {
     legendEntries.push(
-      { label: "Composite Global", color: ss.composite.globalColor, kind: "band", note: "volume profiles right of the price scale; white line = POC, coloured = value area, grey = outside it" },
+      { label: "Composite Global", color: ss.composite.globalColor, kind: "dot", note: "dotted line at its POC; the box right of the price scale has its price" },
       ...COMPOSITE_TIERS.filter(([k]) => ss.composite[`${k}On`]).map(([k, name]) => (
-        { label: name, color: ss.composite[`${k}Color`], kind: "band" as const, note: `${ss.composite[`${k}Tfs`].split(",").join(" · ")}, averaged` })),
+        { label: name, color: ss.composite[`${k}Color`], kind: "dot" as const, note: `${ss.composite[`${k}Tfs`].split(",").join(" · ")}, averaged` })),
     )
   }
   if (emaClusterOn) {
@@ -4407,6 +4392,8 @@ export function CandlestickChart({
       settings: <OscillatorStudyPanel study={key} />,
     }
   }
+  // A study with nothing to set: its window is only to read, and opens from an ⓘ, not a gear.
+  const aboutOnly = (key: string, name: string) => ({ settings: <StudyAbout study={key} name={name} />, settingsLabel: `${name} information`, aboutOnly: true })
   const studyGroups: StudyGroup[] = [
     { title: "Chart", items: [
       { key: "range", label: "Days per interval", aria: "Days per interval", checked: true, onChange: () => {},
@@ -4429,19 +4416,19 @@ export function CandlestickChart({
                  summary: `Length ${set.length} · ${set.source}${set.offset ? ` · offset ${set.offset}` : ""}`, settings: <EmaSettings k={k} />, settingsLabel: `EMA ${n} settings` }
       }),
       { key: "ribbon", label: "EMA ribbon", aria: "Show EMA ribbon", checked: ribbonOn, onChange: setRibbonOn,
-        settings: <StudyFormulas study="ribbon" />, title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
+        ...aboutOnly("ribbon", "EMA ribbon"), title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
       ...(onLevelsShown ? [{ key: "keylevels", label: "Key levels", aria: "Show key levels", checked: levelsOn, onChange: setLevelsOn,
-        settings: <StudyFormulas study="keylevels" />, title: "Previous day high / low, week open, overnight high / low, and when price reached each",
+        ...aboutOnly("keylevels", "Key levels"), title: "Previous day high / low, week open, overnight high / low, and when price reached each",
         note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),
       ...(onTrendShown ? [{ key: "trend", label: "All timeframes", aria: "Show all timeframes", checked: trendOn, onChange: setTrendOn,
-        settings: <StudyFormulas study="trend" />, title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
+        ...aboutOnly("trend", "All timeframes"), title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
       { key: "boxes", label: "Trade boxes", aria: "Show trade boxes", checked: boxesOn, onChange: setBoxesOn,
-        settings: <StudyFormulas study="boxes" />, title: "Each trade from entry to exit: green won, red lost, with its points" },
+        ...aboutOnly("boxes", "Trade boxes"), title: "Each trade from entry to exit: green won, red lost, with its points" },
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterSwitch, onChange: setEmaClusterOn,
         title: "EMA 9 / 20 / 50 squeezing together",
         summary: `/ES 1m–1h: zones by ${ss.ema.by === "atr" ? "ATR(14)" : "points"} · other timeframes: δ`, settings: <EmaClusterSettings /> },
       { key: "composite", label: "Composite", aria: "Show Composite", checked: compositeOn, onChange: setCompositeOn,
-        title: "Macro, Meso, Micro and Global as volume profiles beside the price scale",
+        title: "The POC of Macro, Meso, Micro and Global: a dotted line and a price box each",
         summary: `Global ${ss.composite.global === "tier" ? "50 / 35 / 15" : "all equal"} · c ${ss.composite.c.toFixed(2)}`,
         settings: <CompositeSettings /> },
       { key: "vp", label: "Volume Profile", aria: "Show Volume Profile", checked: vpOn, onChange: setVpOn,
@@ -4454,11 +4441,11 @@ export function CandlestickChart({
         summary: `Deviation 10 Leg ${zzDev.d10} · 3 Leg ${zzDev.d3} · 1 Leg ${zzDev.d1}`, settings: <SwingCountSettings />,
         title: "10 Leg / 3 Leg / 1 Leg numbers, HH / HL / LH / LL tags and the zigzag lines" },
       { key: "tags", label: "Swing tags", aria: "Show swing tags", checked: swingTagsOn, onChange: setSwingTagsOn,
-        settings: <StudyFormulas study="tags" />, title: "HH / HL / LH / LL beside each swing number" },
+        ...aboutOnly("tags", "Swing tags"), title: "HH / HL / LH / LL beside each swing number" },
       { key: "labels", label: "Swing labels", aria: "Show swing labels", checked: swingLabelsOn, onChange: setSwingLabelsOn,
-        settings: <StudyFormulas study="labels" />, title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
+        ...aboutOnly("labels", "Swing labels"), title: "Each swing's title (Swing A, Dominant %) and its \"Swing A starts\" box" },
       { key: "levels", label: "Swing levels", aria: "Show swing levels", checked: swingLevelsOn, onChange: setSwingLevelsOn,
-        settings: <StudyFormulas study="levels" />, title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
+        ...aboutOnly("levels", "Swing levels"), title: "Each swing's band from its 50% Equilibrium to its Volume Breakeven" },
     ] : [] },
     { title: "Oscillators", items: [
       { key: "rsi", label: "RSI", aria: "Show RSI", checked: osc.rsi2 || osc.rsi13,
@@ -4501,13 +4488,13 @@ export function CandlestickChart({
             note: !fpOn ? null : footprintMinutes === "missing" ? "Needs 1-minute data for this run." : !footprintMinutes ? "Loading the 1-minute bars…"
               : `${fpCandles.length} candles · rows of ${fpRowSize} pts` }] : []),
           ...(onClusterShown ? [{ key: "cluster", label: "CVD Cluster", aria: "Show CVD Cluster", checked: clusterOn, onChange: setClusterOn,
-            settings: <StudyFormulas study="cluster" />, title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
+            ...aboutOnly("cluster", "CVD Cluster"), title: "CVD divergence the same way on 1h or 30m, and 15m, 5m and 1m",
             summary: "1h or 30m, and 15m, 5m, 1m · 10 Leg",
             note: !clusterOn ? null : cvdClusters === "missing" ? "Needs 1-minute data for this run." : !cvdClusters ? "Loading the timeframes…"
               : `${cvdClusterList.length} on this chart${cvdClusters.from_day ? ` since ${cvdClusters.from_day}` : ""}${cvdClusterList.length ? `; newest ${cvdClusterList.at(-1)!.side} at ${cursorTimeLabel(cvdClusterList.at(-1)!.t)}` : ""}.` }] : []),
           ...(onClusterShown ? [{ key: "checklist", label: "Parameter checklist", aria: "Show parameter checklist", checked: clusterOn && !checklistOff,
             onChange: (on: boolean) => { setChecklistOff(!on); if (on) setClusterOn(true) },
-            settings: <StudyFormulas study="checklist" />, title: "The nine parameters of the CVD Cluster and its timeframes, as a table in Chart Values" }] : []),
+            ...aboutOnly("checklist", "Parameter checklist"), title: "The nine parameters of the CVD Cluster and its timeframes, as a table in Chart Values" }] : []),
     ] },
   ]
 

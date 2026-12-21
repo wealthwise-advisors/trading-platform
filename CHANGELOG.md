@@ -52,16 +52,23 @@ commits — this is the first release with a formal changelog process.
 - **CVD Divergence, 2026-12-21.** The price stands in a box above each point, where the
   divergence starts and where it ends. Its name is below the graph, with an arrow out of
   the foot of the bar, and "(Strong)" in brackets.
-- **Composite, 2026-12-21.** Its lines and bands over the candles are gone. Macro, Meso,
-  Micro and Global now stand right of the price scale as four volume profiles: coloured
-  inside the value area, grey outside, a white line at the POC, Global's VAH, POC and VAL
-  tagged. They show the session on screen; every number is still in Chart Values.
+- **Composite, 2026-12-21.** The bands over the candles are gone. Macro, Meso, Micro and Global
+  are a dotted line each at their POC, across the session on screen, ending in a box right of
+  the price scale with the name and price; one off the screen waits at the edge with an arrow.
+  Every number is still in Chart Values.
 - **Composite settings, 2026-12-21.** A tab each for Macro, Meso, Micro, Global and Zones
   besides Style and Visibility, the standard formulas behind an ⓘ. A group has its
   show switch, its timeframes and its average (equal or by volume); Global its 50 / 35 / 15
   or all timeframes; Zones sir's c. Rows (48) and value area (70%) are the Composite's own
-  and no longer follow the Volume Profile's settings. Style sets the colours,
-  width, opacity and tags. The Composite is back in the Indicators list.
+  and no longer follow the Volume Profile's settings. Style sets the colours
+  and opacity. The Composite is back in the Indicators list.
+- **3 Leg lines, 2026-12-21.** In a chart's open last leg, two falls (or rises) with a higher bounce
+  between them are no longer joined into one 3 Leg line: the five-wave rule is judged on the waves
+  themselves, not on lines already joined (3 Jul 2008 10m; 15-year check).
+- **Settings and information apart, 2026-12-21.** Inputs, Style and Visibility hold only what can
+  be changed; a new About tab in every study's window, Market Grid's too, holds what the study is
+  and each value with an ⓘ: its meaning and its formula. The nine studies with nothing to set
+  open from an ⓘ in the Indicators list instead of a gear. The Composite keeps its own tabs.
 - **Vite 8.3.8, 2026-12-21.** Security update of the development server (Dependabot alert 638,
   fixed from 8.3.7); held to 8.3.x.
 - **A formula for every value, 2026-12-21.** Each study's settings list its values, each with

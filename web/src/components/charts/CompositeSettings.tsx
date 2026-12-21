@@ -25,7 +25,7 @@ export function CompositeSettings() {
     return (
       <>
         <FieldGroup title={name}>
-          <ToggleField label={`Show ${name}`} aria={`Show ${name} profile`} checked={d[`${k}On`]} onChange={(on) => set({ [`${k}On`]: on })} />
+          <ToggleField label={`Show ${name}`} aria={`Show ${name} line`} checked={d[`${k}On`]} onChange={(on) => set({ [`${k}On`]: on })} />
           <div className="sf-row">
             <span className="sf-label">Timeframes</span>
             <span className="cf-chips" role="group" aria-label={`${name} timeframes`}>
@@ -53,7 +53,7 @@ export function CompositeSettings() {
     return (
       <>
         <FieldGroup title="Global">
-          <ToggleField label="Show Global" aria="Show Global profile" checked={d.globalOn} onChange={(on) => set({ globalOn: on })} />
+          <ToggleField label="Show Global" aria="Show Global line" checked={d.globalOn} onChange={(on) => set({ globalOn: on })} />
           <ChoiceField label="Made from" value={d.global} options={[["tier", "Three groups"], ["equal", "All timeframes"]]} onChange={(g) => set({ global: g as "tier" | "equal" })} />
           {LEVELS.map((l) => (
             <FormulaRow key={l} label={`Global ${l}`} about={ABOUT[l]}>
@@ -93,12 +93,9 @@ export function CompositeSettings() {
           <FieldGroup title="Colours">
             {GROUPS.map(([k, name]) => <ColorField key={k} label={name} aria={`${name} colour`} value={d[`${k}Color`]} onChange={(c) => set({ [`${k}Color`]: c })} />)}
             <ColorField label="Global" aria="Global colour" value={d.globalColor} onChange={(c) => set({ globalColor: c })} />
-            <ColorField label="Outside the value area" aria="Outside colour" value={d.outsideColor} onChange={(c) => set({ outsideColor: c })} />
           </FieldGroup>
-          <FieldGroup title="Profiles">
-            <NumberField label="Width (pixels)" aria="Composite profile width" value={d.width} min={30} max={160} onChange={(x) => set({ width: Math.round(x) })} />
+          <FieldGroup title="Lines">
             <NumberField label="Opacity %" aria="Composite opacity" value={d.opacity} min={10} max={100} onChange={(x) => set({ opacity: Math.round(x) })} />
-            <ToggleField label="VAH, POC, VAL tags of Global" aria="Show Global tags" checked={d.tags} onChange={(on) => set({ tags: on })} />
           </FieldGroup>
         </>
       )} />

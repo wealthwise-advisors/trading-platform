@@ -3306,7 +3306,7 @@ body { font-variant-numeric: tabular-nums; }
 /* Composite settings (2026-12-21): timeframe chips, and formulas behind an ⓘ */
 .cf-info .info-pop { width: 410px; }
 .sd-body > .sf-group { padding: 0 20px 20px; }  /* a window with formulas only: no tabs to give it its margin */
-.cf-one { white-space: pre-line; padding: 4px 0; font-size: 13px; line-height: 1.7; }
+.cf-one { white-space: pre-wrap; padding: 4px 0; font-size: 13px; line-height: 1.7; }
 .st-panel:has(.cf-info) { min-height: 430px; }  /* room for an open formula, which this box would cut off */
 .cf-chips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
 .cf-chips button { min-width: 38px; padding: 3px 7px; font-size: 12px; border-radius: 4px; border: 1px solid var(--hairline-mid); color: var(--muted-foreground); }

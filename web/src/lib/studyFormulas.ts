@@ -1,9 +1,9 @@
-/** Every study's values with their standard formulas (user, 2026-12-21: "a separate ⓘ for each"). The
- *  settings windows list them, one ⓘ a value; a changed length or level changes the text at once.
+/** Every study's values: what each is and its standard formula (user, 2026-12-21: "a separate ⓘ for each").
+ *  The About tab lists them, one ⓘ a value; a changed length or level changes the text at once.
  *  Each line says what the code computes -- change the calculation and its line here together. */
 import { esZoneRow } from "./emaCluster"
 
-export type FormulaLine = [name: string, formula: string]
+export type FormulaLine = [name: string, formula: string, about?: string]
 // The window's draft values; a study shown without settings of its own passes none.
 type Draft = Record<string, any>   // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -13,7 +13,7 @@ const BUYERS = "Volume × (Close − Low) ÷ (High − Low)"
 const ATR: FormulaLine = ["ATR(14)", "Wilder average of the True Range over 14 candles. True Range = highest of High − Low, |High − previous Close|, |Low − previous Close|"]
 
 const ema = (d: Draft): FormulaLine[] => [
-  [`EMA ${d.length}`, `α × ${SOURCE[d.source] ?? "Close"} + (1 − α) × previous EMA`],
+  [`EMA ${d.length}`, `α × ${SOURCE[d.source] ?? "Close"} + (1 − α) × previous EMA`, `Exponential Moving Average: the average price of about the last ${d.length} candles, the newest counting most.`],
   ["α", `2 ÷ (${d.length} + 1)`],
 ]
 
@@ -38,7 +38,7 @@ const zones = (d: Draft): FormulaLine[] => {
   const atr = d.by === "atr", at = atr ? 5 : 1
   const gap = atr ? "|EMA 9 − EMA 20| ÷ ATR(14)" : "|EMA 9 − EMA 20| in points"
   const list = (f: (r: readonly (number | null)[]) => string) =>
-    ZONE_TFS.map((m) => `${m === 60 ? "1h" : `${m}m`} ${f(esZoneRow(m)!)}`).join("\n")
+    ZONE_TFS.map((m) => `${m === 60 ? "1h" : `${m}m`} ${f(esZoneRow(m)!)}`).reduce((s, x, i) => s + (i % 2 ? "   ·   " : "\n") + x)
   return [
     ["Compression", `${gap} below:\n${list((r) => `${r[at]}`)}`],
     ["Healthy trend", `${gap} between:\n${list((r) => `${r[at + 1]}–${r[at + 2]}`)}`],
@@ -185,5 +185,84 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
   ],
 }
 
+const RSI_LEVEL = "A Buy needs strong upward momentum, a Sell strong downward momentum."
+/** What each value is, by its name; `study.name` where the same name means something else in one study. */
+const ABOUT: Record<string, string> = {
+  "α": "How much the newest candle counts: a shorter length gives a bigger share.",
+  "ATR(14)": "Average True Range: how far price usually moves in one candle.",
+  RSI: "Relative Strength Index: how strong the rises are against the falls, from 0 to 100.",
+  RS: "Relative Strength: the average rise against the average fall.",
+  "Average gain": "The usual size of a rise.", "Average loss": "The usual size of a fall.",
+  "RSI-based MA": "A smoother line drawn through RSI.",
+  "Bollinger Bands": "The usual range of RSI around its average.",
+  Compression: "The EMAs are squeezed together: price is resting, often before a breakout.",
+  "Healthy trend": "The EMAs are apart by a normal amount: a steady trend.",
+  Overextended: "The EMAs are too far apart: price has run far and may pull back.",
+  Neutral: "Neither squeezed nor trending clearly.",
+  "EMA spread": "How far apart the three EMAs are, as a share of price.",
+  "Tight cluster": "The three EMAs are close enough to count as one.",
+  VWAP: "Volume-Weighted Average Price: the average price paid in the session.",
+  "Typical price": "One price that stands for the whole candle.",
+  "Upper band": "How far above VWAP price usually goes.", "Lower band": "How far below VWAP price usually goes.",
+  "σ": "Standard deviation: how far price usually is from VWAP.",
+  "Row volume": "How much was traded at each price row: the length of its bar.",
+  POC: "Point of Control: the price with the most volume.",
+  VAH: "Value Area High: the top of the area where most of the volume traded.",
+  VAL: "Value Area Low: the bottom of the area where most of the volume traded.",
+  FullK: "The fast line: where RSI sits in its own recent range, 0 to 100.",
+  FullD: "The slow line: the average of FullK.",
+  MFI: "Money Flow Index: how much of the money traded went in while price rose, 0 to 100.",
+  "Positive flow": "The money traded while price rose.", "All flow": "All the money traded.",
+  "Money flow": "The money traded in one candle.",
+  VolumeAvg: "The usual volume of a candle, to see whether the newest is high or low.",
+  Buyers: "Estimated contracts bought: a close near the high means more buyers.",
+  Sellers: "Estimated contracts sold: a close near the low means more sellers.",
+  Delta: "Who was ahead and by how many contracts: plus = buyers, minus = sellers.",
+  "Delta %": "Delta as a share of all contracts traded.",
+  "Strong bar": "One side clearly in control; drawn in its strong colour.",
+  "Average line": "The usual Delta lately: above zero buyers lead, below zero sellers.",
+  CVD: "Cumulative Volume Delta: Delta added up candle after candle. Rising = buyers in control.",
+  "Regular Bullish": "Selling is running out: a possible turn up.",
+  "Regular Bearish": "Buying is running out: a possible turn down.",
+  "Hidden Bullish": "Selling is absorbed: the rise may go on.",
+  "Hidden Bearish": "Buying is absorbed: the fall may go on.",
+  Strength: "How big the disagreement is against a normal candle's volume.",
+  Shown: "Weaker ones are left out as noise.", Strong: "Marked strong on the chart.",
+  Total: "All contracts traded at a price.",
+  "Row size": "How many points of price one row covers.",
+  "Buy imbalance": "Buyers far ahead of sellers at that price.", "Sell imbalance": "Sellers far ahead of buyers at that price.",
+  Stacked: "Several imbalances together: one side pushing hard over a whole price area.",
+  "High point": "A top where price turned down.", "Low point": "A bottom where price turned up.",
+  "10 Leg": "The big swings.", "3 Leg": "The smaller moves inside a big swing.", "1 Leg": "The smallest turns.",
+  HH: "Higher High: the rise goes on.", HL: "Higher Low: buyers come in earlier than before.",
+  LH: "Lower High: sellers come in earlier than before.", LL: "Lower Low: the fall goes on.",
+  EH: "Equal High: price stopped at the same top.", EL: "Equal Low: price stopped at the same bottom.",
+  "Dominant: Buyers %": "The buyers' share of the swing; shown when it is above 50%.",
+  "Dominant: Sellers %": "The sellers' share of the swing; shown when it is above 50%.",
+  "Volume Breakeven": "The average price paid in the swing.",
+  "50% Equilibrium": "The middle of the swing.",
+  "Buyer Control": "How much of the swing's volume was buyers.",
+  Green: "Up trend.", Red: "Down trend.", "EMA n": "The three lines that make the ribbon.",
+  "Previous day high": "Yesterday's top.", "Previous day low": "Yesterday's bottom.",
+  "Week open": "The first price of the week.",
+  "Overnight high": "The top before the market opens.", "Overnight low": "The bottom before the market opens.",
+  "trend.EMA": "The trend by the order of the three EMAs.", "trend.RSI 13": "The momentum of the trend.",
+  "trend.VWAP": "Above: buyers have paid up; below: sellers lead.", Swing: "What the last big turn was.",
+  "Points, long trade": "What a bought trade won or lost.", "Points, short trade": "What a sold trade won or lost.",
+  Buy: "Sellers push price down but lose strength on several timeframes at once.",
+  Sell: "Buyers push price up but lose strength on several timeframes at once.",
+  "Cluster CVD": "CVD counted once for the whole day.",
+  Score: "How many timeframes agree; the bigger ones count more.",
+  Entry: "When a trade is opened, at the next minute's open.", Stop: "Where a losing trade is closed.", Exit: "Where a winning trade is closed.",
+  "Swing 10 Leg": "The big swings must point the same way as the trade.",
+  "VWAP band": "Price must not have fallen too far under VWAP for a Buy, nor risen too far over it for a Sell.",
+  "EMA 9 · 20 · 50": "The three EMAs must be in the order of the trade.",
+  "POC of the day": "Price must be on the trade's side of the day's busiest price.",
+  "RSI 13": RSI_LEVEL, "RSI 2": RSI_LEVEL, "checklist.StochRSI": RSI_LEVEL,
+  "checklist.MFI": "Money must be flowing the same way as the trade.",
+  Volume: "More contracts than usual must be trading.",
+}
+
 /** Economic events and the Composite have none here: the first has no formula, the second lists its own by tab. */
-export const studyFormulas = (key: string, draft: Draft = {}): FormulaLine[] => FORMULAS[key]?.(draft) ?? []
+export const studyFormulas = (key: string, draft: Draft = {}): FormulaLine[] =>
+  (FORMULAS[key]?.(draft) ?? []).map(([n, f, about]) => [n, f, about ?? ABOUT[`${key}.${n}`] ?? ABOUT[n]])

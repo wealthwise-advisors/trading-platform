@@ -26,6 +26,8 @@ export interface StudyItem {
   /** The study's settings, opened under it by its "… settings" button. */
   settings?: React.ReactNode
   settingsLabel?: string
+  /** `settings` is only to read: an ⓘ opens it, not a gear. */
+  aboutOnly?: boolean
   /** Studies that belong under this one (RSI → RSI(2), RSI(13)). */
   children?: StudyItem[]
   /** Extra controls shown under the item when it is on (CVD bars / line). */

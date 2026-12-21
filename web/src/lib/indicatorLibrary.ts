@@ -22,7 +22,7 @@ export const LIBRARY: Record<string, Entry> = {
   mfi: { category: "Momentum", description: "Money Flow Index, length 9" },
   vwap: { category: "Volatility", description: "Session VWAP with standard-deviation bands" },
   vol: { category: "Volume", sub: "Volume", description: "Volume bars with the 20-candle average" },
-  composite: { category: "Volume", sub: "Profiles", description: "Macro, Meso, Micro and Global volume profiles of ten timeframes", sir: true },
+  composite: { category: "Volume", sub: "Profiles", description: "Macro, Meso, Micro and Global POC of ten timeframes", sir: true },
   vp: { category: "Volume", sub: "Profiles", description: "POC, VA High and VA Low of the chart or each day" },
   delta: { category: "Order Flow", sub: "Delta & CVD", description: "Buyers minus sellers on each candle", sir: true },
   cvd: { category: "Order Flow", sub: "Delta & CVD", description: "Running total of Delta, by session", sir: true },
