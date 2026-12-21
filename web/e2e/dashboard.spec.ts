@@ -721,7 +721,9 @@ test("Style: chart type, background and Compare change the chart, and stay chang
   await w.getByRole("button", { name: "Template ▾" }).click()
   await w.getByRole("menuitem", { name: "Apply defaults" }).click()
   await ok(w)
-  await expect.poll(async () => (await plot()).price).toBe("candlestick")
+  await expect.poll(async () => (await plot()).bg).not.toBe("#1a0508")
+  // Closed before the server had the reset, the maroon Renko chart was what every later test got (2026-12-21).
+  await expect.poll(async () => String((await (await own.request.get("/api/account/settings")).json()).settings.chartStyle)).toContain(`"type":"candles"`)
   await own.close()
 })
 
