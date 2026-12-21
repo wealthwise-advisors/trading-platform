@@ -35,7 +35,7 @@ def run(monkeypatch):
     stored.results.price_data = _bars(now - timedelta(days=2), 3)
     stored.results.end_date = now + timedelta(days=3)
     stored.session_start = stored.session_end = None
-    stored.warm = {tf: pd.DataFrame() for tf in ("1m", "5m", "1d")}      # as after the chart was opened
+    stored.warm = {tf: pd.DataFrame() for tf in ("1m", "5m", "1h", "1d")}      # as after the chart was opened
     return bid, stored
 
 
@@ -192,6 +192,7 @@ def test_a_live_rth_candle_keeps_the_minutes_after_the_open(run, monkeypatch):
     stored.session_start, stored.session_end = datetime(2026, 1, 1, 9, 30).time(), datetime(2026, 1, 1, 16, 0).time()
     stored.results.price_data = _bars(day - pd.Timedelta(hours=9), 1)
     monkeypatch.setattr(backtests.stream_hub, "bars_1m", lambda root, since: _bars(day + pd.Timedelta(hours=9), 60))
+    _provider(monkeypatch, lambda *a: pytest.fail("Schwab asked"))
     bars = client.post(f"/api/backtests/{bid}/live-refresh").json()["bars"]
     assert bars[-1]["t"][11:16] == "09:00" and bars[-1]["v"] == 150.0        # 30 minutes of 5
 
