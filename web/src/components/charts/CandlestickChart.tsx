@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Plot, { downloadChartPng } from "@/lib/plot"
 import { money } from "@/lib/money"
+import { equalLevels, fairValueGaps, orderBlocks, premiumDiscount, structureBreaks } from "@/lib/smc"
 import { chartTheme } from "@/lib/chartTheme"
 import { ChartHeader } from "@/components/charts/ChartHeader"
 import { ChartLegendMenu, type LegendEntry } from "@/components/charts/ChartLegendMenu"
@@ -68,7 +69,7 @@ import { clampVolumeAvgLength, DEFAULT_VOLUME_AVG_LENGTH } from "@/lib/volumeAve
 import { compositeOptions, DEFAULT_STUDY_SETTINGS, useStudySettings, type StudySettings } from "@/store/studySettingsStore"
 import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
-import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings, FootprintSettings } from "@/components/charts/OrderFlowSettings"
+import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings, FootprintSettings, SmcSettings } from "@/components/charts/OrderFlowSettings"
 import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
 import { cvdBoxes, tradeBoxes, trendRows, type TrendSeries } from "@/lib/chartDesigns"
 import { checklistRows } from "@/lib/checklist"
@@ -100,7 +101,7 @@ import { IndicatorsLibrary } from "@/components/charts/IndicatorsLibrary"
 import { StudyDialog } from "@/components/charts/StudyDialog"
 import { vwapSeries } from "@/lib/vwapSeries"
 import { bollinger, maOf, pick as pickSource, rsiDivergences } from "@/lib/rsiExtras"
-import { rangeBars, compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/lib/vpExtras"
+import { rangeBars, rgba, compactVolume, dayIndex, developing, rowParts, type VpLook } from "@/lib/vpExtras"
 import { autoRowSize, cellFont, compactCount, footprint, readableRowSize, type FpMinute } from "@/lib/footprint"
 import { BENDS, SLIDES, WAITS, nameLanes, spaceOut, spreadDrawnTags } from "@/lib/spreadTags"
 import { formatterFor } from "@/lib/isoTime"
@@ -534,6 +535,8 @@ export function CandlestickChart({
   const [clusterPick, setClusterPick] = useState("")
   // The 2026-12-18 upgrade, from the pictures the user chose, each with its own switch.
   const [levelsOn, setLevelsOn] = useFlag("autotrader.studies.keylevels")
+  const [smcSwitch, setSmcOn] = useFlag("autotrader.studies.smc")
+  const smcOn = smcSwitch && here("smc")
   const [trendOn, setTrendOn] = useFlag("autotrader.studies.trendtable")
   const [ribbonOn, setRibbonOn] = useFlag("autotrader.studies.emaribbon")
   const [boxesOn, setBoxesOn] = useFlag("autotrader.studies.tradeboxes")
@@ -3168,6 +3171,43 @@ export function CandlestickChart({
                                   marker: { symbol: "x-thin-open", size: 6, color: INK }, hovertemplate: "Unfinished auction %{y:.2f}<extra></extra>", xaxis: "x", yaxis: "y" } as unknown as Data)
     }
   }
+  // Smart Money Concepts (2026-12-22): blocks, gaps and zones under the candles, the breaks and equal levels over them.
+  const smc = useMemo(() => {
+    if (!smcOn || !bars.length) return null
+    const swing = structureBreaks(bars, zigzag.zigzag_10), internal = structureBreaks(bars, zigzag.zigzag_3)
+    const atr = new Map(bars.map((b, i) => [b.t, indicators.atr14?.[i]]))
+    return { swing, internal, blocks: (all: typeof swing, n: number) => (n ? orderBlocks(bars, all).filter((o) => o.to == null).slice(-n) : []),
+             gaps: fairValueGaps(bars, ss.smc.gapAuto), equal: equalLevels(zigzag.zigzag_3, (x) => atr.get(x)), zones: premiumDiscount(bars, zigzag.zigzag_10) }
+  }, [smcOn, bars, zigzag, indicators.atr14, ss.smc.gapAuto])
+  if (smc) {
+    const m = ss.smc, end = t[t.length - 1], color = (up: boolean) => (up ? m.upColor : m.downColor), name = (up: boolean) => (up ? "Up" : "Down")
+    const seen = (a: string, z: string) => new Date(z).getTime() >= axisStartMs && new Date(a).getTime() <= axisEndMs
+    const box = (from: string, to: string, lo: number, hi: number, c: string, o: number, border = 0) => shapes.push({ type: "rect", xref: "x", yref: "y", layer: "below", x0: from, x1: to, y0: lo, y1: hi,
+      fillcolor: rgba(c, o), line: { color: c, width: border } } as Partial<Shape>)
+    const tag = (x: string, y: number, text: string, c: string, above: boolean, size = 10) => annotations.push({ name: SLIDES, x, y, xref: "x", yref: "y", yanchor: above ? "bottom" : "top", showarrow: false, text, font: { size, color: c } } as unknown as Partial<Annotations>)
+    // A box's name sits inside its visible right end, clear of the candles it starts from.
+    const inside = (to: string, y: number, text: string, c: string) => annotations.push({ name: SLIDES, ...(new Date(to).getTime() > axisEndMs ? { x: 1, xref: "paper" } : { x: to, xref: "x" }), y, yref: "y", xanchor: "right", yanchor: "middle", showarrow: false, text, font: { size: 9, color: c } } as unknown as Partial<Annotations>)
+    if (m.zones && smc.zones) for (const [label, [lo, hi], c] of [["Premium", smc.zones.premium, m.downColor], ["Equilibrium", smc.zones.equilibrium, "#94a3b8"], ["Discount", smc.zones.discount, m.upColor]] as const) {
+      box(smc.zones.from, end, lo, hi, c, m.opacity / 200); inside(end, (lo + hi) / 2, label, c)
+    }
+    for (const [list, label, border] of [[smc.blocks(smc.internal, m.internalBlocks), "iOB", 0], [smc.blocks(smc.swing, m.swingBlocks), "OB", 1]] as const)
+      for (const o of list) if (seen(bars[o.from].t, end)) { box(bars[o.from].t, end, o.bottom, o.top, color(o.up), m.opacity / 100, border); inside(end, (o.top + o.bottom) / 2, `${label} ${name(o.up)}`, color(o.up)) }
+    if (m.gaps) for (const g of smc.gaps) {
+      const to = bars[Math.min(g.from + m.gapExtend, bars.length - 1)].t
+      if (g.to == null && seen(bars[g.from].t, to)) { box(bars[g.from].t, to, g.bottom, g.top, color(g.up), m.opacity / 100); inside(to, (g.top + g.bottom) / 2, "FVG", color(g.up)) }
+    }
+    for (const [on, list, dash] of [[m.internal, smc.internal, "dash"], [m.swing, smc.swing, "solid"]] as const) if (on) for (const k of list) {
+      const a = bars[k.from].t, z = bars[k.at].t
+      if (!seen(a, z)) continue
+      add({ mode: "lines", x: [a, z], y: [k.price, k.price], line: { color: color(k.up), width: dash === "solid" ? 1.8 : 1, dash } })
+      tag(bars[(k.from + k.at) >> 1].t, k.price, dash === "solid" ? `<b>${k.kind}</b>` : k.kind, color(k.up), k.up, dash === "solid" ? 11 : 9)
+    }
+    if (m.equal) for (const e of smc.equal) if (seen(e.a.t, e.b.t)) {
+      const c = color(!e.high)
+      add({ mode: "lines", x: [e.a.t, e.b.t], y: [e.a.price, e.b.price], line: { color: c, width: 1.2, dash: "dot" } })
+      tag(e.b.t, e.b.price, e.high ? "EQH" : "EQL", c, e.high, 9)
+    }
+  }
   if (levelsOn && keyLevels && bars.length) {
     const perPx = priceYRange ? (priceYRange[1] - priceYRange[0]) / Math.max(60, measuredPriceRowPx ?? 300) : 0, used: { y: number; x: number }[] = []
     for (const l of keyLevels) {
@@ -4442,6 +4482,10 @@ export function CandlestickChart({
       }),
       { key: "ribbon", label: "EMA ribbon", aria: "Show EMA ribbon", checked: ribbonOn, onChange: setRibbonOn,
         ...aboutOnly("ribbon", "EMA ribbon"), title: "EMA 9, 20 and 50 as one band: green under price, red above it" },
+      { key: "smc", label: "Smart Money Concepts", aria: "Show Smart Money Concepts", checked: smcSwitch, onChange: setSmcOn,
+        title: "Structure breaks, order blocks, fair value gaps, equal highs / lows, premium and discount, from the swing count",
+        summary: `10 Leg swing · 3 Leg internal · gaps ${ss.smc.gaps ? "on" : "off"}`, settings: <SmcSettings />, settingsLabel: "Smart Money Concepts settings",
+        note: !smc ? null : (["swing", "internal"] as const).map((k) => `${k === "swing" ? "Swing" : "Internal"}: ${smc[k].filter((x) => x.kind === "BOS").length} BOS, ${smc[k].filter((x) => x.kind === "CHoCH").length} CHoCH`).join(" · ") },
       ...(onLevelsShown ? [{ key: "keylevels", label: "Key levels", aria: "Show key levels", checked: levelsOn, onChange: setLevelsOn,
         ...aboutOnly("keylevels", "Key levels"), title: "Previous day high / low, week open, overnight high / low, and when price reached each",
         note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),

@@ -7,7 +7,7 @@ const DRAFTS: Record<string, object> = {
   ema9: D.ema9, ema20: D.ema20, ema50: D.ema50, rsi2: D.rsi2, rsi13: { ...D.rsi13, maType: "sma_bb" }, stochrsi: D.stochrsi, mfi: D.mfi,
   emacluster: D.ema, vwap: VWAP, vp: { valueArea: 70 }, vol: { length: 20 }, delta: D.delta, cvd: D.cvd, div: D.div, footprint: D.fp,
   count: { zigzagDev10: 0.1, zigzagDev3: 0.05, zigzagDev1: 0 },
-  tags: {}, labels: {}, levels: {}, ribbon: {}, keylevels: {}, trend: {}, boxes: {}, cluster: {}, checklist: {},
+  tags: {}, labels: {}, levels: {}, ribbon: {}, keylevels: {}, smc: D.smc, trend: {}, boxes: {}, cluster: {}, checklist: {},
 }
 const of = (key: string, draft: object, name: string) => studyFormulas(key, draft).find(([n]) => n === name)?.[1]
 

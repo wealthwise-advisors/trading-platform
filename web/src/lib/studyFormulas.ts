@@ -146,6 +146,16 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
     ["Green", "EMA 20 > EMA 50"], ["Red", "EMA 20 < EMA 50"],
     ["EMA n", "α × Close + (1 − α) × previous EMA, α = 2 ÷ (n + 1), n = 9, 20, 50"],
   ],
+  smc: (d) => [
+    ["BOS", "Close beyond the last 10 Leg (swing) or 3 Leg (internal) high in an up trend, or low in a down trend"],
+    ["CHoCH", "the same Close against the trend: it turns the trend"],
+    ["Order block", "High to Low of the lowest candle before a break up, the highest before a break down"],
+    ["Fair value gap", `Low of candle 3 > High of candle 1 (up), High of candle 3 < Low of candle 1 (down)${d.gapAuto ? "; body of candle 2, in %, > 2 × the average body so far" : ""}`],
+    ["EQH / EQL", "two 3 Leg highs, or lows, in a row within 0.1 × ATR(14)"],
+    ["Premium", "top 5% of the last 10 Leg high to low range"],
+    ["Equilibrium", "middle 5% of the same range"],
+    ["Discount", "bottom 5% of the same range"],
+  ],
   keylevels: () => [
     ["Previous day high", "highest High of the day before, 6 PM to 6 PM ET"],
     ["Previous day low", "lowest Low of the day before, 6 PM to 6 PM ET"],
@@ -188,6 +198,14 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
 const RSI_LEVEL = "A Buy needs strong upward momentum, a Sell strong downward momentum."
 /** What each value is, by its name; `study.name` where the same name means something else in one study. */
 const ABOUT: Record<string, string> = {
+  "BOS": "Break of structure: the trend goes on",
+  "CHoCH": "Change of character: the first sign that the trend may turn",
+  "Order block": "Where the breaking move started; price often reacts when it comes back",
+  "Fair value gap": "Prices passed so fast that one side hardly traded; price often comes back to fill them",
+  "EQH / EQL": "Equal highs or lows, where many stop orders usually wait",
+  "Premium": "The dear end of the range",
+  "Equilibrium": "The fair middle of the range",
+  "Discount": "The cheap end of the range",
   "α": "How much the newest candle counts: a shorter length gives a bigger share.",
   "ATR(14)": "Average True Range: how far price usually moves in one candle.",
   RSI: "Relative Strength Index: how strong the rises are against the falls, from 0 to 100.",

@@ -9,6 +9,9 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **Smart Money Concepts, 2026-12-22.** A new study read off the swing count: the 10 Leg gives the swing structure
+  (solid BOS / CHoCH), the 3 Leg the internal one (dashed), with order blocks, fair value gaps, equal highs / lows and
+  the premium, equilibrium and discount zones. Off by default; its settings and About tab are like every study's.
 - **Volume Profile types, 2026-12-22.** Sessions also offers Visible range (the candles on screen), Fixed range
   (between two times) and Auto anchored (from the newest session or week, the highest high, the lowest low or the
   highest volume). Chart Values shows the newest profile's POC, VAH and VAL for every type; it said N/A for days

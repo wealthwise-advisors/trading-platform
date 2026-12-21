@@ -34,6 +34,7 @@ export const LIBRARY: Record<string, Entry> = {
   tags: { category: "Structure & Swings", description: "HH / HL / LH / LL beside each point", sir: true },
   labels: { category: "Structure & Swings", description: "Each swing's title and who dominated it", sir: true },
   levels: { category: "Structure & Swings", description: "Volume Breakeven and 50% Equilibrium per swing", sir: true },
+  smc: { category: "Structure & Swings", description: "BOS and CHoCH, order blocks, fair value gaps, equal highs / lows, premium and discount" },
   keylevels: { category: "Levels & Sessions", description: "Previous day high / low, week open, overnight high / low" },
   events: { category: "Levels & Sessions", description: "FOMC, CPI, jobs and other releases on the chart" },
   boxes: { category: "Trades", description: "Each trade from entry to exit, won or lost" },

@@ -182,3 +182,40 @@ export function FootprintSettings() {
       )} />
   )
 }
+
+export function SmcSettings() {
+  const value = useStudySettings((s) => s.s.smc)
+  const update = useStudySettings((s) => s.update)
+  type S = StudySettings["smc"]
+  return (
+    <StudyTabs<S> name="Smart Money Concepts" visKey="smc" value={value} defaults={DEFAULT_STUDY_SETTINGS.smc} onOk={(v) => update("smc", v)}
+      inputs={(d, set) => (
+        <>
+          <FieldGroup title="Structure">
+            <ToggleField label="Swing BOS / CHoCH (10 Leg)" aria="Smart Money swing structure" checked={d.swing} onChange={(on) => set({ swing: on })} />
+            <ToggleField label="Internal BOS / CHoCH (3 Leg)" aria="Smart Money internal structure" checked={d.internal} onChange={(on) => set({ internal: on })} />
+            <ToggleField label="Equal highs / lows" aria="Smart Money equal highs and lows" checked={d.equal} onChange={(on) => set({ equal: on })} />
+          </FieldGroup>
+          <FieldGroup title="Order blocks">
+            <NumberField label="Swing, newest" aria="Smart Money swing order blocks" value={d.swingBlocks} min={0} max={20} onChange={(n) => set({ swingBlocks: Math.round(n) })} />
+            <NumberField label="Internal, newest" aria="Smart Money internal order blocks" value={d.internalBlocks} min={0} max={20} onChange={(n) => set({ internalBlocks: Math.round(n) })} />
+          </FieldGroup>
+          <FieldGroup title="Fair value gaps">
+            <ToggleField label="Show" aria="Smart Money fair value gaps" checked={d.gaps} onChange={(on) => set({ gaps: on })} />
+            <ToggleField label="Auto threshold" aria="Smart Money gap auto threshold" checked={d.gapAuto} onChange={(on) => set({ gapAuto: on })} />
+            <NumberField label="Extend, candles" aria="Smart Money gap extend" value={d.gapExtend} min={1} max={500} onChange={(n) => set({ gapExtend: Math.round(n) })} />
+          </FieldGroup>
+          <FieldGroup title="Zones">
+            <ToggleField label="Premium / Discount" aria="Smart Money premium and discount zones" checked={d.zones} onChange={(on) => set({ zones: on })} />
+          </FieldGroup>
+        </>
+      )}
+      style={(d, set) => (
+        <FieldGroup title="Colours">
+          <ColorField label="Up" aria="Smart Money up colour" value={d.upColor} onChange={(c) => set({ upColor: c })} />
+          <ColorField label="Down" aria="Smart Money down colour" value={d.downColor} onChange={(c) => set({ downColor: c })} />
+          <NumberField label="Box opacity %" aria="Smart Money opacity" value={d.opacity} min={5} max={100} onChange={(n) => set({ opacity: Math.round(n) })} />
+        </FieldGroup>
+      )} />
+  )
+}

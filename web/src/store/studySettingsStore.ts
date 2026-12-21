@@ -72,6 +72,9 @@ export interface StudySettings {
   fp: { rowMode: "auto" | "manual"; rowTicks: number; type: "bidask" | "delta" | "total"; numbers: boolean; poc: boolean
         imbalancePct: number; stacked: boolean; stackedLevels: number; minVolume: number; ignoreZeros: boolean; unfinished: boolean
         buyColor: string; sellColor: string; pocColor: string; opacity: number }
+  /** Smart Money Concepts (2026-12-22): 10 Leg = swing, 3 Leg = internal; 0 order blocks = none. */
+  smc: { swing: boolean; internal: boolean; swingBlocks: number; internalBlocks: number; equal: boolean; gaps: boolean; gapAuto: boolean; gapExtend: number
+         zones: boolean; upColor: string; downColor: string; opacity: number }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
@@ -104,6 +107,8 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   // TradingView's defaults; buyers / sellers in the Delta study's blue and orange (sir tells hues apart, not shades).
   fp: { rowMode: "auto", rowTicks: 4, type: "bidask", numbers: true, poc: true, imbalancePct: 300, stacked: false, stackedLevels: 3,
         minVolume: 0, ignoreZeros: false, unfinished: false, buyColor: "#2979ff", sellColor: "#ff9100", pocColor: "#ffffff", opacity: 55 },
+  smc: { swing: true, internal: true, swingBlocks: 2, internalBlocks: 3, equal: true, gaps: true, gapAuto: true, gapExtend: 20,
+         zones: true, upColor: "#22d3ee", downColor: "#ff5cad", opacity: 18 },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"
