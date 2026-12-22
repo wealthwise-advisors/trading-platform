@@ -88,6 +88,15 @@ def test_nothing_before_the_last_candle_closes(points):
     assert len(cc.find_clusters(m[m.index < T("09:00")])) == 1
 
 
+def test_a_candle_closes_by_the_clock_through_a_pause_in_trading(points):
+    """No minutes from 08:45 to 09:14 (in 2008 the market paused 16:15-16:30 every day): the 1h candle still closes
+    at 09:00, so the cluster stands then. It waited for the next minute candle, 09:16 (4 Sep 2008: 16:31, not 16:30)."""
+    m = minutes()
+    got = cc.find_clusters(m[(m.index < T("08:45")) | (m.index >= T("09:15"))])
+    assert [(c["closed"], c["enter"]) for c in got] == [(f"{DAY}T09:00:00", f"{DAY}T09:01:00")]
+    assert cc.find_clusters(m[m.index < T("08:45")]) == []          # but never ahead of the newest minute
+
+
 def test_a_cluster_stays_when_its_point_moves_later(points):
     """What was seen live stays: the 1h low moves at 10:00, the 9:00 cluster is still listed."""
     before = cc.calc_swing_count

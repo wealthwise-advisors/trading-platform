@@ -173,6 +173,8 @@ commits — this is the first release with a formal changelog process.
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
+- **CVD Cluster after a pause in trading, 2026-12-22.** A candle closes by the clock even when no trades come: the cluster
+  stood a minute late after a pause (4 Sep 2008: 16:31, not 16:30, after the old 16:15-16:30 break; today 17:00-18:00).
 - **Export Data volume, 2026-12-22.** A large volume is exported whole: rounded to the cent while still float32,
   801,119 contracts read 801,119.06 (1h, 8 Jan 2008).
 - **Export Data and Export Report, 2026-12-22.** When the server refuses (no candles on those days, an expired run),

@@ -67,8 +67,11 @@ def day_clusters(minutes: pd.DataFrame, dev_10: float, dev_3: float, cache: dict
         return big <= t and t + _min(n) <= big + _min(size)
 
     out, seen = [], set()
-    for start in minutes.index:
-        now = start + _min(1)
+    # Every minute candle's close, and every bigger candle's close by the clock: through a pause in trading (16:15-16:30
+    # every day until 2012, 17:00-18:00 now) a candle still closes on time. Never past the newest minute.
+    last = minutes.index[-1] + _min(1)
+    checks = sorted({*(minutes.index + _min(1)), *(e for n, x in ends.items() if n > 1 for e in x if e <= last)})
+    for now in checks:
         for kind in "LH":
             # Biggest first: the 1-minute recount, the slow one, runs only when the rest agree.
             for q, _, mid in divergences(15, now, kind):
