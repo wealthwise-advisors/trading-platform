@@ -5,7 +5,7 @@ provider path as a normal backtest run, just looped over combinations.
 """
 
 import itertools
-from datetime import datetime, time as time_type
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 
@@ -13,7 +13,7 @@ from src.backtesting.engine import BacktestEngine
 
 from api.deps import get_contract_spec
 from api.strategy_registry import STRATEGIES, build_strategy
-from api.routers.backtests import _build_provider
+from api.routers.backtests import _build_provider, run_window
 from api.auth import PROTECTED
 from api import store, serializers
 from api.schemas.optimize import OptimizeRequest, OptimizeResponse, OptimizeCombo
@@ -103,8 +103,7 @@ def combo_count(strategy_id: str) -> int:
 def run_optimizer(req: OptimizeRequest, user=PROTECTED):
     if req.metric not in _METRICS:
         raise HTTPException(400, f"metric must be one of {sorted(_METRICS)}")
-    start_dt = datetime.combine(req.start_date, time_type(0, 0))
-    end_dt = datetime.combine(req.end_date, time_type(23, 59))
+    start_dt, end_dt = run_window(req.start_date, req.end_date, req.session_start, req.session_end)
 
     results_list = []
     best = None  # (metric_value, params, results_object)

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 import uuid
-from datetime import date, datetime, time as time_type, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -44,8 +44,10 @@ def windows(start: date, end: date, folds: int, train_blocks: int) -> list[tuple
     return out
 
 
-def _span(d0: date, d1: date) -> tuple[datetime, datetime]:
-    return datetime.combine(d0, time_type(0, 0)), datetime.combine(d1, time_type(23, 59))
+def _span(req: OptimizeRequest, d0: date, d1: date) -> tuple[datetime, datetime]:
+    """The window's session, as a plain backtest of those dates runs it (Globex opens the evening before)."""
+    from api.routers.backtests import run_window
+    return run_window(d0, d1, req.session_start, req.session_end)
 
 
 def walk_forward(req: OptimizeRequest, folds: int, train_blocks: int,
@@ -75,7 +77,7 @@ def walk_forward(req: OptimizeRequest, folds: int, train_blocks: int,
         if cancelled and cancelled():
             stopped = True
             break
-        trained = sweep(req, *_span(tr_s, tr_e), provider=provider, contract_spec=spec,
+        trained = sweep(req, *_span(req, tr_s, tr_e), provider=provider, contract_spec=spec,
                         progress=tick, cancelled=cancelled)
         ranked = [t for t in trained if t[0] == t[0]]          # NaN never wins (see the optimizer)
         if cancelled and cancelled():
@@ -86,7 +88,7 @@ def walk_forward(req: OptimizeRequest, folds: int, train_blocks: int,
             tick()
             continue
         metric, params, train_res = max(ranked, key=lambda t: t[0])
-        tested = _run_once(req, params, *_span(te_s, te_e), provider=provider, spec=spec)
+        tested = _run_once(req, params, *_span(req, te_s, te_e), provider=provider, spec=spec)
         tick()
         if tested is None:
             notes.append(f"Fold {i}: no bars to test on ({te_s} to {te_e}); skipped.")

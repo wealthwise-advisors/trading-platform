@@ -170,6 +170,9 @@ commits — this is the first release with a formal changelog process.
   right edge reads leftwards; stepping to a cluster also frames its trade; the Entry and
   Exit / Now tags sit on opposite sides of their lines.
 ### Fixed
+- **Strategy Optimizer and Walk-forward, 2026-12-23.** Each day runs over the chosen session, as a backtest does
+  (Globex opens 6 PM the evening before). They ran midnight to 23:59, so every ranked row differed from the
+  backtest of the same settings.
 - **PDF and Word exports, 2026-12-22.** An empty cell is blank; it printed `None`, `NaT` or `nan`.
 - **Dollar amounts, 2026-12-22.** A loss reads `-$758` everywhere; the reports, the Trade Log, the chart's hovers,
   the Average Loss cards, the Market Grid's P&L and Paper Trading wrote `$-758`.
