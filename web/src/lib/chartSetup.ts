@@ -120,7 +120,7 @@ export function intervalName(tf: string): string {
 
 /** Every timeframe Backtest and Export Data offer, in bar-interval order. */
 export const ALL_CHART_TIMEFRAMES = [
-  "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "45m", "1h", "2h", "4h", "1d", "1w", "1mo",
+  "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "40m", "45m", "1h", "2h", "4h", "1d", "1w", "1mo",
 ] as const
 
 /**
@@ -134,7 +134,7 @@ export const ALL_CHART_TIMEFRAMES = [
  * marked it "refetches", and its bar-close times and row order came out wrong
  * too. A test now fails if any offered intraday timeframe is missing here.
  *
- * 2m and 40m stay: the engine still accepts both for stored sessions.
+ * 2m stays: the engine still accepts it for stored sessions. 40m is offered again (26 Dec 2026, sir's 12-timeframe study).
  */
 export const TF_MINUTES: Record<string, number> = {
   "1m": 1, "2m": 2, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "20m": 20, "25m": 25,

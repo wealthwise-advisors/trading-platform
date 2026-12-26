@@ -117,7 +117,7 @@ A backtest is easy to write and very easy to fool yourself with. Four real bugs 
 |---|---|
 | 📡 **Live market** | Load today, press Play; new bars land within ~15 seconds of closing |
 | 🌊 **Elliott Wave** | Impulses, corrections, diagonals, triangles and combinations, with explicit rules and nested degrees |
-| ⏱️ **Sixteen timeframes** | 1m to monthly; the thirteen intraday ones replay on one shared market clock |
+| ⏱️ **Seventeen timeframes** | 1m to monthly, 40m included; the fourteen intraday ones replay on one shared market clock |
 | 📊 **VWAP** | Volume-weighted per bar, σ bands at any level |
 | 💰 **Real costs** | Commission, slippage, tick rounding and per-instrument contract specs |
 | 📤 **Exports** | CSV, XLSX, PDF and DOCX, with charts that match the screen |
@@ -360,7 +360,7 @@ sequenceDiagram
 - **Every commission counts** — a trade closed by the end of the run pays its commission too, and Sharpe and Sortino are annualised for the timeframe used
 - **Deterministic** — the same inputs produce the same output every time, which is what makes a rebuilt result comparable to the one it replaced
 
-### ◆ One clock, thirteen timeframes
+### ◆ One clock, fourteen timeframes
 
 **➜** `step()` advances one **bar** — and a bar is a different span on every timeframe
 

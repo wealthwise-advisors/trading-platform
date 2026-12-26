@@ -108,13 +108,13 @@ describe("a set of timeframes sharing one range", () => {
 describe("the timeframe list", () => {
   it("covers every interval Backtest and Export Data offer, in bar-interval order", () => {
     expect(ALL_CHART_TIMEFRAMES).toEqual([
-      "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "45m", "1h", "2h", "4h", "1d", "1w", "1mo",
+      "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "40m", "45m", "1h", "2h", "4h", "1d", "1w", "1mo",
     ])
   })
 
   it("gives Market Grid everything but daily and weekly, which it cannot replay", () => {
     expect(INTRADAY_TIMEFRAMES).toEqual([
-      "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "45m", "1h", "2h", "4h",
+      "1m", "3m", "5m", "10m", "15m", "20m", "25m", "30m", "35m", "40m", "45m", "1h", "2h", "4h",
     ])
   })
 
@@ -217,13 +217,13 @@ describe("rangeLabel reads the specified table and invents nothing", () => {
     expect(rangeLabel(tf)).toBe(label)
   })
 
-  it.each(["3m", "25m", "35m"])("%s has no day count, so no label", (tf) => {
+  it.each(["3m", "25m", "35m", "40m"])("%s has no day count, so no label", (tf) => {
     expect(rangeLabel(tf)).toBeNull()
   })
 
-  it("covers every offered interval except the four left blank (1mo has no approved range yet)", () => {
+  it("covers every offered interval except the five left blank (1mo has no approved range yet)", () => {
     const unlabelled = ALL_CHART_TIMEFRAMES.filter((tf) => rangeLabel(tf) == null)
-    expect(unlabelled).toEqual(["3m", "25m", "35m", "1mo"])
+    expect(unlabelled).toEqual(["3m", "25m", "35m", "40m", "1mo"])
   })
 })
 

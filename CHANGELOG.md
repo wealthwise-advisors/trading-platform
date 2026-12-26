@@ -9,6 +9,8 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **40-minute timeframe, 2026-12-26.** 40m is offered between 35m and 45m in Backtest, the chart, Export Data and Market
+  Grid (sir's 12-timeframe study uses it). Like 35m it has no fixed day count, so choosing it leaves the date range alone.
 - **Smart Money Concepts: six more on the chart, 2026-12-26.** Buy-side / sell-side liquidity (BSL / SSL) above every
   10 Leg high and equal high and below every low, the 3 nearest untaken on each side, and every **sweep** (a wick
   through that closed back) named where it happened; **inverse FVG** (a gap a candle closed through, working the
