@@ -195,6 +195,12 @@ export function SmcSettings() {
             <ToggleField label="Swing BOS / CHoCH (10 Leg)" aria="Smart Money swing structure" checked={d.swing} onChange={(on) => set({ swing: on })} />
             <ToggleField label="Internal BOS / CHoCH (3 Leg)" aria="Smart Money internal structure" checked={d.internal} onChange={(on) => set({ internal: on })} />
             <ToggleField label="Equal highs / lows" aria="Smart Money equal highs and lows" checked={d.equal} onChange={(on) => set({ equal: on })} />
+            <ToggleField label="CISD" aria="Smart Money change in state of delivery" checked={d.cisd} onChange={(on) => set({ cisd: on })}
+              help="Change in State of Delivery: the open of the run of candles into a 10 Leg low (or high), and the first close back beyond it, before price passes the point." />
+          </FieldGroup>
+          <FieldGroup title="Liquidity">
+            <ToggleField label="Buy-side / sell-side (BSL / SSL)" aria="Smart Money liquidity" checked={d.liquidity} onChange={(on) => set({ liquidity: on })}
+              help="Above each 10 Leg high and equal high (BSL), below each low and equal low (SSL). Shown: the 3 nearest untaken each side, and every sweep, a wick through that closed back." />
           </FieldGroup>
           <FieldGroup title="Order blocks">
             <NumberField label="Swing, newest" aria="Smart Money swing order blocks" value={d.swingBlocks} min={0} max={20} onChange={(n) => set({ swingBlocks: Math.round(n) })} />
@@ -204,9 +210,19 @@ export function SmcSettings() {
             <ToggleField label="Show" aria="Smart Money fair value gaps" checked={d.gaps} onChange={(on) => set({ gaps: on })} />
             <ToggleField label="Auto threshold" aria="Smart Money gap auto threshold" checked={d.gapAuto} onChange={(on) => set({ gapAuto: on })} />
             <NumberField label="Extend, candles" aria="Smart Money gap extend" value={d.gapExtend} min={1} max={500} onChange={(n) => set({ gapExtend: Math.round(n) })} />
+            <ToggleField label="Inverse FVG" aria="Smart Money inverse fair value gaps" checked={d.inverse} onChange={(on) => set({ inverse: on })}
+              help="A gap a candle closed through flips sides: an up gap becomes a down zone, and the other way, until a close back through it." />
           </FieldGroup>
           <FieldGroup title="Zones">
             <ToggleField label="Premium / Discount" aria="Smart Money premium and discount zones" checked={d.zones} onChange={(on) => set({ zones: on })} />
+            <ToggleField label="Points of interest (POI)" aria="Smart Money points of interest" checked={d.poi} onChange={(on) => set({ poi: on })}
+              help="The open order block or gap nearest price on each side: below price in the lower half of the last 10 Leg range (buy), above it in the upper half (sell)." />
+          </FieldGroup>
+          <FieldGroup title="Sessions">
+            <ToggleField label="Asia / London / New York" aria="Smart Money sessions" checked={d.sessions} onChange={(on) => set({ sessions: on })}
+              help="High to low of each kill zone, New York time: Asia 8 PM - midnight, London 2 - 5 AM, New York 8:30 - 11 AM. On 1 hour and below." />
+            <ToggleField label="Power of 3 (AMD)" aria="Smart Money power of three" checked={d.amd} onChange={(on) => set({ amd: on })}
+              help="Accumulation: the Asia range. Manipulation: the first side of it taken, at that move's extreme. Distribution: the first close through the other side, before the next Asia session." />
           </FieldGroup>
         </>
       )}

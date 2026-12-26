@@ -9,6 +9,22 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **Smart Money Concepts: six more on the chart, 2026-12-26.** Buy-side / sell-side liquidity (BSL / SSL) above every
+  10 Leg high and equal high and below every low, the 3 nearest untaken on each side, and every **sweep** (a wick
+  through that closed back) named where it happened; **inverse FVG** (a gap a candle closed through, working the
+  other way); **CISD** (the first close back through the open of the run into a 10 Leg point); **POI** (the open
+  order block or gap nearest price in the half of the range it should hold from); the **Asia, London and New York**
+  kill zones on New York time whatever zone the chart shows; and **Power of 3** (Accumulation = the Asia range,
+  Manipulation, Distribution). Each has its own switch and ⓘ; sessions and Power of 3 show on 1 hour and below.
+
+### Changed
+
+- **Order block = the last opposite candle, 2026-12-26.** The block before a break up is the last down candle before
+  the move (up candle before a break down), not simply the lowest candle; a block whose candle before it is bigger
+  is not drawn.
+
+### Added
+
 - **Smart Money Concepts, 2026-12-22.** A new study read off the swing count: the 10 Leg gives the swing structure
   (solid BOS / CHoCH), the 3 Leg the internal one (dashed), with order blocks, fair value gaps, equal highs / lows and
   the premium, equilibrium and discount zones. Off by default; its settings and About tab are like every study's.

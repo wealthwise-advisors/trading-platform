@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Plot, { downloadChartPng } from "@/lib/plot"
 import { money } from "@/lib/money"
-import { equalLevels, fairValueGaps, orderBlocks, premiumDiscount, structureBreaks } from "@/lib/smc"
+import { changeInState, equalLevels, fairValueGaps, inverseGaps, liquidity, orderBlocks, pointsOfInterest, powerOfThree, premiumDiscount, sessionBoxes,
+         structureBreaks } from "@/lib/smc"
 import { chartTheme } from "@/lib/chartTheme"
 import { ChartHeader } from "@/components/charts/ChartHeader"
 import { ChartLegendMenu, type LegendEntry } from "@/components/charts/ChartLegendMenu"
@@ -3176,9 +3177,15 @@ export function CandlestickChart({
     if (!smcOn || !bars.length) return null
     const swing = structureBreaks(bars, zigzag.zigzag_10), internal = structureBreaks(bars, zigzag.zigzag_3)
     const atr = new Map(bars.map((b, i) => [b.t, indicators.atr14?.[i]]))
+    const gaps = fairValueGaps(bars, ss.smc.gapAuto), zones = premiumDiscount(bars, zigzag.zigzag_10), equal = equalLevels(zigzag.zigzag_3, (x) => atr.get(x))
+    // Kill zones and Power of 3 run on New York time; above 1 hour a candle spans several sessions.
+    const intraday = candleStepMs <= 3_600_000
     return { swing, internal, blocks: (all: typeof swing, n: number) => (n ? orderBlocks(bars, all).filter((o) => o.to == null).slice(-n) : []),
-             gaps: fairValueGaps(bars, ss.smc.gapAuto), equal: equalLevels(zigzag.zigzag_3, (x) => atr.get(x)), zones: premiumDiscount(bars, zigzag.zigzag_10) }
-  }, [smcOn, bars, zigzag, indicators.atr14, ss.smc.gapAuto])
+             gaps, equal, zones,
+             liquidity: liquidity(bars, zigzag.zigzag_10, equal), inverse: inverseGaps(bars, gaps), cisd: changeInState(bars, zigzag.zigzag_10),
+             poi: pointsOfInterest([...orderBlocks(bars, swing), ...orderBlocks(bars, internal)], gaps, zones, bars[bars.length - 1].c),
+             sessions: intraday ? sessionBoxes(bars, zoneOffset) : [], amd: intraday ? powerOfThree(bars, zoneOffset) : [] }
+  }, [smcOn, bars, zigzag, indicators.atr14, ss.smc.gapAuto, candleStepMs, zoneOffset])
   if (smc) {
     const m = ss.smc, end = t[t.length - 1], color = (up: boolean) => (up ? m.upColor : m.downColor), name = (up: boolean) => (up ? "Up" : "Down")
     const seen = (a: string, z: string) => new Date(z).getTime() >= axisStartMs && new Date(a).getTime() <= axisEndMs
@@ -3206,6 +3213,52 @@ export function CandlestickChart({
       const c = color(!e.high)
       add({ mode: "lines", x: [e.a.t, e.b.t], y: [e.a.price, e.b.price], line: { color: c, width: 1.2, dash: "dot" } })
       tag(e.b.t, e.b.price, e.high ? "EQH" : "EQL", c, e.high, 9)
+    }
+    // 2026-12-26: liquidity runs from its point until a candle takes it, its name where it ends. Clean chart: only the
+    // 3 nearest untaken on each side, and the sweeps (a wick through that closed back); a close straight through is a BOS.
+    const last = bars[bars.length - 1].c
+    const open_ = (buy: boolean) => smc.liquidity.filter((q) => q.to == null && q.buy === buy).sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last)).slice(0, 3)
+    if (m.liquidity) for (const q of [...open_(true), ...open_(false), ...smc.liquidity.filter((x) => x.sweep)]) {
+      const a = bars[q.from].t, z = q.to == null ? end : bars[q.to].t
+      if (!seen(a, z)) continue
+      const c = color(!q.buy)
+      add({ mode: "lines", x: [a, z], y: [q.price, q.price], line: { color: c, width: 1, dash: "dashdot" } })
+      // A wick through that closes back is the sweep: named in bold where it happened.
+      tag(z, q.price, q.sweep ? `<b>${q.buy ? "BSL" : "SSL"} sweep</b>` : q.buy ? "BSL" : "SSL", c, q.buy, 9)
+    }
+    if (m.inverse) for (const g of smc.inverse) {
+      const to = g.to == null ? bars[Math.min(g.from + m.gapExtend, bars.length - 1)].t : null
+      if (to && seen(bars[g.from].t, to)) { box(bars[g.from].t, to, g.bottom, g.top, color(g.up), m.opacity / 100, 1); inside(to, (g.top + g.bottom) / 2, "IFVG", color(g.up)) }
+    }
+    if (m.cisd) for (const k of smc.cisd) {
+      const a = bars[k.from].t, z = bars[k.at].t
+      if (!seen(a, z)) continue
+      add({ mode: "lines", x: [a, z], y: [k.price, k.price], line: { color: color(k.up), width: 1, dash: "dot" } })
+      tag(bars[(k.from + k.at) >> 1].t, k.price, "CISD", color(k.up), k.up, 9)
+    }
+    if (m.poi) for (const p of smc.poi) if (seen(bars[p.from].t, end)) {
+      box(bars[p.from].t, end, p.bottom, p.top, color(p.up), m.opacity / 200, 2.5)
+      inside(end, p.up ? p.bottom : p.top, `<b>POI</b> ${p.kind}`, color(p.up))
+    }
+    // Sessions: one hue each, none of them the up / down colours. Power of 3 names the Asia box Accumulation.
+    const SESSION_HUE = { Asia: "#a78bfa", London: "#e2e8f0", "New York": "#f59e0b" } as const
+    const accum = new Set(m.amd ? smc.amd.map((x) => x.asia.from) : [])
+    for (const s of smc.sessions) {
+      if (!m.sessions && !accum.has(s.from)) continue
+      const a = bars[s.from].t, z = bars[Math.min(s.to + 1, bars.length - 1)].t
+      if (!seen(a, z)) continue
+      const c = SESSION_HUE[s.name]
+      box(a, z, s.low, s.high, c, 0.05, 1)
+      annotations.push({ name: SLIDES, x: a, y: s.high, xref: "x", yref: "y", xanchor: "left", yanchor: "bottom", showarrow: false,
+        text: accum.has(s.from) ? `${s.name} · Accumulation` : s.name, font: { size: 9, color: c } } as unknown as Partial<Annotations>)
+    }
+    if (m.amd) for (const x of smc.amd) {
+      if (x.manipulation && seen(bars[x.manipulation.at].t, bars[x.manipulation.at].t))
+        tag(bars[x.manipulation.at].t, x.manipulation.price, "Manipulation", color(!x.manipulation.up), x.manipulation.up, 9)
+      if (x.distribution && x.manipulation && seen(bars[x.distribution.at].t, bars[x.distribution.at].t)) {
+        const b = bars[x.distribution.at]
+        tag(b.t, x.manipulation.up ? b.l : b.h, "Distribution", color(!x.manipulation.up), !x.manipulation.up, 9)
+      }
     }
   }
   if (levelsOn && keyLevels && bars.length) {
@@ -4485,7 +4538,8 @@ export function CandlestickChart({
       { key: "smc", label: "Smart Money Concepts", aria: "Show Smart Money Concepts", checked: smcSwitch, onChange: setSmcOn,
         title: "Structure breaks, order blocks, fair value gaps, equal highs / lows, premium and discount, from the swing count",
         summary: `10 Leg swing · 3 Leg internal · gaps ${ss.smc.gaps ? "on" : "off"}`, settings: <SmcSettings />, settingsLabel: "Smart Money Concepts settings",
-        note: !smc ? null : (["swing", "internal"] as const).map((k) => `${k === "swing" ? "Swing" : "Internal"}: ${smc[k].filter((x) => x.kind === "BOS").length} BOS, ${smc[k].filter((x) => x.kind === "CHoCH").length} CHoCH`).join(" · ") },
+        note: !smc ? null : [...(["swing", "internal"] as const).map((k) => `${k === "swing" ? "Swing" : "Internal"}: ${smc[k].filter((x) => x.kind === "BOS").length} BOS, ${smc[k].filter((x) => x.kind === "CHoCH").length} CHoCH`),
+          `${smc.cisd.length} CISD`, `${smc.liquidity.filter((q) => q.to == null).length} liquidity untaken`].join(" · ") },
       ...(onLevelsShown ? [{ key: "keylevels", label: "Key levels", aria: "Show key levels", checked: levelsOn, onChange: setLevelsOn,
         ...aboutOnly("keylevels", "Key levels"), title: "Previous day high / low, week open, overnight high / low, and when price reached each",
         note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),

@@ -74,7 +74,9 @@ export interface StudySettings {
         buyColor: string; sellColor: string; pocColor: string; opacity: number }
   /** Smart Money Concepts (2026-12-22): 10 Leg = swing, 3 Leg = internal; 0 order blocks = none. */
   smc: { swing: boolean; internal: boolean; swingBlocks: number; internalBlocks: number; equal: boolean; gaps: boolean; gapAuto: boolean; gapExtend: number
-         zones: boolean; upColor: string; downColor: string; opacity: number }
+         zones: boolean; upColor: string; downColor: string; opacity: number
+         /** 2026-12-26: liquidity, inverse gaps, CISD, points of interest, Asia / London / New York, Power of 3. */
+         liquidity: boolean; inverse: boolean; cisd: boolean; poi: boolean; sessions: boolean; amd: boolean }
 }
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
@@ -108,7 +110,8 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   fp: { rowMode: "auto", rowTicks: 4, type: "bidask", numbers: true, poc: true, imbalancePct: 300, stacked: false, stackedLevels: 3,
         minVolume: 0, ignoreZeros: false, unfinished: false, buyColor: "#2979ff", sellColor: "#ff9100", pocColor: "#ffffff", opacity: 55 },
   smc: { swing: true, internal: true, swingBlocks: 2, internalBlocks: 3, equal: true, gaps: true, gapAuto: true, gapExtend: 20,
-         zones: true, upColor: "#22d3ee", downColor: "#ff5cad", opacity: 18 },
+         zones: true, upColor: "#22d3ee", downColor: "#ff5cad", opacity: 18,
+         liquidity: true, inverse: true, cisd: true, poi: true, sessions: true, amd: true },
 }
 
 export const STUDY_SETTINGS_KEY = "autotrader.studies.settings"
