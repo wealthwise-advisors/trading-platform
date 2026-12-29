@@ -3054,6 +3054,9 @@ body { font-variant-numeric: tabular-nums; }
   padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
 }
 .cdp-box .cdp-row { padding: 1px 0; }
+/* Twelve timeframes and three groups must fit one laptop screen (2026-12-30). */
+.cdp-box[data-testid="chart-readout-trend"] { line-height: 1.2; padding-top: 6px; padding-bottom: 6px; }
+.cdp-box[data-testid="chart-readout-trend"] .cdp-row { padding: 0; }
 .cdp-box .cdp-row > span:last-child { font-variant-numeric: tabular-nums; }
 .cdp-box .cdp-row:not([data-tinted]) > span:first-child { color: #94a3b8; }
 .cdp-box .cdp-head { margin-top: 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }

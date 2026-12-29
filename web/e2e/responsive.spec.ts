@@ -132,7 +132,7 @@ test.describe("market grid holds its shape", () => {
         }
       })
 
-      expect(state.pills, "a timeframe went missing").toBe(13)
+      expect(state.pills, "a timeframe went missing").toBe(14)
       expect(state.pillsHidden, "timeframes are out of reach").toBeLessThanOrEqual(2)
       expect(state.overlaps, "session cards are overlapping").toBe(0)
       expect(state.infoDots, "an information button went missing").toBe(12)

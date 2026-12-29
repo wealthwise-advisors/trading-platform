@@ -30,6 +30,8 @@ export interface ReadoutLine {
   /** A colour per cell; without one, zeros are grey, minus red and the rest green. */
   cellColors?: (string | undefined)[]
   header?: boolean
+  /** The table's own column widths (CSS grid), when the default ones are too even. */
+  columns?: string
 }
 
 export interface ReadoutSeries {

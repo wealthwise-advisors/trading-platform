@@ -31,7 +31,7 @@ export function tradeBoxes(trades: readonly TradeRecord[], start: number, end: n
   })
 }
 
-export interface TrendSeries { t: string[]; ema: (number | null)[]; rsi13: (number | null)[]; vwap: (number | null)[]; swing: { t: string; s: string }[] }
+export interface TrendSeries { t: string[]; ema: (number | null)[]; rsi13: (number | null)[]; stoch: (number | null)[]; mfi: (number | null)[]; vwap: (number | null)[]; swing: { t: string; s: string }[] }
 export type TrendCell = { text: string; way: 1 | 0 | -1 }
 
 /** What each timeframe said when the candle at `until` closed: only candles closed by then. */
@@ -39,12 +39,25 @@ export function trendRows(trend: Record<string, TrendSeries>, until: string): { 
   const way = (v: number | null | undefined) => (v == null ? 0 : (Math.sign(v) as 1 | 0 | -1))
   return Object.entries(trend).map(([tf, s]) => {
     const i = s.t.findLastIndex((x) => x <= until), swing = s.swing.findLast((p) => p.t <= until)?.s
-    const rsi = i < 0 ? null : s.rsi13[i]
+    const level = (v: number | null | undefined, high: number): TrendCell =>
+      v == null ? { text: "–", way: 0 } : { text: String(Math.round(v)), way: v > high ? 1 : v < 100 - high ? -1 : 0 }
     return { tf, cells: [
       { text: i < 0 || s.ema[i] == null ? "–" : ["down", "mixed", "up"][s.ema[i]! + 1], way: way(i < 0 ? null : s.ema[i]) },
-      { text: rsi == null ? "–" : String(Math.round(rsi)), way: rsi == null ? 0 : rsi > 60 ? 1 : rsi < 40 ? -1 : 0 },
+      level(s.rsi13[i], 60), level(s.stoch[i], 80), level(s.mfi[i], 55),
       { text: i < 0 || s.vwap[i] == null ? "–" : s.vwap[i]! > 0 ? "above" : "below", way: way(i < 0 ? null : s.vwap[i]) },
       { text: swing ?? "–", way: swing === "HH" || swing === "HL" ? 1 : swing === "LH" || swing === "LL" ? -1 : 0 },
     ] }
+  })
+}
+
+const TREND_GROUPS = [["Macro", ["4h", "1h", "45m", "30m"]], ["Meso", ["35m", "25m", "20m", "15m"]], ["Micro", ["10m", "5m", "3m", "1m"]]] as const
+
+/** The rows by group; a timeframe supports a side when its RSI 13, StochRSI and MFI all do (sir's rule). */
+export function trendGroups(trend: Record<string, TrendSeries>, until: string) {
+  const rows = trendRows(trend, until)
+  return TREND_GROUPS.flatMap(([name, tfs]) => {
+    const own = rows.filter((r) => (tfs as readonly string[]).includes(r.tf))
+    const side = (w: 1 | -1) => own.filter((r) => r.cells.slice(1, 4).every((c) => c.way === w)).length
+    return own.length ? [{ name, rows: own, buy: side(1), sell: side(-1) }] : []
   })
 }

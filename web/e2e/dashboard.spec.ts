@@ -420,6 +420,7 @@ test("every drawing tool on the rail puts something on the chart", async ({ brow
   await expect(plot).toContainText("Test note")
 
   // The eraser removes the drawing clicked -- here the note, by its pin.
+  await p.waitForTimeout(500) // same spot as the note: not a double-click
   await rail.getByRole("button", { name: "Eraser" }).click()
   await p.mouse.click(np.x, np.y)
   await expect.poll(() => count("annotations")).toBe(notes)
@@ -1169,6 +1170,26 @@ test("shift + drag measures the move, the bars and the time, and leaves nothing 
   const after = await own.evaluate(() => JSON.stringify((document.querySelector(".js-plotly-plot") as unknown as
     { _fullLayout: { xaxis: { range: unknown } } })._fullLayout.xaxis.range))
   expect(after).toBe(before)
+  await own.close()
+})
+
+test("the One screen set: Focus view, every study and the 12-timeframe table, all inside a laptop screen", async ({ browser }) => {
+  const own = await browser.newPage({ viewport: { width: 1536, height: 730 } })
+  await openApp(own)
+  // Demo minutes exist only for a 1m run.
+  await own.route("**/api/backtests", async (r) => r.request().method() !== "POST" ? r.continue()
+    : r.continue({ postData: JSON.stringify({ ...r.request().postDataJSON(), timeframe: "1m" }) }))
+  await runBacktest(own)
+  await waitForChartSettled(own)
+  const sets = (await openStudiesMenu(own)).getByRole("group", { name: "Study sets" })
+  await sets.getByRole("button", { name: "One screen" }).click()
+  await expect(sets.getByRole("button", { name: "One screen" })).toHaveAttribute("aria-pressed", "true")
+  await own.keyboard.press("Escape")
+  await expect(own.getByRole("button", { name: /Focus/ }).first()).toHaveAttribute("aria-pressed", "true")
+  const rows = own.getByTestId("chart-readout-trend").getByTestId("readout-table-row")
+  await expect(rows).toHaveCount(12, { timeout: 60_000 })
+  await expect(rows.first()).toBeInViewport({ ratio: 1 })
+  await expect(rows.last()).toBeInViewport({ ratio: 1 })
   await own.close()
 })
 

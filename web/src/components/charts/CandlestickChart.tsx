@@ -72,7 +72,7 @@ import { STUDY_DESCRIPTIONS } from "@/lib/studyDescriptions"
 import { mfi as calcMfi, rsi as calcRsi, stochRsi as calcStochRsi } from "@/lib/oscCalc"
 import { CvdSettings, DeltaSettings, DivergenceSettings, EmaClusterSettings, FootprintSettings, SmcSettings } from "@/components/charts/OrderFlowSettings"
 import { atr as atrSeries, BREAKOUT_COLORS, clusterDetails, clusterLines, clusterRuns, compressionFlags, emaClusterLines, emaDeltaFor } from "@/lib/emaCluster"
-import { cvdBoxes, tradeBoxes, trendRows, type TrendSeries } from "@/lib/chartDesigns"
+import { cvdBoxes, tradeBoxes, trendGroups, type TrendSeries } from "@/lib/chartDesigns"
 import { checklistRows } from "@/lib/checklist"
 import { emaLine } from "@/lib/emaLine"
 import { DEFAULT_VISIBILITY, useVisibility, visibleOn } from "@/lib/studyVisibility"
@@ -2729,13 +2729,17 @@ export function CandlestickChart({
     }
   }
   const trendStep = barStepMs(t) || 60_000
+  const trendColumns = "1fr 1.25fr 0.8fr 1.15fr 0.9fr 1.35fr 1.15fr"
   const trendBox = trendOn && onTrendShown ? (bt: string) => {
     const tint = (w: number) => (w > 0 ? "#22c55e" : w < 0 ? "#ef4444" : "#94a3b8")
-    const rows = timeframeTrend ? trendRows(timeframeTrend, toNaiveString(new Date(bt).getTime() + trendStep)) : []
-    const all = rows.flatMap((x) => x.cells), up = all.filter((x) => x.way > 0).length, down = all.filter((x) => x.way < 0).length
-    return { title: "All timeframes", lines: !rows.length ? [{ label: "Loading, or no 1-minute data for this run", value: "" }] : [
-      { label: "", value: "", header: true, cells: ["", "EMA", "RSI 13", "VWAP", "Swing"] },
-      ...rows.map((x) => ({ label: "", value: "", cells: [x.tf, ...x.cells.map((c) => c.text)], cellColors: [undefined, ...x.cells.map((c) => tint(c.way))] })),
+    const groups = timeframeTrend ? trendGroups(timeframeTrend, toNaiveString(new Date(bt).getTime() + trendStep)) : []
+    const all = groups.flatMap((g) => g.rows).flatMap((x) => x.cells), up = all.filter((x) => x.way > 0).length, down = all.filter((x) => x.way < 0).length
+    return { title: "All timeframes", lines: !groups.length ? [{ label: "Loading, or no 1-minute data for this run", value: "" }] : [
+      { label: "", value: "", header: true, columns: trendColumns, cells: ["", "EMA", "RSI", "Stoch", "MFI", "VWAP", "Swing"] },
+      ...groups.flatMap((g) => [
+        { label: g.name, value: `${g.buy} buy · ${g.sell} sell of ${g.rows.length}`, valueColor: tint(g.buy - g.sell) },
+        ...g.rows.map((x) => ({ label: "", value: "", columns: trendColumns, cells: [x.tf, ...x.cells.map((c) => c.text)], cellColors: [undefined, ...x.cells.map((c) => tint(c.way))] })),
+      ]),
       { label: "Up · down", value: `${up} · ${down} of ${all.length}`, valueColor: tint(up - down) },
     ] }
   } : undefined
@@ -4544,7 +4548,7 @@ export function CandlestickChart({
         ...aboutOnly("keylevels", "Key levels"), title: "Previous day high / low, week open, overnight high / low, and when price reached each",
         note: !levelsOn ? null : !keyLevels ? "Loading…" : !keyLevels.length ? "Needs real data with the days before this run." : `${keyLevels.length} levels.` }] : []),
       ...(onTrendShown ? [{ key: "trend", label: "All timeframes", aria: "Show all timeframes", checked: trendOn, onChange: setTrendOn,
-        ...aboutOnly("trend", "All timeframes"), title: "EMA, RSI 13, VWAP and swing on 1m, 5m, 15m, 30m and 1h, in Chart Values" }] : []),
+        ...aboutOnly("trend", "All timeframes"), title: "EMA, RSI 13, StochRSI, MFI, VWAP and swing on 12 timeframes from 4h to 1m, in Chart Values" }] : []),
       { key: "boxes", label: "Trade boxes", aria: "Show trade boxes", checked: boxesOn, onChange: setBoxesOn,
         ...aboutOnly("boxes", "Trade boxes"), title: "Each trade from entry to exit: green won, red lost, with its points" },
       { key: "emacluster", label: "EMA Cluster", aria: "Show EMA Cluster", checked: emaClusterSwitch, onChange: setEmaClusterOn,

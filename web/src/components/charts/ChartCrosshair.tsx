@@ -128,7 +128,6 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
     const comp = latest.current.compositeBox?.(i)
     if (comp) boxes.splice(1, 0, { axis: "composite", title: comp.title, top: 0, lines: comp.lines, onRight: false })
     const trend = latest.current.trendBox?.(bar.t)
-    if (trend) boxes.splice(1, 0, { axis: "trend", title: trend.title, top: 0, lines: trend.lines, onRight: false, width: SWING_BOX_WIDTH })
     const cluster = latest.current.cvdClusterBox?.(bar.t)
     // The candle itself comes first (user, 2026-12-18: "where are the OHLC values?").
     if (cluster?.lists) boxes.splice(1, 0, ...cluster.lists.map((list, k) => ({ axis: `cluster${k}`, title: list.head[0], top: 0, lines: [], list, onRight: false, width: SWING_BOX_WIDTH })))
@@ -178,6 +177,8 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
         { label: "50% Equilibrium", value: lv.equilibrium.toFixed(2) },
       ] })
     }
+    // Above the candle's own box: that one is long, its prices are over the chart too, and one screen must show this table (2026-12-30).
+    if (trend) boxes.unshift({ axis: "trend", title: trend.title, top: 0, lines: trend.lines, onRight: false, width: SWING_BOX_WIDTH })
     return boxes
   }
 
@@ -413,7 +414,7 @@ export function ChartCrosshair({ hostRef, bars, rows, volumeAxis, interval, swin
               <div key={n} className="cdp-rule" style={{ borderTop: "1px dotted rgba(163,163,194,0.6)", margin: "5px 0" }} />
             ) : l.cells ? (
               <div key={n} className="grid whitespace-nowrap" data-testid={l.header ? "readout-table-head" : "readout-table-row"}
-                   style={{ gridTemplateColumns: `1.3fr repeat(${l.cells.length - 1}, 1fr)`,
+                   style={{ gridTemplateColumns: l.columns ?? `1.3fr repeat(${l.cells.length - 1}, 1fr)`,
                             ...(l.header ? { color: "#9ca3af", borderBottom: "1px solid rgba(148,163,184,0.28)", paddingBottom: 2, marginBottom: 2 } : {}) }}>
                 {l.cells.map((c, k) => (
                   <span key={k} style={{ textAlign: k ? "right" : "left",

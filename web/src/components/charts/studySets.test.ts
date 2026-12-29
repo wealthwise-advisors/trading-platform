@@ -30,8 +30,8 @@ describe("study sets", () => {
     expect(matchesSet(groups().g, ["rsi13", "vwap"])).toBe(true)
     expect(matchesSet(groups().g, ["vwap"])).toBe(false)
   })
-  it("ships Order flow, Momentum and Candles only", () => {
-    expect(BUILT_IN_SETS.map((s) => s.name)).toEqual(["Order flow", "Momentum", "Candles only"])
-    expect(BUILT_IN_SETS[2].keys).toEqual([])
+  it("ships One screen, Order flow, Momentum and Candles only", () => {
+    expect(BUILT_IN_SETS.map((s) => s.name)).toEqual(["One screen", "Order flow", "Momentum", "Candles only"])
+    expect(BUILT_IN_SETS[3].keys).toEqual([])
   })
 })

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { StudyGroup } from "./StudiesPanel"
+import { useLayoutStore } from "@/store/layoutStore"
 import { applySet, BUILT_IN_SETS, keysOn, matchesSet, type StudySet } from "./studySets"
 
 const STORE_KEY = "autotrader.chart.studysets"
@@ -36,7 +37,7 @@ export function StudySetsBar({ groups }: { groups: StudyGroup[] }) {
     const names = s.keys.map((k) => labels.get(k) ?? k).join(", ")
     return (
       <span key={`${own ? "m" : "b"}:${s.name}`} className={cn("set-chip", on && "set-chip-on")}>
-        <button type="button" aria-pressed={on} onClick={() => applySet(groups, s.keys)}
+        <button type="button" aria-pressed={on} onClick={() => { applySet(groups, s.keys); if (s.focus) useLayoutStore.getState().setFocus(true) }}
                 title={s.keys.length ? `Shows only: ${names}` : "Turns every study off"}>{s.name}</button>
         {own && (
           <button type="button" className="set-chip-x" aria-label={`Delete set ${s.name}`} onClick={() => remove(s.name)}>

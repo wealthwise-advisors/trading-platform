@@ -27,6 +27,7 @@ from src.analysis.cluster_checks import add_trades
 from src.analysis.cvd_cluster import find_clusters, trading_day
 from src.analysis.indicators import with_minute_delta
 from src.analysis.key_levels import key_levels
+from src.analysis.swing_count import calc_swing_count
 from src.analysis.elliott_wave import (
     DEFAULT_RATIO,
     DEFAULT_SCALES,
@@ -592,13 +593,13 @@ def get_key_levels(backtest_id: str, user=PROTECTED):
     return key_levels(minutes, first)
 
 
-#: The timeframes of the cluster, and what sir reads on each: EMA order, RSI 13, VWAP, the last 10 Leg point.
-TREND_TIMEFRAMES = ("1m", "5m", "15m", "30m", "1h")
+#: Sir's twelve, macro then meso then micro, so one 1m chart shows them all (2026-12-30).
+TREND_TIMEFRAMES = ("4h", "1h", "45m", "30m", "35m", "25m", "20m", "15m", "10m", "5m", "3m", "1m")
 
 
 @router.get("/{backtest_id}/timeframe-trend")
 def get_timeframe_trend(backtest_id: str, dev_3: float = Query(0.0005), dev_10: float = Query(0.0010), user=PROTECTED):
-    """Per timeframe, at each candle's close: EMA 9 / 20 / 50 order (1, -1, 0), RSI 13, close against VWAP, and the swing points."""
+    """Per timeframe, at each candle's close: EMA 9 / 20 / 50 order (1, -1, 0), RSI 13, StochRSI %D, MFI, close against VWAP, and the swing points."""
     stored = _get_or_404(backtest_id, user)
     out = {}
     for tf in TREND_TIMEFRAMES:
@@ -607,12 +608,13 @@ def get_timeframe_trend(backtest_id: str, dev_3: float = Query(0.0005), dev_10: 
         i = p["indicators"]
         ends = [(datetime.fromisoformat(b["t"]) + step).isoformat() for b in p["bars"]]
         out[tf] = {
-            "t": ends, "rsi13": i["rsi13"],
+            "t": ends, "rsi13": i["rsi13"], "stoch": i["stochrsi_d"], "mfi": i["mfi"],
             "ema": [None if None in (a, m, z) else 1 if a > m > z else -1 if a < m < z else 0
                     for a, m, z in zip(i["ema9"], i["ema20"], i["ema50"], strict=True)],
             "vwap": [None if v is None else 1 if b["c"] > v else -1 for b, v in zip(p["bars"], i["vwap"], strict=True)],
-            "swing": [{"t": (datetime.fromisoformat(z["t"]) + step).isoformat(), "s": z["structure"]}
-                      for z in serializers.zigzag_to_records(df, dev_3, dev_10)["zigzag_10"]],
+            # The 10 Leg points alone: the chart's own call also works out the finest level, half its time.
+            "swing": [{"t": (at + step).isoformat(), "s": s} for at, s in calc_swing_count(
+                df["high"], df["low"], df["close"], dev_10=dev_10, dev_3=dev_3, open_=df["open"])[0]["structure"].items()],
         }
     return out
 

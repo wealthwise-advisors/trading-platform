@@ -172,6 +172,9 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
   trend: () => [
     ["EMA", "up: EMA 9 > EMA 20 > EMA 50; down: EMA 9 < EMA 20 < EMA 50"],
     ["RSI 13", "green above 60, red below 40"],
+    ["StochRSI", "%D: green above 80, red below 20"],
+    ["MFI", "green above 55, red below 45"],
+    ["Buy or sell count", "timeframes where RSI 13, StochRSI and MFI are all green, or all red"],
     ["VWAP", "Close above or below the session VWAP"],
     ["Swing", "tag of the last 10 Leg point: HH, HL, LH or LL"],
   ],
@@ -277,6 +280,8 @@ const ABOUT: Record<string, string> = {
   "Week open": "The first price of the week.",
   "Overnight high": "The top before the market opens.", "Overnight low": "The bottom before the market opens.",
   "trend.EMA": "The trend by the order of the three EMAs.", "trend.RSI 13": "The momentum of the trend.",
+  "trend.StochRSI": "How close RSI is to its own high or low.", "trend.MFI": "Momentum with volume in it.",
+  "Buy or sell count": "How many timeframes support a side.",
   "trend.VWAP": "Above: buyers have paid up; below: sellers lead.", Swing: "What the last big turn was.",
   "Points, long trade": "What a bought trade won or lost.", "Points, short trade": "What a sold trade won or lost.",
   Buy: "Sellers push price down but lose strength on several timeframes at once.",

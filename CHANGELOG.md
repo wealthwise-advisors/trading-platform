@@ -9,6 +9,9 @@ commits — this is the first release with a formal changelog process.
 
 ### Added
 
+- **One screen, 2026-12-30.** A new study set: Focus view, every study, and the All timeframes table at the top of Chart
+  Values, so a 1m chart fits one screenshot. The table now covers 12 timeframes (Macro, Meso, Micro) with StochRSI %D and
+  MFI beside EMA, RSI 13, VWAP and the last swing, and counts how many of each group say buy or sell.
 - **40-minute timeframe, 2026-12-26.** 40m is offered between 35m and 45m in Backtest, the chart, Export Data and Market
   Grid (sir's 12-timeframe study uses it). Like 35m it has no fixed day count, so choosing it leaves the date range alone.
 - **Smart Money Concepts: six more on the chart, 2026-12-26.** Buy-side / sell-side liquidity (BSL / SSL) above every

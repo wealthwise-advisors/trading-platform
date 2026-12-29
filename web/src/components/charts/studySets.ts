@@ -2,9 +2,12 @@
 // one off. Works on the Studies list itself, so a new study joins sets with no extra code.
 import type { StudyGroup, StudyItem } from "./StudiesPanel"
 
-export interface StudySet { name: string; keys: string[] }
+/** `focus`: the set needs the whole screen, so it hides the side panels too. */
+export interface StudySet { name: string; keys: string[]; focus?: true }
 
 export const BUILT_IN_SETS: StudySet[] = [
+  // Everything sir reads, on one 1m chart: the other timeframes are in the All timeframes table.
+  { name: "One screen", focus: true, keys: ["vwap", "ema9", "ema20", "ema50", "trend", "composite", "count", "rsi2", "rsi13", "stochrsi", "mfi", "vol", "cvd", "div", "cluster", "checklist"] },
   // The divergences sit on 10 Leg points, so the swing count comes with them.
   { name: "Order flow", keys: ["count", "delta", "cvd", "div"] },
   { name: "Momentum", keys: ["rsi2", "rsi13", "stochrsi", "mfi"] },
