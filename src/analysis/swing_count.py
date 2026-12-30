@@ -666,7 +666,8 @@ def _candidates(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Ser
     return pts
 
 
-def _frame(points: list[dict], index: pd.Index, swing_of) -> pd.DataFrame:
+def _frame(points: list[dict], index: pd.Index, swing_of, big: list[tuple], hlc: tuple) -> pd.DataFrame:
+    """big: the 10 Leg points as (candle, H/L, price); hlc: the high, low and close arrays."""
     if not points:
         return pd.DataFrame(columns=["price", "type", "swing", "sub", "label", "structure"])
     df = pd.DataFrame(
@@ -675,7 +676,7 @@ def _frame(points: list[dict], index: pd.Index, swing_of) -> pd.DataFrame:
         index=index[[p["pos"] for p in points]],
     )
     df["sub"] = df.groupby("swing").cumcount()
-    df["structure"] = market_structure(list(df["type"]), list(df["price"]))
+    df["structure"] = market_structure([_at(p) for p in points], big, *hlc)
     return df[["price", "type", "swing", "sub", "label", "structure"]]
 
 
@@ -1254,28 +1255,52 @@ def calc_swing_count(
     if len(kept) < len(big):      # the swing is judged again without them: it may have ended only through that even point
         big = _big_points([_Pt(p["pos"], p["kind"], p["price"]) for p in kept], h, lo_, c)
     small = [] if dev_3 is None else _small_points(big, open_, high, low, close, dev_3)
-    zz10 = _frame(big, high.index, lambda p: p["seq"])
+    marks = [_at(p) for p in big]
+    zz10 = _frame(big, high.index, lambda p: p["seq"], marks, (h, lo_, c))
     small.sort(key=lambda d: d["pos"])
-    zz3 = _frame(small, high.index, lambda p: p["seq"])
+    zz3 = _frame(small, high.index, lambda p: p["seq"], marks, (h, lo_, c))
     return zz10, zz3
 
 
-def market_structure(types: list[str], prices: list[float]) -> list[str]:
-    """HH / LH for each high and HL / LL for each low, against the previous point
-    of the same kind (the first of each kind is just H / L). What the chart
-    writes beside every point (2026-11-13: "mention the highs and lows")."""
+def _at(p: dict) -> tuple[int, str, float]:
+    return p["pos"], p["kind"], p["price"]
+
+
+def market_structure(points: list[tuple], big: list[tuple], high, low, close) -> list[str]:
+    """HH / LH for each high and HL / LL for each low, as (candle, H/L, price). Sir, 2026-12-30: read against the
+    last BIG (10 Leg) point of the same kind, not the small one before it, and by the close: only a wick past it and
+    a close back is no break. Before the first big one, against the last point of its own; the very first is H / L."""
     out: list[str] = []
-    last: dict[str, float | None] = {"H": None, "L": None}
-    for k, p in zip(types, prices):
-        prev = last[k]
+    own: dict[str, float] = {}
+    refs: dict[str, float] = {}
+    n = 0
+    for i, k, p in points:
+        while n < len(big) and big[n][0] < i:
+            refs[big[n][1]] = big[n][2]
+            n += 1
+        prev, own[k] = refs.get(k, own.get(k)), p
         if prev is None:
             out.append(k)
-        elif k == "H":
-            out.append("HH" if p > prev else "LH" if p < prev else "EH")
-        else:
-            out.append("HL" if p > prev else "LL" if p < prev else "EL")
-        last[k] = p
+            continue
+        s, edge = (1, high) if k == "H" else (-1, low)
+        past = s * (p - prev) > 0 and _closed_past(i, s, p, prev, edge, close)
+        same = p == prev
+        out.append(("EH" if same else "HH" if past else "LH") if k == "H" else ("EL" if same else "LL" if past else "HL"))
     return out
+
+
+def _closed_past(i: int, s: int, price: float, level: float, edge, close) -> bool:
+    """Did any candle of the push past `level` that made this point close past it? The push: the candles in a row
+    around it that reach past the level and not past the point."""
+    def of_push(j: int) -> bool:
+        return 0 <= j < len(close) and s * (edge[j] - level) > 0 and s * (price - edge[j]) >= 0
+    for step in (-1, 1):
+        j = i
+        while of_push(j):
+            if s * (close[j] - level) > 0:
+                return True
+            j += step
+    return False
 
 
 def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Series,
@@ -1329,7 +1354,8 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
         rows += [{"pos": pos[t], "kind": k, "price": float(pr), "label": fine_letter(n), "seq": parent}
                  for n, (t, k, pr, _) in enumerate(kept, start=1)]
     rows.sort(key=lambda d: d["pos"])
-    return _frame(rows, idx, lambda p: p["seq"])
+    marks = [(pos[t], r["type"], float(r["price"])) for t, r in zz10.iterrows()]
+    return _frame(rows, idx, lambda p: p["seq"], marks, (high.to_numpy(float), low.to_numpy(float), close.to_numpy(float)))
 
 
 def current_swing_stretch(zz10: pd.DataFrame, last_time) -> dict | None:

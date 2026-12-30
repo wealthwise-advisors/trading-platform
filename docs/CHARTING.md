@@ -3,7 +3,7 @@
 Every chart, Market Grid and dashboard feature in detail. The [README](../README.md#-charting) carries the summary.
 
 - ➜ **Studies** — EMA, VWAP bands, Volume Profile, RSI, StochRSI, MFI, VolumeAvg
-- ➜ **Swing count** — swings A, B, C; inside each, 10 Leg points 1, 2, 3, 3 Leg points i, ii, iii and 1 Leg points a, b, c, each confirmed by a candle close; every point marked HH / HL / LH / LL; each swing's start boxed, each point named on hover
+- ➜ **Swing count** — swings A, B, C; inside each, 10 Leg points 1, 2, 3, 3 Leg points i, ii, iii and 1 Leg points a, b, c, each confirmed by a candle close; every point marked HH / HL / LH / LL against the last 10 Leg high or low, by the candle close (only a wick past it is LH / HL); each swing's start boxed, each point named on hover
 - ➜ **Swing deviation sliders** — 10, 3 and 1 Leg minimum move sizes in the side panel redraw the chart's swings; 1 Leg starts at 0 (every candle-close turn)
 - ➜ **Hover readout** — every panel's values at once, plus buyers vs sellers per swing
 - ➜ **Swing titles** — each swing names its dominant side and share, e.g. (Dominant: Buyers 66%); zoomed out, 3 Leg points thin to dots until there is room

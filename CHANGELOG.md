@@ -24,6 +24,9 @@ commits — this is the first release with a formal changelog process.
 
 ### Changed
 
+- **HH / HL / LH / LL against the last big swing, by the close, 2026-12-30.** Every 10, 3 and 1 Leg point is compared
+  with the last 10 Leg high or low instead of the last point of its own size. A candle must close past it for HH or LL;
+  only a wick past it is LH or HL. The numbers and lines are unchanged. The CVD Cluster checklist reads the same tags.
 - **Order block = the last opposite candle, 2026-12-26.** The block before a break up is the last down candle before
   the move (up candle before a break down), not simply the lowest candle; a block whose candle before it is bigger
   is not drawn.

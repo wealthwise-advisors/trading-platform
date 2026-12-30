@@ -126,9 +126,9 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
     ["1 Leg", `points at least ${d.zigzagDev1}% apart, between the 10 Leg and 3 Leg points`],
   ],
   tags: () => [
-    ["HH", "high above the previous high"], ["LH", "high below the previous high"],
-    ["HL", "low above the previous low"], ["LL", "low below the previous low"],
-    ["EH", "high equal to the previous high"], ["EL", "low equal to the previous low"],
+    ["HH", "a candle closes above the last 10 Leg high"], ["LH", "high below the last 10 Leg high, or only a wick above it"],
+    ["HL", "low above the last 10 Leg low, or only a wick below it"], ["LL", "a candle closes below the last 10 Leg low"],
+    ["EH", "high equal to the last 10 Leg high"], ["EL", "low equal to the last 10 Leg low"],
   ],
   labels: () => [
     ["Dominant: Buyers %", "sum of Buyers ÷ sum of Volume × 100, over the swing"],

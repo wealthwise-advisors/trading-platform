@@ -463,11 +463,54 @@ def test_a_pullback_candle_closing_above_1_counts_for_point_3():
     assert [d["price"] for d in out if d["label"] == "3"] == [112]
 
 
-def test_every_point_is_named_hh_hl_lh_ll_against_the_last_of_its_kind():
-    from src.analysis.swing_count import market_structure
-    types = ["L", "H", "L", "H", "L", "H", "L"]
-    prices = [100, 110, 105, 115, 103, 112, 99]
-    assert market_structure(types, prices) == ["L", "H", "HL", "HH", "LL", "LH", "LL"]
+class TestMarketStructure:
+    """Sir, 30 Dec 2026: every high is read against the last BIG (10 Leg) high, by the close."""
+
+    @staticmethod
+    def _run(points, close=None, big=None):
+        """points: (candle, H/L, price); the other candles sit at 100. close: {candle: close}, else the point's price."""
+        from src.analysis.swing_count import market_structure
+        high, low, c = np.full(20, 100.5), np.full(20, 99.5), np.full(20, 100.0)
+        for i, k, p in points + (big or []):
+            (high if k == "H" else low)[i] = p
+            c[i] = (close or {}).get(i, p)
+        return market_structure(points, big or points, high, low, c)
+
+    def test_big_points_against_the_big_point_before(self):
+        pts = [(1, "L", 90.), (3, "H", 110.), (5, "L", 95.), (7, "H", 115.), (9, "L", 93.), (11, "H", 112.), (13, "L", 89.)]
+        assert self._run(pts) == ["L", "H", "HL", "HH", "LL", "LH", "LL"]
+
+    def test_small_high_over_the_small_one_but_under_the_big_one_is_lh(self):
+        # 30 May 2019: 3,077 is over the small 3,072.25 and under the big 3,079.50.
+        big = [(1, "L", 3060.), (3, "H", 3079.5)]
+        assert self._run([(6, "H", 3072.25), (9, "H", 3077.)], big=big) == ["LH", "LH"]
+
+    def test_only_a_wick_past_the_big_point_does_not_break_it(self):
+        big = [(1, "L", 90.), (3, "H", 110.)]
+        assert self._run([(6, "H", 112.), (9, "L", 88.)], close={6: 109., 9: 91.}, big=big) == ["LH", "HL"]
+
+    def test_a_close_past_it_on_the_candle_beside_the_point_counts(self):
+        from src.analysis.swing_count import market_structure
+        high = np.array([100, 110, 100, 111.5, 112, 100.])
+        close = np.array([99, 109, 99, 111, 109, 99.])
+        big = [(1, "H", 110.), (4, "H", 112.)]
+        assert market_structure(big, big, high, high - 3, close) == ["H", "HH"]
+
+    def test_equal_and_before_any_big_point(self):
+        big = [(5, "H", 110.), (9, "H", 110.)]
+        assert self._run(big) == ["H", "EH"]
+        assert self._run([(1, "H", 104.), (3, "H", 106.)], big=big) == ["H", "HH"]
+
+    def test_the_real_count_reads_small_points_against_10_leg(self):
+        df = _es_like(7, 600)
+        zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
+        seen = 0
+        for t, r in zz3.iterrows():
+            ref = zz10[(zz10.index < t) & (zz10["type"] == r["type"])]
+            if len(ref) and (r["price"] < ref["price"].iloc[-1]) == (r["type"] == "H"):
+                seen += 1
+                assert r["structure"] in ("LH", "HL", "EH", "EL")
+        assert seen
 
 
 class TestOneLeg:
