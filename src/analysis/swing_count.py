@@ -666,7 +666,8 @@ def _candidates(open_: pd.Series, high: pd.Series, low: pd.Series, close: pd.Ser
     return pts
 
 
-def _frame(points: list[dict], index: pd.Index, swing_of, big: list[tuple], hlc: tuple) -> pd.DataFrame:
+def _frame(points: list[dict], index: pd.Index, swing_of, big: list[tuple], hlc: tuple,
+           coarser: list[tuple] = ()) -> pd.DataFrame:
     """big: the 10 Leg points as (candle, H/L, price); hlc: the high, low and close arrays."""
     if not points:
         return pd.DataFrame(columns=["price", "type", "swing", "sub", "label", "structure"])
@@ -676,7 +677,7 @@ def _frame(points: list[dict], index: pd.Index, swing_of, big: list[tuple], hlc:
         index=index[[p["pos"] for p in points]],
     )
     df["sub"] = df.groupby("swing").cumcount()
-    df["structure"] = market_structure([_at(p) for p in points], big, *hlc)
+    df["structure"] = market_structure([_at(p) for p in points], big, *hlc, coarser)
     return df[["price", "type", "swing", "sub", "label", "structure"]]
 
 
@@ -1266,17 +1267,32 @@ def _at(p: dict) -> tuple[int, str, float]:
     return p["pos"], p["kind"], p["price"]
 
 
-def market_structure(points: list[tuple], big: list[tuple], high, low, close) -> list[str]:
+def market_structure(points: list[tuple], big: list[tuple], high, low, close, coarser: list[tuple] = ()) -> list[str]:
     """HH / LH for each high and HL / LL for each low, as (candle, H/L, price). Sir, 2026-12-30: read against the
     last BIG (10 Leg) point of the same kind, not the small one before it, and by the close: only a wick past it and
-    a close back is no break. Before the first big one, against the last point of its own; the very first is H / L."""
+    a close back is no break. Before the first big one, against the last point of its own; the very first is H / L.
+    A small point also breaks at the change of character: after a big LL, the high that fall began from (after a big HH,
+    the low that rise began from), once taken by the close. Sir, 2026-12-30, 29 Sep 2021 1m 9:50.
+    coarser: the points of the levels between this one and the big one, which can be that high or low too."""
     out: list[str] = []
     own: dict[str, float] = {}
     refs: dict[str, float] = {}
+    turn: dict[str, float] = {}      # the change of character level, moved on by each point that takes it
+    small = points != big
+    big_tags = market_structure(big, big, high, low, close) if small else []
+    line = sorted({*points, *big, *coarser}) if small else []
     n = 0
     for i, k, p in points:
         while n < len(big) and big[n][0] < i:
-            refs[big[n][1]] = big[n][2]
+            at, kind, price = big[n]
+            refs[kind] = price
+            if small:
+                turn.clear()
+                other = "H" if kind == "L" else "L"
+                if big_tags[n] == ("LL" if kind == "L" else "HH"):
+                    began = next((q[2] for q in reversed(line) if q[0] < at and q[1] == other), None)
+                    if began is not None:
+                        turn[other] = began
             n += 1
         prev, own[k] = refs.get(k, own.get(k)), p
         if prev is None:
@@ -1285,6 +1301,8 @@ def market_structure(points: list[tuple], big: list[tuple], high, low, close) ->
         s, edge = (1, high) if k == "H" else (-1, low)
         past = s * (p - prev) > 0 and _closed_past(i, s, p, prev, edge, close)
         same = p == prev
+        if k in turn and s * (p - turn[k]) > 0 and _closed_past(i, s, p, turn[k], edge, close):
+            past, same, turn[k] = True, False, p
         out.append(("EH" if same else "HH" if past else "LH") if k == "H" else ("EL" if same else "LL" if past else "HL"))
     return out
 
@@ -1355,7 +1373,8 @@ def calc_fine_swings(open_: pd.Series, high: pd.Series, low: pd.Series, close: p
                  for n, (t, k, pr, _) in enumerate(kept, start=1)]
     rows.sort(key=lambda d: d["pos"])
     marks = [(pos[t], r["type"], float(r["price"])) for t, r in zz10.iterrows()]
-    return _frame(rows, idx, lambda p: p["seq"], marks, (high.to_numpy(float), low.to_numpy(float), close.to_numpy(float)))
+    return _frame(rows, idx, lambda p: p["seq"], marks, (high.to_numpy(float), low.to_numpy(float), close.to_numpy(float)),
+                  [(pos[t], r["type"], float(r["price"])) for t, r in zz3.iterrows()])
 
 
 def current_swing_stretch(zz10: pd.DataFrame, last_time) -> dict | None:

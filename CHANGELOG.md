@@ -24,6 +24,9 @@ commits — this is the first release with a formal changelog process.
 
 ### Changed
 
+- **Small swings show the change of character, 2026-12-30.** After a 10 Leg LL, a 3 or 1 Leg high whose candle closes above
+  the high that fall began from is HH, even while it is under the last 10 Leg high; the mirror after a HH is LL. The
+  10 Leg tags, the numbers, the lines and the CVD Cluster checklist are unchanged.
 - **HH / HL / LH / LL against the last big swing, by the close, 2026-12-30.** Every 10, 3 and 1 Leg point is compared
   with the last 10 Leg high or low instead of the last point of its own size. A candle must close past it for HH or LL;
   only a wick past it is LH or HL. The numbers and lines are unchanged. The CVD Cluster checklist reads the same tags.

@@ -129,6 +129,8 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
     ["HH", "a candle closes above the last 10 Leg high"], ["LH", "high below the last 10 Leg high, or only a wick above it"],
     ["HL", "low above the last 10 Leg low, or only a wick below it"], ["LL", "a candle closes below the last 10 Leg low"],
     ["EH", "high equal to the last 10 Leg high"], ["EL", "low equal to the last 10 Leg low"],
+    ["HH, 3 and 1 Leg", "also after a 10 Leg LL: a candle closes above the high that fall began from (change of character)"],
+    ["LL, 3 and 1 Leg", "also after a 10 Leg HH: a candle closes below the low that rise began from (change of character)"],
   ],
   labels: () => [
     ["Dominant: Buyers %", "sum of Buyers ÷ sum of Volume × 100, over the swing"],
@@ -269,6 +271,8 @@ const ABOUT: Record<string, string> = {
   "10 Leg": "The big swings.", "3 Leg": "The smaller moves inside a big swing.", "1 Leg": "The smallest turns.",
   HH: "Higher High: the rise goes on.", HL: "Higher Low: buyers come in earlier than before.",
   LH: "Lower High: sellers come in earlier than before.", LL: "Lower Low: the fall goes on.",
+  "HH, 3 and 1 Leg": "The fall may be over: buyers took back the high it started from.",
+  "LL, 3 and 1 Leg": "The rise may be over: sellers took back the low it started from.",
   EH: "Equal High: price stopped at the same top.", EL: "Equal Low: price stopped at the same bottom.",
   "Dominant: Buyers %": "The buyers' share of the swing; shown when it is above 50%.",
   "Dominant: Sellers %": "The sellers' share of the swing; shown when it is above 50%.",

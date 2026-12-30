@@ -501,12 +501,45 @@ class TestMarketStructure:
         assert self._run(big) == ["H", "EH"]
         assert self._run([(1, "H", 104.), (3, "H", 106.)], big=big) == ["H", "HH"]
 
+    def test_a_close_over_the_high_the_lower_low_fell_from_is_hh(self):
+        # 29 Sep 2021 1m: big 4,709, big low 4,692 fell from the small high 4,700.50; 4,706 took that high (sir: CHoCH).
+        big = [(1, "L", 4698.75), (3, "H", 4709.), (7, "L", 4692.)]
+        pts = [(4, "L", 4696.), (5, "H", 4700.5), (9, "H", 4706.), (10, "L", 4702.75), (11, "H", 4705.), (12, "H", 4715.75)]
+        assert self._run(pts, big=big) == ["LL", "LH", "HH", "HL", "LH", "HH"]
+        assert self._run(pts[:3], close={9: 4700.25}, big=big)[-1] == "LH"            # only a wick past it
+
+    def test_a_close_under_the_low_the_higher_high_rose_from_is_ll(self):
+        big = [(1, "H", 110.), (3, "L", 95.), (7, "H", 120.)]
+        assert self._run([(4, "H", 108.), (5, "L", 104.), (9, "L", 101.)], big=big) == ["LH", "HL", "LL"]
+
+    def test_the_high_before_a_higher_low_is_no_change_of_character(self):
+        big = [(1, "L", 90.), (3, "H", 110.), (7, "L", 95.)]
+        assert self._run([(5, "H", 102.), (9, "H", 105.)], big=big) == ["LH", "LH"]
+
+    def test_equal_to_the_big_high_stays_eh_when_only_a_wick_took_the_lower_one(self):
+        big = [(1, "L", 90.), (3, "H", 110.), (7, "L", 85.)]
+        assert self._run([(5, "H", 102.), (9, "H", 110.)], close={9: 101.}, big=big) == ["LH", "EH"]
+
+    def test_the_finest_level_reads_the_3_leg_high_before_the_low(self):
+        from src.analysis.swing_count import market_structure
+        big = [(1, "L", 90.), (2, "H", 110.), (6, "L", 85.)]
+        high, low = np.full(12, 80.), np.full(12, 120.)
+        high[8], low[6] = 104., 85.
+        close = np.where(low == 85., 85., high)
+        args = ([(8, "H", 104.)], big, high, low, close)
+        assert market_structure(*args) == ["LH"]
+        assert market_structure(*args, coarser=[(4, "H", 100.)]) == ["HH"]
+
     def test_the_real_count_reads_small_points_against_10_leg(self):
         df = _es_like(7, 600)
         zz10, zz3 = calc_swing_count(df["high"], df["low"], df["close"], open_=df["open"])
         seen = 0
         for t, r in zz3.iterrows():
-            ref = zz10[(zz10.index < t) & (zz10["type"] == r["type"])]
+            before = zz10[zz10.index < t]
+            ref = before[before["type"] == r["type"]]
+            # after a LL (a high) or HH (a low) the change of character counts, tested above
+            if len(ref) and before["structure"].iloc[-1] in ("LL", "HH"):
+                continue
             if len(ref) and (r["price"] < ref["price"].iloc[-1]) == (r["type"] == "H"):
                 seen += 1
                 assert r["structure"] in ("LH", "HL", "EH", "EL")
