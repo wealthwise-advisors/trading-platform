@@ -1270,7 +1270,8 @@ def _at(p: dict) -> tuple[int, str, float]:
 def market_structure(points: list[tuple], big: list[tuple], high, low, close, coarser: list[tuple] = ()) -> list[str]:
     """HH / LH for each high and HL / LL for each low, as (candle, H/L, price). Sir, 2026-12-30: read against the
     last BIG (10 Leg) point of the same kind, not the small one before it, and by the close: only a wick past it and
-    a close back is no break. Before the first big one, against the last point of its own; the very first is H / L.
+    a close back is no break, unless a close takes it before the last point against it breaks and before the next of
+    its kind (24 Mar 2022 1m 9:52). Before the first big one, against the last point of its own; the very first is H / L.
     A small point also breaks at the change of character: after a big LL, the high that fall began from (after a big HH,
     the low that rise began from), once taken by the close. Sir, 2026-12-30, 29 Sep 2021 1m 9:50.
     coarser: the points of the levels between this one and the big one, which can be that high or low too."""
@@ -1282,7 +1283,7 @@ def market_structure(points: list[tuple], big: list[tuple], high, low, close, co
     big_tags = market_structure(big, big, high, low, close) if small else []
     line = sorted({*points, *big, *coarser}) if small else []
     n = 0
-    for i, k, p in points:
+    for x, (i, k, p) in enumerate(points):
         while n < len(big) and big[n][0] < i:
             at, kind, price = big[n]
             refs[kind] = price
@@ -1299,12 +1300,27 @@ def market_structure(points: list[tuple], big: list[tuple], high, low, close, co
             out.append(k)
             continue
         s, edge = (1, high) if k == "H" else (-1, low)
-        past = s * (p - prev) > 0 and _closed_past(i, s, p, prev, edge, close)
+        past = s * (p - prev) > 0 and (_closed_past(i, s, p, prev, edge, close)
+                                       or _taken_later(points, x, s, prev, low if k == "H" else high, close))
         same = p == prev
         if k in turn and s * (p - turn[k]) > 0 and _closed_past(i, s, p, turn[k], edge, close):
             past, same, turn[k] = True, False, p
         out.append(("EH" if same else "HH" if past else "LH") if k == "H" else ("EL" if same else "LL" if past else "HL"))
     return out
+
+
+def _taken_later(points: list[tuple], x: int, s: int, level: float, other, close) -> bool:
+    """Point x went past `level` by a wick only: does a candle after it close past the level, before the last point
+    of the other kind breaks and before the next point of its own kind? other: the lows for a high, the highs for a low."""
+    i, k, _ = points[x]
+    end = next((q[0] for q in points[x + 1:] if q[1] == k), len(close))
+    against = next((q[2] for q in reversed(points[:x]) if q[1] != k), None)
+    for j in range(i + 1, end):
+        if against is not None and s * (other[j] - against) < 0:
+            return False
+        if s * (close[j] - level) > 0:
+            return True
+    return False
 
 
 def _closed_past(i: int, s: int, price: float, level: float, edge, close) -> bool:

@@ -496,6 +496,23 @@ class TestMarketStructure:
         big = [(1, "H", 110.), (4, "H", 112.)]
         assert market_structure(big, big, high, high - 3, close) == ["H", "HH"]
 
+    def test_a_wick_past_it_is_a_break_once_a_close_follows_before_the_last_low_breaks(self):
+        # 24 Mar 2022 1m: 4,833.25 at 9:52 was a wick over 4,831.25 (close 4,826.75); 9:55 closed at 4,831.50 with
+        # the low of 4,822.75 unbroken, so it is a higher high (sir, 2026-12-30).
+        from src.analysis.swing_count import market_structure
+        big = [(1, "H", 4831.25), (2, "L", 4822.75), (3, "H", 4833.25), (4, "L", 4824.75), (7, "H", 4839.5)]
+        high = np.array([4825, 4831.25, 4826, 4833.25, 4829.25, 4831.5, 4832.25, 4839.5])
+        low = np.array([4820, 4824.25, 4822.75, 4826.25, 4824.75, 4827.25, 4829.5, 4835.75])
+        close = np.array([4824, 4829, 4825.75, 4826.75, 4829, 4830, 4831.5, 4838.])
+        assert market_structure(big, big, high, low, close) == ["H", "L", "HH", "HL", "HH"]
+        broke = low.copy()
+        broke[5] = 4822.                                   # the last low went first: the wick was the reversal
+        assert market_structure(big, big, high, broke, close)[2] == "LH"
+        assert market_structure(big[:4], big[:4], high[:6], low[:6], close[:6])[2] == "LH"     # not yet known
+        flip = lambda a: 10000 - a                         # the same for a low
+        down = [(i, "L" if k == "H" else "H", 10000 - q) for i, k, q in big]
+        assert market_structure(down, down, flip(low), flip(high), flip(close))[2] == "LL"
+
     def test_equal_and_before_any_big_point(self):
         big = [(5, "H", 110.), (9, "H", 110.)]
         assert self._run(big) == ["H", "EH"]

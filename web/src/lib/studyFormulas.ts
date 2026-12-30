@@ -126,8 +126,8 @@ const FORMULAS: Record<string, (d: Draft) => FormulaLine[]> = {
     ["1 Leg", `points at least ${d.zigzagDev1}% apart, between the 10 Leg and 3 Leg points`],
   ],
   tags: () => [
-    ["HH", "a candle closes above the last 10 Leg high"], ["LH", "high below the last 10 Leg high, or only a wick above it"],
-    ["HL", "low above the last 10 Leg low, or only a wick below it"], ["LL", "a candle closes below the last 10 Leg low"],
+    ["HH", "a candle closes above the last 10 Leg high, at the point or after it before the last low breaks"], ["LH", "high below the last 10 Leg high, or only a wick above it"],
+    ["HL", "low above the last 10 Leg low, or only a wick below it"], ["LL", "a candle closes below the last 10 Leg low, at the point or after it before the last high breaks"],
     ["EH", "high equal to the last 10 Leg high"], ["EL", "low equal to the last 10 Leg low"],
     ["HH, 3 and 1 Leg", "also after a 10 Leg LL: a candle closes above the high that fall began from (change of character)"],
     ["LL, 3 and 1 Leg", "also after a 10 Leg HH: a candle closes below the low that rise began from (change of character)"],
